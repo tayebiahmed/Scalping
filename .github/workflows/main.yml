@@ -4,21 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: "Public HTTPS URL of the deployed Express app (for example https://your-app.example.com)"
+        description: "Public HTTPS URL of the deployed Express app"
         required: true
         type: string
-  push:
-    branches:
-      - main
-    paths:
-      - "src/**"
-      - "server/**"
-      - "server.ts"
-      - "public/**"
-      - "index.html"
-      - "package.json"
-      - "capacitor.config.ts"
-      - ".github/workflows/main.yml"
 
 permissions:
   contents: read
@@ -28,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      APP_URL: ${{ github.event.inputs.app_url || secrets.APP_URL }}
+      APP_URL: ${{ inputs.app_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,7 +25,7 @@ jobs:
         shell: bash
         run: |
           if [ -z "$APP_URL" ]; then
-            echo "::error::APP_URL is missing. Run this workflow manually and enter the deployed HTTPS app URL, or add APP_URL as a repository Actions secret."
+            echo "::error::Enter the public HTTPS URL of your deployed Express app."
             exit 1
           fi
           case "$APP_URL" in
@@ -49,7 +37,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
 
       - name: Set up Java
         uses: actions/setup-java@v4
