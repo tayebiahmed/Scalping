@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { platformDatabase } from './platformDatabase.ts';
 import type {
   AccountStatus,
   AuditLogEntry,
@@ -601,11 +602,13 @@ function createDefaultPlatformSettings(): PlatformSettings {
 export class PlatformStore {
   private filePath: string;
   private state: PlatformPersistedState;
+  private persistenceQueue: Promise<void> = Promise.resolve();
+  private persistenceError: Error | null = null;
 
   constructor(filePath = DEFAULT_PLATFORM_DB) {
     this.filePath = filePath;
     this.state = this.load();
-    this.ensureEnvAdminSeeded();
+    if (!platformDatabase) this.ensureEnvAdminSeeded();
   }
 
   private createDefaults(): PlatformPersistedState {
@@ -656,80 +659,109 @@ export class PlatformStore {
     };
   }
 
-  private load(): PlatformPersistedState {
+  private normalizeState(parsed: Partial<PlatformPersistedState>): PlatformPersistedState {
     const defaults = this.createDefaults();
+    const now = Date.now();
+    return {
+      ...defaults,
+      ...parsed,
+      users: Array.isArray(parsed.users) ? parsed.users : defaults.users,
+      memberGroups: Array.isArray(parsed.memberGroups) && parsed.memberGroups.length > 0 ? parsed.memberGroups : defaults.memberGroups,
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions.filter((s) => s.expiresAt > now) : [],
+      markets: Array.isArray(parsed.markets) ? parsed.markets : defaults.markets,
+      strategies: Array.isArray(parsed.strategies) && parsed.strategies.length > 0 ? parsed.strategies : defaults.strategies,
+      signals: Array.isArray(parsed.signals) ? parsed.signals : defaults.signals,
+      signalEvents: Array.isArray(parsed.signalEvents) ? parsed.signalEvents : defaults.signalEvents,
+      signalOutcomes: Array.isArray(parsed.signalOutcomes) ? parsed.signalOutcomes : defaults.signalOutcomes,
+      memberPageConfig: parsed.memberPageConfig
+        ? {
+            ...defaults.memberPageConfig,
+            ...parsed.memberPageConfig,
+            draftConfig: normalizeMemberPageConfig(parsed.memberPageConfig.draftConfig),
+            publishedConfig: normalizeMemberPageConfig(parsed.memberPageConfig.publishedConfig),
+            versions: Array.isArray(parsed.memberPageConfig.versions) ? parsed.memberPageConfig.versions : defaults.memberPageConfig.versions,
+          }
+        : defaults.memberPageConfig,
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      demoConfig: { ...defaults.demoConfig, ...(parsed.demoConfig || {}) },
+      platformSettings: {
+        ...defaults.platformSettings,
+        ...(parsed.platformSettings || {}),
+        successDefinition: { ...defaults.platformSettings.successDefinition, ...(parsed.platformSettings?.successDefinition || {}) },
+      },
+      backtestRuns: Array.isArray(parsed.backtestRuns) ? parsed.backtestRuns : [],
+      recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+    };
+  }
+
+  private load(): PlatformPersistedState {
     try {
-      if (!fs.existsSync(this.filePath)) {
-        return defaults;
-      }
-      const raw = fs.readFileSync(this.filePath, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<PlatformPersistedState>;
-      const now = Date.now();
-      return {
-        ...defaults,
-        ...parsed,
-        users: Array.isArray(parsed.users) ? parsed.users : defaults.users,
-        memberGroups:
-          Array.isArray(parsed.memberGroups) && parsed.memberGroups.length > 0
-            ? parsed.memberGroups
-            : defaults.memberGroups,
-        sessions: Array.isArray(parsed.sessions)
-          ? parsed.sessions.filter((s) => s.expiresAt > now)
-          : [],
-        markets: Array.isArray(parsed.markets) ? parsed.markets : defaults.markets,
-        strategies:
-          Array.isArray(parsed.strategies) && parsed.strategies.length > 0
-            ? parsed.strategies
-            : defaults.strategies,
-        signals: Array.isArray(parsed.signals) ? parsed.signals : defaults.signals,
-        signalEvents: Array.isArray(parsed.signalEvents) ? parsed.signalEvents : defaults.signalEvents,
-        signalOutcomes: Array.isArray(parsed.signalOutcomes)
-          ? parsed.signalOutcomes
-          : defaults.signalOutcomes,
-        memberPageConfig: parsed.memberPageConfig
-          ? {
-              ...defaults.memberPageConfig,
-              ...parsed.memberPageConfig,
-              draftConfig: normalizeMemberPageConfig(parsed.memberPageConfig.draftConfig),
-              publishedConfig: normalizeMemberPageConfig(parsed.memberPageConfig.publishedConfig),
-              versions: Array.isArray(parsed.memberPageConfig.versions)
-                ? parsed.memberPageConfig.versions
-                : defaults.memberPageConfig.versions,
-            }
-          : defaults.memberPageConfig,
-        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-        demoConfig: {
-          ...defaults.demoConfig,
-          ...(parsed.demoConfig || {}),
-        },
-        platformSettings: {
-          ...defaults.platformSettings,
-          ...(parsed.platformSettings || {}),
-          successDefinition: {
-            ...defaults.platformSettings.successDefinition,
-            ...(parsed.platformSettings?.successDefinition || {}),
-          },
-        },
-        backtestRuns: Array.isArray(parsed.backtestRuns) ? parsed.backtestRuns : [],
-        recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
-      };
+      if (!fs.existsSync(this.filePath)) return this.createDefaults();
+      const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<PlatformPersistedState>;
+      return this.normalizeState(parsed);
     } catch {
-      return defaults;
+      return this.createDefaults();
     }
   }
 
+  async initialize(): Promise<void> {
+    if (!platformDatabase) return;
+
+    await platformDatabase.query('CREATE TABLE IF NOT EXISTS cryptoscanner_platform_state (state_key TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, state JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+
+    const result = await platformDatabase.query<{ state: unknown }>(
+      'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1',
+      ['primary']
+    );
+    const storedState = result.rows[0]?.state;
+
+    if (storedState !== undefined) {
+      const parsed = typeof storedState === 'string' ? JSON.parse(storedState) as Partial<PlatformPersistedState> : storedState as Partial<PlatformPersistedState>;
+      this.state = this.normalizeState(parsed);
+    } else {
+      // First boot only: import the existing JSON state if it is present.
+      this.state = this.load();
+      await platformDatabase.query(
+        'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb)',
+        ['primary', this.state.schemaVersion, JSON.stringify(this.state)]
+      );
+    }
+
+    this.ensureEnvAdminSeeded();
+    await this.flushPersistence();
+  }
+
   private persist(): void {
+    if (platformDatabase) {
+      const snapshot = JSON.stringify(this.state);
+      const schemaVersion = this.state.schemaVersion;
+      this.persistenceQueue = this.persistenceQueue.then(async () => {
+        await platformDatabase.query(
+          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW()',
+          ['primary', schemaVersion, snapshot]
+        );
+        this.persistenceError = null;
+      }).catch((error: unknown) => {
+        this.persistenceError = error instanceof Error ? error : new Error(String(error));
+        console.error('[platform-store] PostgreSQL persistence failed:', this.persistenceError.message);
+      });
+      return;
+    }
+
     try {
       const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      const tmpPath = `${this.filePath}.${process.pid}.tmp`;
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = this.filePath + '.' + process.pid + '.tmp';
       fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf-8');
       fs.renameSync(tmpPath, this.filePath);
     } catch {
-      // Do not crash on restricted filesystems
+      // Keep local development usable on restricted filesystems.
     }
+  }
+
+  private async flushPersistence(): Promise<void> {
+    await this.persistenceQueue;
+    if (this.persistenceError) throw this.persistenceError;
   }
 
   private ensureEnvAdminSeeded(): void {
