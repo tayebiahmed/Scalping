@@ -49,6 +49,28 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '512kb' }));
 app.use('/api', authMiddleware.attachAuthContext);
 app.use('/api', verifyCsrfOrigin);
+
+// Do not acknowledge API mutations until their platform-state snapshot is durable.
+app.use('/api', (req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    void platformStore.flushWrites().then(() => {
+      sendJson(body);
+    }).catch((error: unknown) => {
+      console.error('[api] Platform persistence unavailable:', error);
+      if (!res.headersSent) {
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({
+          ok: false,
+          error: 'Platform persistence is temporarily unavailable',
+        }));
+      }
+    });
+    return res;
+  }) as typeof res.json;
+  next();
+});
 app.use('/api/auth', createAuthRouter(platformStore));
 app.use('/api/member', createMemberRouter(platformStore));
 app.use('/api/admin', createAdminPlatformRouter(platformStore));
