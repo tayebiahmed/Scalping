@@ -73,6 +73,7 @@ app.get('/api/diagnostics', (_req, res) => {
     telegramLastError: tgStats.lastError,
     telegramTodayCount: todayCount,
     telegramPendingQueue: telegramService.getPendingQueue(),
+    alertPipeline: scannerRunner.getAlertPipelineDiagnostics(),
   };
 
   res.json({ diagnostics, progress: prog });
