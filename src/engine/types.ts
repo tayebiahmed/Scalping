@@ -705,4 +705,11 @@ export interface ConnectionDiagnostics {
   telegramLastError: string | null;
   telegramTodayCount: number;
   telegramPendingQueue: number;
+  alertPipeline?: {
+    lastEvaluatedAt: number | null;
+    scannedResults: number;
+    passedReliabilityGate: number;
+    rejectedReliabilityGate: number;
+    failureWarningsEligible: number;
+  };
 }
