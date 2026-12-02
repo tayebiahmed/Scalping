@@ -1,4 +1,6 @@
 import { Resvg } from '@resvg/resvg-js';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { calculateBollingerSeries, emaSeries } from '../src/engine/indicators.ts';
 import type {
   Candle,
@@ -277,7 +279,7 @@ export function renderTelegramSignalCardSvg(
       `<line x1="${plotLeft}" y1="${gy.toFixed(1)}" x2="${plotRight}" y2="${gy.toFixed(1)}" stroke="${pal.grid}" stroke-width="1"/>`
     );
     gridParts.push(
-      `<text x="${plotRight + 8}" y="${(gy + 4).toFixed(1)}" fill="#64748B" font-size="11" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(fmtCompactPrice(gp))}</text>`
+      `<text x="${plotRight + 8}" y="${(gy + 4).toFixed(1)}" fill="#64748B" font-size="11" font-family="Roboto, monospace">${escXml(fmtCompactPrice(gp))}</text>`
     );
   }
 
@@ -373,7 +375,7 @@ export function renderTelegramSignalCardSvg(
       return [
         `<line x1="${plotLeft}" y1="${ly}" x2="${plotRight}" y2="${ly}" stroke="${lv.color}" stroke-width="${lv.dashed ? '1.2' : '1.6'}"${dash} stroke-opacity="0.9"/>`,
         `<rect x="${plotRight + 2}" y="${(tagY - 9).toFixed(1)}" width="84" height="17" rx="3" fill="${lv.color}"/>`,
-        `<text x="${plotRight + 44}" y="${(tagY + 3).toFixed(1)}" text-anchor="middle" fill="${lv.textCol}" font-size="10" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${lv.label} ${escXml(fmtCompactPrice(lv.price))}</text>`,
+        `<text x="${plotRight + 44}" y="${(tagY + 3).toFixed(1)}" text-anchor="middle" fill="${lv.textCol}" font-size="10" font-weight="700" font-family="Roboto, monospace">${lv.label} ${escXml(fmtCompactPrice(lv.price))}</text>`,
       ].join('');
     })
     .join('');
@@ -439,9 +441,9 @@ export function renderTelegramSignalCardSvg(
         idx > 0
           ? `<line x1="${RX + 16}" y1="${y - 20}" x2="${RX + RW - 16}" y2="${y - 20}" stroke="#142035" stroke-width="1"/>`
           : '',
-        `<text x="${RX + 16}" y="${y}" fill="#94A3B8" font-size="11" font-weight="600" font-family="Noto Sans, DejaVu Sans, sans-serif">${row.label}</text>`,
-        `<text x="${RX + RW - 104}" y="${y}" text-anchor="end" fill="${row.color}" font-size="13" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(row.value)}</text>`,
-        `<text x="${RX + RW - 16}" y="${y}" text-anchor="end" fill="${row.color}" font-size="11" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(row.diff)}</text>`,
+        `<text x="${RX + 16}" y="${y}" fill="#94A3B8" font-size="11" font-weight="600" font-family="Roboto, sans-serif">${row.label}</text>`,
+        `<text x="${RX + RW - 104}" y="${y}" text-anchor="end" fill="${row.color}" font-size="13" font-weight="700" font-family="Roboto, monospace">${escXml(row.value)}</text>`,
+        `<text x="${RX + RW - 16}" y="${y}" text-anchor="end" fill="${row.color}" font-size="11" font-family="Roboto, monospace">${escXml(row.diff)}</text>`,
       ].join('');
     })
     .join('');
@@ -520,8 +522,8 @@ export function renderTelegramSignalCardSvg(
       const my = 310 + rowIdx * (cellH + 7);
       return [
         `<rect x="${mx}" y="${my}" width="${cellW}" height="${cellH}" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>`,
-        `<text x="${mx + 9}" y="${my + 16}" fill="#64748B" font-size="9.5" font-weight="600" font-family="Noto Sans, DejaVu Sans, sans-serif">${m.label}</text>`,
-        `<text x="${mx + 9}" y="${my + 35}" fill="${m.col}" font-size="13.5" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(m.val)}</text>`,
+        `<text x="${mx + 9}" y="${my + 16}" fill="#64748B" font-size="9.5" font-weight="600" font-family="Roboto, sans-serif">${m.label}</text>`,
+        `<text x="${mx + 9}" y="${my + 35}" fill="${m.col}" font-size="13.5" font-weight="700" font-family="Roboto, monospace">${escXml(m.val)}</text>`,
       ].join('');
     })
     .join('');
@@ -540,8 +542,8 @@ export function renderTelegramSignalCardSvg(
       const barCol =
         v.score >= 65 ? '#10B981' : v.score >= 45 ? '#F0B90B' : '#475569';
       return [
-        `<text x="${vx}" y="${vy}" fill="#CBD5E1" font-size="10.5" font-weight="600" font-family="Noto Sans, DejaVu Sans, sans-serif">${escXml(v.labelEn.slice(0, 15))}</text>`,
-        `<text x="${vx + boxW}" y="${vy}" text-anchor="end" fill="${barCol}" font-size="10.5" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${Math.round(v.score)}</text>`,
+        `<text x="${vx}" y="${vy}" fill="#CBD5E1" font-size="10.5" font-weight="600" font-family="Roboto, sans-serif">${escXml(v.labelEn.slice(0, 15))}</text>`,
+        `<text x="${vx + boxW}" y="${vy}" text-anchor="end" fill="${barCol}" font-size="10.5" font-weight="700" font-family="Roboto, monospace">${Math.round(v.score)}</text>`,
         `<rect x="${vx}" y="${vy + 6}" width="${boxW}" height="6" rx="3" fill="#0F182A"/>`,
         `<rect x="${vx}" y="${vy + 6}" width="${((fillW / barW) * boxW).toFixed(1)}" height="6" rx="3" fill="${barCol}"/>`,
       ].join('');
@@ -568,35 +570,35 @@ export function renderTelegramSignalCardSvg(
 
   <!-- Top Institutional Header Bar -->
   <rect x="24" y="16" width="${W - 48}" height="68" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="42" y="39" fill="${pal.brandAccent}" font-size="11" font-weight="700" letter-spacing="1.2" font-family="Noto Sans, DejaVu Sans, sans-serif">${escXml(headerBrand)}</text>
-  <text x="42" y="67" fill="#FFFFFF" font-size="24" font-weight="800" font-family="Noto Sans, DejaVu Sans, sans-serif">${escXml(baseAsset)}<tspan fill="#64748B" font-size="17" font-weight="600">${quoteAsset ? ` / ${quoteAsset}` : ''}</tspan></text>
+  <text x="42" y="39" fill="${pal.brandAccent}" font-size="11" font-weight="700" letter-spacing="1.2" font-family="Roboto, sans-serif">${escXml(headerBrand)}</text>
+  <text x="42" y="67" fill="#FFFFFF" font-size="24" font-weight="800" font-family="Roboto, sans-serif">${escXml(baseAsset)}<tspan fill="#64748B" font-size="17" font-weight="600">${quoteAsset ? ` / ${quoteAsset}` : ''}</tspan></text>
 
   <!-- Timeframe & Alert Stage Tags -->
   <rect x="246" y="42" width="50" height="26" rx="5" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="271" y="59" text-anchor="middle" fill="#E2E8F0" font-size="12" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(tfUpper)}</text>
+  <text x="271" y="59" text-anchor="middle" fill="#E2E8F0" font-size="12" font-weight="700" font-family="Roboto, monospace">${escXml(tfUpper)}</text>
 
   <rect x="306" y="42" width="278" height="26" rx="5" fill="${stage.badgeBg}" stroke="${stage.badgeBorder}" stroke-width="1"/>
-  <text x="445" y="59" text-anchor="middle" fill="${stage.accent}" font-size="11.5" font-weight="700" font-family="Noto Sans, DejaVu Sans, sans-serif">${escXml(stage.label.slice(0, 32))}</text>
+  <text x="445" y="59" text-anchor="middle" fill="${stage.accent}" font-size="11.5" font-weight="700" font-family="Roboto, sans-serif">${escXml(stage.label.slice(0, 32))}</text>
 
   <!-- Header Right Price + Score -->
-  <text x="975" y="38" text-anchor="end" fill="#64748B" font-size="10.5" font-weight="600" font-family="Noto Sans, DejaVu Sans, sans-serif">LIVE SPOT PRICE (24H)</text>
-  <text x="975" y="67" text-anchor="end" fill="#FFFFFF" font-size="23" font-weight="800" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(fmtUsd(payload.price))} <tspan fill="${chgColor}" font-size="14" font-weight="700">${escXml(chgStr)}</tspan></text>
+  <text x="975" y="38" text-anchor="end" fill="#64748B" font-size="10.5" font-weight="600" font-family="Roboto, sans-serif">LIVE SPOT PRICE (24H)</text>
+  <text x="975" y="67" text-anchor="end" fill="#FFFFFF" font-size="23" font-weight="800" font-family="Roboto, monospace">${escXml(fmtUsd(payload.price))} <tspan fill="${chgColor}" font-size="14" font-weight="700">${escXml(chgStr)}</tspan></text>
 
   <rect x="1002" y="22" width="154" height="54" rx="8" fill="${pal.innerBg}" stroke="${stage.accent}" stroke-width="1.2"/>
-  <text x="1079" y="38" text-anchor="middle" fill="#94A3B8" font-size="9.5" font-weight="600" font-family="Noto Sans, DejaVu Sans, sans-serif">SCORE · RELIABILITY</text>
-  <text x="1079" y="61" text-anchor="middle" fill="${stage.accent}" font-size="18.5" font-weight="800" font-family="JetBrains Mono, Liberation Mono, monospace">${payload.score}<tspan fill="#64748B" font-size="11">/100</tspan>${payload.reliabilityScore !== undefined ? `<tspan fill="#10B981" font-size="12"> · ${payload.reliabilityScore}%</tspan>` : ''}</text>
+  <text x="1079" y="38" text-anchor="middle" fill="#94A3B8" font-size="9.5" font-weight="600" font-family="Roboto, sans-serif">SCORE · RELIABILITY</text>
+  <text x="1079" y="61" text-anchor="middle" fill="${stage.accent}" font-size="18.5" font-weight="800" font-family="Roboto, monospace">${payload.score}<tspan fill="#64748B" font-size="11">/100</tspan>${payload.reliabilityScore !== undefined ? `<tspan fill="#10B981" font-size="12"> · ${payload.reliabilityScore}%</tspan>` : ''}</text>
 
   <!-- Left Candlestick Chart Panel -->
   <rect x="${CX}" y="${CY}" width="${CW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${CX + 16}" y="${CY + 24}" fill="#E2E8F0" font-size="12.5" font-weight="700" font-family="Noto Sans, DejaVu Sans, sans-serif">${escXml(payload.symbol)} · ${escXml(tfUpper)} CLOSED CANDLES + LEVELS</text>
+  <text x="${CX + 16}" y="${CY + 24}" fill="#E2E8F0" font-size="12.5" font-weight="700" font-family="Roboto, sans-serif">${escXml(payload.symbol)} · ${escXml(tfUpper)} CLOSED CANDLES + LEVELS</text>
 
   <!-- Legend inside chart header -->
   <circle cx="${CX + 408}" cy="${CY + 20}" r="3.5" fill="#F0B90B"/>
-  <text x="${CX + 416}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Noto Sans, DejaVu Sans, sans-serif">EMA 9</text>
+  <text x="${CX + 416}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Roboto, sans-serif">EMA 9</text>
   <circle cx="${CX + 468}" cy="${CY + 20}" r="3.5" fill="#3B82F6"/>
-  <text x="${CX + 476}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Noto Sans, DejaVu Sans, sans-serif">EMA 21</text>
+  <text x="${CX + 476}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Roboto, sans-serif">EMA 21</text>
   <rect x="${CX + 530}" y="${CY + 16}" width="10" height="8" rx="2" fill="#3B82F6" fill-opacity="0.3" stroke="#3B82F6" stroke-width="0.8"/>
-  <text x="${CX + 545}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Noto Sans, DejaVu Sans, sans-serif">BB(20,2)</text>
+  <text x="${CX + 545}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="Roboto, sans-serif">BB(20,2)</text>
 
   <!-- Plot Grid & Bollinger Envelope & EMA Lines -->
   ${gridParts.join('')}
@@ -616,26 +618,32 @@ export function renderTelegramSignalCardSvg(
 
   <!-- Right Panel: Trade Levels & Telemetry & Strategy Confluence -->
   <rect x="${RX}" y="${CY}" width="${RW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${RX + 16}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="Noto Sans, DejaVu Sans, sans-serif">${showLevels ? 'ATR REFERENCE LEVELS' : 'PRICE SNAPSHOT'}</text>
-  <text x="${RX + RW - 16}" y="${CY + 24}" text-anchor="end" fill="#10B981" font-size="11.5" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(showLevels ? rrLabel : '')}</text>
+  <text x="${RX + 16}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="Roboto, sans-serif">${showLevels ? 'ATR REFERENCE LEVELS' : 'PRICE SNAPSHOT'}</text>
+  <text x="${RX + RW - 16}" y="${CY + 24}" text-anchor="end" fill="#10B981" font-size="11.5" font-weight="700" font-family="Roboto, monospace">${escXml(showLevels ? rrLabel : '')}</text>
 
   ${ticketSvgs}
 
   <line x1="${RX + 16}" y1="293" x2="${RX + RW - 16}" y2="293" stroke="${pal.border}" stroke-width="1"/>
-  ${showIndicators ? metricsSvgs : `<text x="${RX + 16}" y="355" fill="#64748B" font-size="11.5" font-family="Noto Sans, DejaVu Sans, sans-serif">Indicator telemetry hidden by user format preset</text>`}
+  ${showIndicators ? metricsSvgs : `<text x="${RX + 16}" y="355" fill="#64748B" font-size="11.5" font-family="Roboto, sans-serif">Indicator telemetry hidden by user format preset</text>`}
 
   <line x1="${RX + 16}" y1="418" x2="${RX + RW - 16}" y2="418" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${RX + 16}" y="437" fill="#E2E8F0" font-size="11.5" font-weight="700" font-family="Noto Sans, DejaVu Sans, sans-serif">8-ENGINE CONFLUENCE MATRIX</text>
-  <text x="${RX + RW - 16}" y="437" text-anchor="end" fill="#10B981" font-size="11" font-weight="700" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(alignedLabel)}</text>
+  <text x="${RX + 16}" y="437" fill="#E2E8F0" font-size="11.5" font-weight="700" font-family="Roboto, sans-serif">8-ENGINE CONFLUENCE MATRIX</text>
+  <text x="${RX + RW - 16}" y="437" text-anchor="end" fill="#10B981" font-size="11" font-weight="700" font-family="Roboto, monospace">${escXml(alignedLabel)}</text>
 
-  ${showConfluence ? votesSvgs : `<text x="${RX + 16}" y="476" fill="#64748B" font-size="11.5" font-family="Noto Sans, DejaVu Sans, sans-serif">Strategy confluence matrix hidden by format preset</text>`}
+  ${showConfluence ? votesSvgs : `<text x="${RX + 16}" y="476" fill="#64748B" font-size="11.5" font-family="Roboto, sans-serif">Strategy confluence matrix hidden by format preset</text>`}
 
   <!-- Bottom Analytical Footer Strip -->
   <rect x="24" y="632" width="${W - 48}" height="30" rx="6" fill="${pal.footerBg}" stroke="${pal.grid}" stroke-width="1"/>
-  <text x="38" y="651" fill="#CBD5E1" font-size="11" font-family="Noto Sans, DejaVu Sans, sans-serif"><tspan fill="${pal.brandAccent}" font-weight="700">SIGNAL:</tspan> ${escXml(reasonLine || payload.status)}</text>
-  <text x="${W - 38}" y="651" text-anchor="end" fill="#64748B" font-size="10.5" font-family="JetBrains Mono, Liberation Mono, monospace">${escXml(timeUtc)} · ${escXml(footerNote)}</text>
+  <text x="38" y="651" fill="#CBD5E1" font-size="11" font-family="Roboto, sans-serif"><tspan fill="${pal.brandAccent}" font-weight="700">SIGNAL:</tspan> ${escXml(reasonLine || payload.status)}</text>
+  <text x="${W - 38}" y="651" text-anchor="end" fill="#64748B" font-size="10.5" font-family="Roboto, monospace">${escXml(timeUtc)} · ${escXml(footerNote)}</text>
 </svg>`;
 }
+
+const TELEGRAM_CARD_FONT_DIR = fileURLToPath(new URL('../assets/fonts/', import.meta.url));
+const TELEGRAM_CARD_FONT_FILES = [
+  join(TELEGRAM_CARD_FONT_DIR, 'Roboto-Regular.ttf'),
+  join(TELEGRAM_CARD_FONT_DIR, 'Roboto-Bold.ttf'),
+];
 
 export function renderTelegramSignalCardPng(
   payload: TelegramAlertPayload,
@@ -644,6 +652,14 @@ export function renderTelegramSignalCardPng(
   const svg = renderTelegramSignalCardSvg(payload, format);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: 1200 },
+    font: {
+      fontFiles: TELEGRAM_CARD_FONT_FILES,
+      loadSystemFonts: false,
+      defaultFontFamily: 'Roboto',
+      sansSerifFamily: 'Roboto',
+      monospaceFamily: 'Roboto',
+    },
+    textRendering: 1,
   });
   return Buffer.from(resvg.render().asPng());
 }
