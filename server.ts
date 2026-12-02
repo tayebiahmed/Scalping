@@ -1342,6 +1342,7 @@ app.use('/api', (_req, res) => {
 
 // Vite dev middleware or static production assets
 async function bootstrap() {
+  await platformStore.initialize();
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
 
