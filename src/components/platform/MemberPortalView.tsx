@@ -921,6 +921,9 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   const positive = (sig.priceChangePercent ?? 0) >= 0;
                   const livePrice = sig.currentPrice;
                   const entry = sig.snapshot.entryPrice ?? sig.entryPrice;
+                  const showEntryField = orderedFields.some((field) => field.visible && field.id === 'entry_zone' && (!isMobilePreview || field.mobileVisible));
+                  const showTargetsField = orderedFields.some((field) => field.visible && field.id === 'targets_sl' && (!isMobilePreview || field.mobileVisible));
+                  const showSparklineField = orderedFields.some((field) => field.visible && field.id === 'sparkline' && (!isMobilePreview || field.mobileVisible));
                   const hasPrice = typeof livePrice === 'number' && livePrice > 0;
                   const priceVsEntry = hasPrice && entry && entry > 0
                     ? ((livePrice! - entry) / entry) * 100
@@ -1013,7 +1016,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                                 <div className="mt-1 text-[9px] text-slate-500">{isAr ? 'تغير السوق' : 'MARKET CHANGE'}</div>
                               </div>
                             </div>
-                            {el.showMiniCharts && sig.snapshot.sparkline && sig.snapshot.sparkline.length > 1 && (
+                            {el.showMiniCharts && showSparklineField && sig.snapshot.sparkline && sig.snapshot.sparkline.length > 1 && (
                               <div className="mt-3 border-t border-[#263753]/70 pt-2">
                                 <MiniSparklineSvg data={sig.snapshot.sparkline} accent={positive ? '#10B981' : '#F87171'} />
                               </div>
@@ -1030,7 +1033,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         )}
 
                         <div className="grid grid-cols-2 gap-2">
-                          {el.showEntryZone && (entry !== null && entry !== undefined) && (
+                          {el.showEntryZone && showEntryField && (entry !== null && entry !== undefined) && (
                             <div className="rounded-xl border border-[#2B3B55] bg-[#080E19] p-3">
                               <div className="text-[10px] text-slate-500">{isAr ? 'الدخول المرجعي' : 'ENTRY'}</div>
                               <div className="mt-1 truncate font-mono text-sm font-bold tabular-nums text-white">
@@ -1038,7 +1041,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                               </div>
                             </div>
                           )}
-                          {el.showTargetsAndSl && sig.showFullDetails && (
+                          {el.showTargetsAndSl && showTargetsField && sig.showFullDetails && (
                             <>
                               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3">
                                 <div className="text-[10px] text-emerald-500/80">TP1</div>
@@ -1056,7 +1059,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                           )}
                         </div>
 
-                        {orderedFields.some((f) => f.visible && f.id === 'targets_sl' && sig.showFullDetails && el.showTargetsAndSl) && sig.snapshot.tp2 && (
+                        {showTargetsField && sig.showFullDetails && el.showTargetsAndSl && sig.snapshot.tp2 && (
                           <div className="flex items-center justify-between rounded-lg border border-[#243653] bg-[#080E19] px-3 py-2 text-[11px]">
                             <span className="text-slate-500">{isAr ? 'الهدف الثاني' : 'TARGET 2'}</span>
                             <span className="font-mono font-semibold tabular-nums text-emerald-300">${formatPrice(sig.snapshot.tp2)}</span>
