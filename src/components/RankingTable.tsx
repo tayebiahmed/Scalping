@@ -1,4 +1,4 @@
-import { ArrowUpDown, Camera, ExternalLink, LineChart, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowUpDown, ExternalLink, LineChart, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, RiskLevel, UnifiedScanResult } from '../engine/types.ts';
@@ -49,7 +49,6 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
   const [minScore, setMinScore] = useState<number>(0);
   const [dependableOnly, setDependableOnly] = useState<boolean>(false);
-  const [bulkSnapshotOpen, setBulkSnapshotOpen] = useState<boolean>(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -128,16 +127,6 @@ export const RankingTable: React.FC<RankingTableProps> = ({
               className="w-full bg-[#060A13] border border-[#1B2942] rounded-lg ps-9 pe-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#F0B90B]"
             />
           </div>
-
-          <button
-            type="button"
-            onClick={() => setBulkSnapshotOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white text-xs font-semibold border border-[#283B5E] transition-colors shrink-0"
-            title={isAr ? 'لقطة الشاشة لكل البطاقات' : 'All Cards Snapshots'}
-          >
-            <Camera className="w-4 h-4 text-[#F0B90B]" />
-            <span className="hidden sm:inline">{isAr ? `لقطة لكل البطاقات (${filtered.length})` : `All Cards (${filtered.length})`}</span>
-          </button>
 
           <div className="flex items-center gap-2 max-w-full">
             <ArrowUpDown className="w-4 h-4 text-[#F0B90B] shrink-0" />
@@ -483,92 +472,6 @@ export const RankingTable: React.FC<RankingTableProps> = ({
           </table>
         </div>
       </div>
-
-      {bulkSnapshotOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto"
-          onClick={() => setBulkSnapshotOpen(false)}
-        >
-          <div
-            className="bg-[#0B1220] border border-[#1E2D47] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#1E2D47] pb-4 sticky top-0 bg-[#0B1220] z-10">
-              <div className="flex items-center gap-2.5">
-                <Camera className="w-5 h-5 text-[#F0B90B]" />
-                <h3 className="text-base font-bold text-white">
-                  {isAr ? `معرض لقطات شاشة جميع البطاقات النشطة (${filtered.length})` : `Active Cards HD Snapshots Gallery (${filtered.length})`}
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    for (const item of filtered.slice(0, 15)) {
-                      try {
-                        const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`);
-                        const blob = await res.blob();
-                        const blobUrl = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = blobUrl;
-                        a.download = `${item.symbol}_Signal_Card.png`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(blobUrl);
-                        await new Promise((r) => setTimeout(r, 350));
-                      } catch {
-                        // ignore
-                      }
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'تحميل الكل دفعة واحدة' : 'Batch Download All'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBulkSnapshotOpen(false)}
-                  className="p-1.5 rounded-lg border border-[#1E2D47] text-slate-400 hover:text-white"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filtered.map((item) => (
-                <div key={item.symbol} className="bg-[#060A13] border border-[#1E2D47] rounded-xl overflow-hidden p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#F0B90B] font-bold">#{item.rank} {item.symbol}</span>
-                    <span className="text-slate-400">${formatPrice(item.price)}</span>
-                  </div>
-                  <div className="rounded-lg overflow-hidden border border-[#1E2D47]">
-                    <img
-                      src={`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`}
-                      alt={item.symbol}
-                      className="w-full h-auto block"
-                    />
-                  </div>
-                  <div className="flex justify-end pt-1">
-                    <a
-                      href={`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`}
-                      download={`${item.symbol}_Signal_Card.png`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded bg-[#162238] hover:bg-[#1E2E4A] text-white text-[11px] font-medium border border-[#283B5E] inline-flex items-center gap-1"
-                    >
-                      <Camera className="w-3 h-3 text-[#10B981]" />
-                      <span>{isAr ? 'تحميل هذه البطاقة' : 'Download Card'}</span>
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

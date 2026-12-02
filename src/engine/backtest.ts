@@ -1,4 +1,6 @@
+import { buildCalibrationReport, type CalibrationSample } from './calibration.ts';
 import { calcIndicators } from './indicators.ts';
+import { evaluatePreExplosionEngine } from './preExplosion.ts';
 import {
   evaluateBreakout,
   evaluateEarlyDetection,
@@ -10,17 +12,96 @@ import {
 } from './strategies.ts';
 import type {
   BacktestConfig,
+  BacktestRegimeStats,
+  BacktestSensitivityCell,
   BacktestSignalTrade,
+  BacktestSplitStats,
   BacktestSummary,
   Candle,
   ExplosionConfig,
+  IndicatorSnapshot,
 } from './types.ts';
+
+function classifyBarRegime(
+  ind: IndicatorSnapshot
+): 'bullish' | 'bearish' | 'ranging' {
+  if (ind.lastClose > ind.ema21 && ind.ema9 > ind.ema21 && ind.ema21SlopePct > 0.1) {
+    return 'bullish';
+  }
+  if (ind.lastClose < ind.ema21 && ind.ema9 < ind.ema21 && ind.ema21SlopePct < -0.1) {
+    return 'bearish';
+  }
+  return 'ranging';
+}
+
+function summarizeTradeSubset(
+  label: string,
+  barsCount: number,
+  trades: BacktestSignalTrade[]
+): BacktestSplitStats {
+  const signalCount = trades.length;
+  const wins = trades.filter((t) => t.netReturnPct > 0);
+  const losses = trades.filter((t) => t.netReturnPct <= 0);
+  const grossWin = wins.reduce((s, t) => s + t.netReturnPct, 0);
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.netReturnPct, 0));
+
+  const profitFactor =
+    grossLoss > 0
+      ? Number((grossWin / grossLoss).toFixed(2))
+      : grossWin > 0
+        ? Number((grossWin).toFixed(2))
+        : 0;
+  const expectancyPct = signalCount
+    ? Number(
+        (trades.reduce((s, t) => s + t.netReturnPct, 0) / signalCount).toFixed(3)
+      )
+    : 0;
+
+  let equity = 100;
+  let peak = 100;
+  let maxDrawdownPct = 0;
+  for (const t of trades) {
+    equity *= 1 + t.netReturnPct / 100;
+    if (equity > peak) peak = equity;
+    const dd = peak > 0 ? ((peak - equity) / peak) * 100 : 0;
+    if (dd > maxDrawdownPct) maxDrawdownPct = dd;
+  }
+
+  let sharpeRatio: number | null = null;
+  if (signalCount >= 3) {
+    const mean = trades.reduce((s, t) => s + t.netReturnPct, 0) / signalCount;
+    const variance =
+      trades.reduce((s, t) => s + (t.netReturnPct - mean) ** 2, 0) /
+      (signalCount - 1);
+    const std = Math.sqrt(variance);
+    if (std > 1e-6) {
+      sharpeRatio = Number(((mean / std) * Math.sqrt(signalCount)).toFixed(2));
+    }
+  }
+
+  return {
+    label,
+    barsCount,
+    signalCount,
+    winRatePct: signalCount
+      ? Number(((wins.length / signalCount) * 100).toFixed(1))
+      : 0,
+    netProfitPct: Number((equity - 100).toFixed(2)),
+    profitFactor,
+    expectancyPct,
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+    sharpeRatio,
+  };
+}
 
 /**
  * Strictly zero-lookahead historical backtesting engine.
- * At bar `i`, indicators and strategy scores ONLY see `candles.slice(0, i + 1)`.
- * Forward outcome is measured strictly on subsequent bars `(i + 1 ... i + holdingBars)`
- * after deducting round-trip trading fees and slippage.
+ * - At bar `i`, indicators and strategy scores ONLY see `candles.slice(0, i + 1)`.
+ * - Entry is simulated at `candles[i + 1].o`.
+ * - Forward exit checks SL/TP intrabar strictly sequentially with a conservative
+ *   tie-breaker: if both SL and TP occur in the same bar `j`, SL is assumed hit first.
+ * - Computes Profit Factor, Expectancy, Sharpe, MAE/MFE, IS/OOS splits,
+ *   Walk-Forward Folds, Regime Breakdown, Fee/Slippage Sensitivity, and Empirical Calibration.
  */
 export function runBacktest(
   candles: Candle[],
@@ -33,6 +114,7 @@ export function runBacktest(
   const roundTripCostPct = config.feePct * 2 + config.slippagePct * 2;
 
   const trades: BacktestSignalTrade[] = [];
+  const rawReturns: number[] = [];
   let lastSignalIdx = -999;
   const cooldownBars = Math.max(2, Math.floor(holdingBars / 2));
 
@@ -64,8 +146,20 @@ export function runBacktest(
     let score = 0;
     let classification = '';
 
-    if (config.strategy === 'earlyDetection') {
-      // Simulate higher-timeframe confirmation using slower EMA/RSI structure from closed history only
+    if (config.strategy === 'preExplosion') {
+      const approxQuoteVol =
+        slice.slice(-24).reduce((s, c) => s + (c.quoteVol ?? c.v * c.c), 0) ||
+        5_000_000;
+      const res = evaluatePreExplosionEngine({
+        candles: slice,
+        primaryTf: config.timeframe,
+        quoteVolume24h: approxQuoteVol,
+        primaryInd: ind,
+        nowMs: slice[slice.length - 1].closeTime,
+      });
+      score = res.preExplosionScore;
+      classification = res.lifecycle.stage;
+    } else if (config.strategy === 'earlyDetection') {
       const res = evaluateEarlyDetection(
         slice,
         config.timeframe,
@@ -108,40 +202,93 @@ export function runBacktest(
     const entryPrice = entryCandle.o;
     if (entryPrice <= 0) continue;
 
-    let maxHigh = entryPrice;
-    let minLow = entryPrice;
-    for (let j = i + 1; j <= i + holdingBars; j++) {
-      if (candles[j].h > maxHigh) maxHigh = candles[j].h;
-      if (candles[j].l < minLow) minLow = candles[j].l;
+    let stopLossPrice: number | undefined;
+    let takeProfitPrice: number | undefined;
+
+    if (config.stopLossPct && config.stopLossPct > 0) {
+      stopLossPrice = entryPrice * (1 - config.stopLossPct / 100);
+    } else if (config.useAtrStops) {
+      const slMult = config.slAtrMult ?? 1.5;
+      stopLossPrice = Math.max(entryPrice * 0.85, entryPrice - ind.atr * slMult);
     }
 
-    const exitPrice = candles[i + holdingBars].c;
+    if (config.takeProfitPct && config.takeProfitPct > 0) {
+      takeProfitPrice = entryPrice * (1 + config.takeProfitPct / 100);
+    } else if (config.useAtrStops) {
+      const tpMult = config.tpAtrMult ?? 3.0;
+      takeProfitPrice = entryPrice + ind.atr * tpMult;
+    }
+
+    let exitPrice = candles[i + holdingBars].c;
+    let exitReason: BacktestSignalTrade['exitReason'] = 'horizon';
+    let intrabarAmbiguousConservativeSl = false;
+    let maxHigh = entryPrice;
+    let minLow = entryPrice;
+
+    for (let j = i + 1; j <= i + holdingBars; j++) {
+      const bar = candles[j];
+      if (bar.h > maxHigh) maxHigh = bar.h;
+      if (bar.l < minLow) minLow = bar.l;
+
+      const hitSl = stopLossPrice !== undefined && bar.l <= stopLossPrice;
+      const hitTp = takeProfitPrice !== undefined && bar.h >= takeProfitPrice;
+
+      // Conservative tie-breaker: when both SL & TP fall inside the same bar range, assume SL hit first
+      if (hitSl && hitTp) {
+        exitPrice = stopLossPrice!;
+        exitReason = 'sl';
+        intrabarAmbiguousConservativeSl = true;
+        break;
+      }
+      if (hitSl) {
+        exitPrice = stopLossPrice!;
+        exitReason = 'sl';
+        break;
+      }
+      if (hitTp) {
+        exitPrice = takeProfitPrice!;
+        exitReason = 'tp';
+        break;
+      }
+    }
+
     const rawReturnPct = ((exitPrice - entryPrice) / entryPrice) * 100;
     const netReturnPct = rawReturnPct - roundTripCostPct;
     const maxFavorablePct = ((maxHigh - entryPrice) / entryPrice) * 100;
     const maxAdversePct = ((minLow - entryPrice) / entryPrice) * 100;
 
-    // Condition met: post-signal movement exceeded +1.0% net of fees or closed positive
-    const conditionMet = maxFavorablePct - roundTripCostPct >= 1.0;
+    // Condition met: TP reached, net positive return, or favorable expansion >= +1.0% net of fees
+    const conditionMet =
+      exitReason === 'tp' || maxFavorablePct - roundTripCostPct >= 1.0;
 
+    rawReturns.push(rawReturnPct);
     trades.push({
       index: i,
       time: candles[i].openTime,
       entryPrice,
       exitPrice,
+      stopLossPrice,
+      takeProfitPrice,
+      exitReason,
+      intrabarAmbiguousConservativeSl,
       maxFavorablePct,
       maxAdversePct,
+      maePct: Number(maxAdversePct.toFixed(2)),
+      mfePct: Number(maxFavorablePct.toFixed(2)),
       netReturnPct,
       score,
       classification,
       conditionMet,
+      marketRegime: classifyBarRegime(ind),
     });
     lastSignalIdx = i;
   }
 
   const signalCount = trades.length;
   const conditionMetCount = trades.filter((t) => t.conditionMet).length;
-  const winAfterFeesCount = trades.filter((t) => t.netReturnPct > 0).length;
+  const winningTrades = trades.filter((t) => t.netReturnPct > 0);
+  const losingTrades = trades.filter((t) => t.netReturnPct <= 0);
+  const winAfterFeesCount = winningTrades.length;
 
   const avgNetMovePct = signalCount
     ? trades.reduce((s, t) => s + t.netReturnPct, 0) / signalCount
@@ -150,16 +297,119 @@ export function runBacktest(
     ? trades.reduce((s, t) => s + t.maxFavorablePct, 0) / signalCount
     : 0;
 
-  // Max drawdown across sequential simulated equity curve
-  let equity = 100;
-  let peak = 100;
-  let maxDrawdownPct = 0;
-  for (const t of trades) {
-    equity *= 1 + t.netReturnPct / 100;
-    if (equity > peak) peak = equity;
-    const dd = ((peak - equity) / peak) * 100;
-    if (dd > maxDrawdownPct) maxDrawdownPct = dd;
+  const overallStats = summarizeTradeSubset('Overall', candles.length, trades);
+  const avgWinPct = winningTrades.length
+    ? Number(
+        (
+          winningTrades.reduce((s, t) => s + t.netReturnPct, 0) /
+          winningTrades.length
+        ).toFixed(2)
+      )
+    : 0;
+  const avgLossPct = losingTrades.length
+    ? Number(
+        (
+          losingTrades.reduce((s, t) => s + t.netReturnPct, 0) /
+          losingTrades.length
+        ).toFixed(2)
+      )
+    : 0;
+
+  const avgMaePct = signalCount
+    ? Number(
+        (
+          trades.reduce((s, t) => s + t.maxAdversePct, 0) / signalCount
+        ).toFixed(2)
+      )
+    : 0;
+  const avgMfePct = Number(avgMaxFavorablePct.toFixed(2));
+
+  const slHitCount = trades.filter((t) => t.exitReason === 'sl').length;
+  const tpHitCount = trades.filter((t) => t.exitReason === 'tp').length;
+  const horizonExitCount = trades.filter((t) => t.exitReason === 'horizon').length;
+  const conservativeTieBreakCount = trades.filter(
+    (t) => t.intrabarAmbiguousConservativeSl
+  ).length;
+
+  // In-Sample (first 65%) vs Out-of-Sample (last 35%) split
+  const splitIdx = Math.floor(warmup + Math.max(1, endIdx - warmup) * 0.65);
+  const isTrades = trades.filter((t) => t.index <= splitIdx);
+  const oosTrades = trades.filter((t) => t.index > splitIdx);
+  const inSample = summarizeTradeSubset(
+    'In-Sample (65%)',
+    Math.max(0, splitIdx - warmup),
+    isTrades
+  );
+  const outOfSample = summarizeTradeSubset(
+    'Out-of-Sample (35%)',
+    Math.max(0, endIdx - splitIdx),
+    oosTrades
+  );
+
+  // Rolling 3-fold Walk-Forward breakdown
+  const span = Math.max(1, endIdx - warmup + 1);
+  const foldSize = Math.max(1, Math.floor(span / 3));
+  const walkForwardFolds: BacktestSplitStats[] = [0, 1, 2].map((f) => {
+    const fStart = warmup + f * foldSize;
+    const fEnd = f === 2 ? endIdx : fStart + foldSize - 1;
+    const foldTrades = trades.filter((t) => t.index >= fStart && t.index <= fEnd);
+    return summarizeTradeSubset(
+      `WF Fold ${f + 1}`,
+      Math.max(0, fEnd - fStart + 1),
+      foldTrades
+    );
+  });
+
+  // Regime Breakdown
+  const regimeBreakdown: BacktestRegimeStats[] = (
+    ['bullish', 'ranging', 'bearish'] as const
+  ).map((reg) => {
+    const subset = trades.filter((t) => t.marketRegime === reg);
+    const s = summarizeTradeSubset(reg, 0, subset);
+    return {
+      regime: reg,
+      trades: s.signalCount,
+      winRatePct: s.winRatePct,
+      netProfitPct: s.netProfitPct,
+      profitFactor: s.profitFactor,
+    };
+  });
+
+  // Fee & Slippage Sensitivity Matrix
+  const sensitivityMatrix: BacktestSensitivityCell[] = [];
+  const feeLevels = [0.05, 0.1, 0.2];
+  const slipLevels = [0.0, 0.05, 0.15];
+  for (const fee of feeLevels) {
+    for (const slip of slipLevels) {
+      const rtc = fee * 2 + slip * 2;
+      const adjustedTrades: BacktestSignalTrade[] = trades.map((t, idx) => ({
+        ...t,
+        netReturnPct: rawReturns[idx] - rtc,
+      }));
+      const stats = summarizeTradeSubset('sens', candles.length, adjustedTrades);
+      sensitivityMatrix.push({
+        feePct: fee,
+        slippagePct: slip,
+        roundTripCostPct: Number(rtc.toFixed(2)),
+        winRatePct: stats.winRatePct,
+        netProfitPct: stats.netProfitPct,
+        profitFactor: stats.profitFactor,
+        expectancyPct: stats.expectancyPct,
+      });
+    }
   }
+
+  // Empirical probability calibration across score buckets with 95% Wilson CI
+  const calSamples: CalibrationSample[] = trades.map((t) => ({
+    score: t.score,
+    isWin: t.netReturnPct > 0,
+    netReturnPct: t.netReturnPct,
+    split: t.index > splitIdx ? 'out_of_sample' : 'in_sample',
+  }));
+  const calibration = buildCalibrationReport(calSamples, {
+    source: 'historical_backtest',
+    periodLabel: `${config.symbol} ${config.timeframe} (${candles.length} bars)`,
+  });
 
   return {
     config,
@@ -171,10 +421,84 @@ export function runBacktest(
       : 0,
     avgNetMovePct,
     avgMaxFavorablePct,
-    maxDrawdownPct,
+    maxDrawdownPct: overallStats.maxDrawdownPct,
     winRateAfterFeesPct: signalCount
       ? (winAfterFeesCount / signalCount) * 100
       : 0,
+    netProfitPct: overallStats.netProfitPct,
+    profitFactor: overallStats.profitFactor,
+    expectancyPct: overallStats.expectancyPct,
+    avgWinPct,
+    avgLossPct,
+    sharpeRatio: overallStats.sharpeRatio,
+    avgMaePct,
+    avgMfePct,
+    slHitCount,
+    tpHitCount,
+    horizonExitCount,
+    conservativeTieBreakCount,
+    inSample,
+    outOfSample,
+    walkForwardFolds,
+    regimeBreakdown,
+    sensitivityMatrix,
+    calibration,
     trades,
+  };
+}
+
+export interface BeforeAfterComparisonReport {
+  baseline: BacktestSummary;
+  enhanced: BacktestSummary;
+  falseSignalRateBeforePct: number;
+  falseSignalRateAfterPct: number;
+  winRateDeltaPct: number;
+  profitFactorDelta: number;
+  expectancyDeltaPct: number;
+  maxDrawdownDeltaPct: number;
+}
+
+/**
+ * Runs an identical historical window through both legacy `earlyDetection` and
+ * the institutional `preExplosion` engine so false-signal reduction, win rate,
+ * profit factor, expectancy, and drawdown can be measured objectively.
+ */
+export function compareBaselineVsPreExplosionBacktest(
+  candles: Candle[],
+  baseConfig: Omit<BacktestConfig, 'strategy'>
+): BeforeAfterComparisonReport {
+  const baseline = runBacktest(candles, {
+    ...baseConfig,
+    strategy: 'earlyDetection',
+  });
+  const enhanced = runBacktest(candles, {
+    ...baseConfig,
+    strategy: 'preExplosion',
+  });
+
+  const falseSignalRateBeforePct = Number(
+    (100 - baseline.winRateAfterFeesPct).toFixed(2)
+  );
+  const falseSignalRateAfterPct = Number(
+    (100 - enhanced.winRateAfterFeesPct).toFixed(2)
+  );
+
+  return {
+    baseline,
+    enhanced,
+    falseSignalRateBeforePct,
+    falseSignalRateAfterPct,
+    winRateDeltaPct: Number(
+      (enhanced.winRateAfterFeesPct - baseline.winRateAfterFeesPct).toFixed(2)
+    ),
+    profitFactorDelta: Number(
+      ((enhanced.profitFactor ?? 0) - (baseline.profitFactor ?? 0)).toFixed(2)
+    ),
+    expectancyDeltaPct: Number(
+      ((enhanced.expectancyPct ?? 0) - (baseline.expectancyPct ?? 0)).toFixed(3)
+    ),
+    maxDrawdownDeltaPct: Number(
+      (enhanced.maxDrawdownPct - baseline.maxDrawdownPct).toFixed(2)
+    ),
   };
 }

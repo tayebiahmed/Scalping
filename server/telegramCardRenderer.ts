@@ -228,6 +228,9 @@ export function renderTelegramSignalCardSvg(
   const monoFont = 'JetBrains Mono, Liberation Mono, monospace';
 
   const showLevels = format?.includeEntryExitMatrix !== false;
+  const showWatchZone = format?.includeWatchZone !== false;
+  const showRR = format?.includeRiskRewardRatio !== false;
+  const tpMode = format?.tpDisplayMode || 'all_3';
   const showIndicators = format?.includeIndicators !== false;
   const showConfluence = format?.includeStrategyConfluence !== false;
   const headerBrand = format?.customHeaderTag?.trim()
@@ -288,8 +291,8 @@ export function renderTelegramSignalCardSvg(
   if (payload.entryPrice) includePrices.push(payload.entryPrice);
   if (payload.stopLoss) includePrices.push(payload.stopLoss);
   if (payload.tp1) includePrices.push(payload.tp1);
-  if (payload.tp2) includePrices.push(payload.tp2);
-  if (payload.tp3 && payload.tp3 <= maxP * 1.12) includePrices.push(payload.tp3);
+  if (tpMode !== 'tp1_only' && payload.tp2) includePrices.push(payload.tp2);
+  if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP * 1.12) includePrices.push(payload.tp3);
 
   for (const p of includePrices) {
     if (Number.isFinite(p) && p > 0) {
@@ -372,10 +375,10 @@ export function renderTelegramSignalCardSvg(
     dashed: boolean;
   }
   const levels: LevelLine[] = [];
-  if (payload.tp3 && payload.tp3 <= maxP) {
+  if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP) {
     levels.push({ label: 'TP3', price: payload.tp3, color: '#10B981', textCol: '#060A13', dashed: true });
   }
-  if (payload.tp2 && payload.tp2 <= maxP) {
+  if (tpMode !== 'tp1_only' && payload.tp2 && payload.tp2 <= maxP) {
     levels.push({ label: 'TP2', price: payload.tp2, color: '#10B981', textCol: '#060A13', dashed: true });
   }
   if (payload.tp1 && payload.tp1 <= maxP) {
@@ -462,24 +465,32 @@ export function renderTelegramSignalCardSvg(
           rowBg: '#091E19',
           rowBorder: '#134E3F',
         },
-        {
-          tag: 'TP2',
-          label: useArabic ? 'الهدف الثاني' : 'TARGET 2',
-          value: fmtUsd(payload.tp2),
-          diff: fmtPctDiff(payload.tp2, entryP),
-          color: '#10B981',
-          rowBg: '#09221C',
-          rowBorder: '#155E4B',
-        },
-        {
-          tag: 'TP3',
-          label: useArabic ? 'الهدف الثالث' : 'TARGET 3',
-          value: fmtUsd(payload.tp3),
-          diff: fmtPctDiff(payload.tp3, entryP),
-          color: '#22C55E',
-          rowBg: '#0B2820',
-          rowBorder: '#19755C',
-        },
+        ...(tpMode !== 'tp1_only'
+          ? [
+              {
+                tag: 'TP2',
+                label: useArabic ? 'الهدف الثاني' : 'TARGET 2',
+                value: fmtUsd(payload.tp2),
+                diff: fmtPctDiff(payload.tp2, entryP),
+                color: '#10B981',
+                rowBg: '#09221C',
+                rowBorder: '#155E4B',
+              },
+            ]
+          : []),
+        ...(tpMode === 'all_3'
+          ? [
+              {
+                tag: 'TP3',
+                label: useArabic ? 'الهدف الثالث' : 'TARGET 3',
+                value: fmtUsd(payload.tp3),
+                diff: fmtPctDiff(payload.tp3, entryP),
+                color: '#22C55E',
+                rowBg: '#0B2820',
+                rowBorder: '#19755C',
+              },
+            ]
+          : []),
       ]
     : [
         {
@@ -639,6 +650,16 @@ export function renderTelegramSignalCardSvg(
         : `R:R ${payload.riskRewardRatio}:1`
       : '';
 
+  const tpRangeTag =
+    tpMode === 'tp1_only' ? 'TP1' : tpMode === 'tp1_tp2' ? 'TP1–TP2' : 'TP1–TP3';
+  const watchLabel =
+    showWatchZone && payload.entryProximity
+      ? ` · ${payload.entryProximity.slice(0, 24)}`
+      : '';
+  const rightTopTag = [showLevels && showRR ? rrLabel : '', watchLabel ? watchLabel.replace(/^ · /, '') : '']
+    .filter(Boolean)
+    .join(' · ');
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <!-- Background Canvas -->
   <rect width="${W}" height="${H}" fill="${pal.bg}"/>
@@ -701,8 +722,8 @@ export function renderTelegramSignalCardSvg(
 
   <!-- Right Panel: Trade Levels & Telemetry & Strategy Confluence -->
   <rect x="${RX}" y="${CY}" width="${RW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${RX + 14}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="${uiFont}">${showLevels ? (useArabic ? 'المستويات الأساسية والأهداف (TP1–TP3)' : 'ATR REFERENCE LEVELS') : (useArabic ? 'ملخص السعر' : 'PRICE SNAPSHOT')}</text>
-  <text x="${RX + RW - 14}" y="${CY + 24}" text-anchor="end" fill="#10B981" font-size="11.5" font-weight="700" font-family="${monoFont}">${escXml(showLevels ? rrLabel : '')}</text>
+  <text x="${RX + 14}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="${uiFont}">${showLevels ? (useArabic ? `المستويات والأهداف (${tpRangeTag})` : `ATR LEVELS (${tpRangeTag})`) : (useArabic ? 'ملخص السعر' : 'PRICE SNAPSHOT')}</text>
+  <text x="${RX + RW - 14}" y="${CY + 24}" text-anchor="end" fill="#10B981" font-size="10.5" font-weight="700" font-family="${uiFont}">${escXml(rightTopTag)}</text>
 
   ${ticketSvgs}
 

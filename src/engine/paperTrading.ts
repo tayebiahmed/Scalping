@@ -1,0 +1,384 @@
+import type {
+  PaperPortfolioConfig,
+  PaperPortfolioState,
+  PaperPortfolioStats,
+  PaperTradePosition,
+  Timeframe,
+} from './types.ts';
+
+export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
+  startingBalanceUsd: 1000,
+  positionSizePct: 10,
+  feePct: 0.1,
+  maxOpenPositions: 5,
+  autoEnterPreBreakout: false,
+};
+
+export function createInitialPaperPortfolio(
+  config?: Partial<PaperPortfolioConfig>,
+  nowMs = Date.now()
+): PaperPortfolioState {
+  const mergedConfig: PaperPortfolioConfig = {
+    ...DEFAULT_PAPER_CONFIG,
+    ...config,
+  };
+  return {
+    config: mergedConfig,
+    cashBalanceUsd: mergedConfig.startingBalanceUsd,
+    positions: [],
+    equityHistory: [{ ts: nowMs, equityUsd: mergedConfig.startingBalanceUsd }],
+    updatedAt: nowMs,
+  };
+}
+
+export function isPaperPositionOpen(status: PaperTradePosition['status']): boolean {
+  return status === 'open' || status === 'tp1_partial' || status === 'tp2_partial';
+}
+
+export interface OpenPaperTradeInput {
+  symbol: string;
+  baseAsset?: string;
+  timeframe: Timeframe;
+  stageAtEntry: string;
+  scoreAtEntry: number;
+  entryPrice: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  nowMs?: number;
+}
+
+/**
+ * Opens a simulated virtual paper position using portfolio sizing & spot fee deduction.
+ * Strictly analytical & virtual — never submits live exchange orders.
+ */
+export function openPaperPosition(
+  portfolio: PaperPortfolioState,
+  input: OpenPaperTradeInput
+): { ok: boolean; reason?: string; portfolio: PaperPortfolioState; position?: PaperTradePosition } {
+  const sym = input.symbol.trim().toUpperCase();
+  const nowMs = input.nowMs ?? Date.now();
+
+  if (!sym || !Number.isFinite(input.entryPrice) || input.entryPrice <= 0) {
+    return { ok: false, reason: 'Invalid symbol or entry price', portfolio };
+  }
+
+  const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
+  if (openPositions.some((p) => p.symbol === sym)) {
+    return { ok: false, reason: `Position already open for ${sym}`, portfolio };
+  }
+  if (openPositions.length >= portfolio.config.maxOpenPositions) {
+    return { ok: false, reason: 'Max open paper positions reached', portfolio };
+  }
+
+  const targetNotional =
+    (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
+  const feeRate = portfolio.config.feePct / 100;
+  const affordableNotional = portfolio.cashBalanceUsd / (1 + feeRate);
+  const notionalUsd = Number(Math.min(targetNotional, affordableNotional).toFixed(2));
+
+  if (notionalUsd < 10) {
+    return { ok: false, reason: 'Insufficient virtual USDT balance', portfolio };
+  }
+
+  const entryFeeUsd = Number((notionalUsd * feeRate).toFixed(4));
+  const initialQty = notionalUsd / input.entryPrice;
+  const safeSl =
+    input.stopLoss > 0 && input.stopLoss < input.entryPrice
+      ? input.stopLoss
+      : input.entryPrice * 0.965;
+  const safeTp1 = input.tp1 > input.entryPrice ? input.tp1 : input.entryPrice * 1.03;
+  const safeTp2 = input.tp2 > safeTp1 ? input.tp2 : safeTp1 * 1.025;
+  const safeTp3 = input.tp3 > safeTp2 ? input.tp3 : safeTp2 * 1.035;
+
+  const position: PaperTradePosition = {
+    id: `paper-${sym}-${nowMs}`,
+    symbol: sym,
+    baseAsset: input.baseAsset || sym.replace(/USDT$/, ''),
+    timeframe: input.timeframe,
+    stageAtEntry: input.stageAtEntry,
+    scoreAtEntry: input.scoreAtEntry,
+    entryPrice: input.entryPrice,
+    initialQty,
+    remainingQty: initialQty,
+    initialNotionalUsd: notionalUsd,
+    stopLoss: safeSl,
+    currentStopLoss: safeSl,
+    tp1: safeTp1,
+    tp2: safeTp2,
+    tp3: safeTp3,
+    tp1Hit: false,
+    tp2Hit: false,
+    tp3Hit: false,
+    currentPrice: input.entryPrice,
+    realizedPnlUsd: -entryFeeUsd,
+    unrealizedPnlUsd: 0,
+    netPnlUsd: -entryFeeUsd,
+    netPnlPct: Number(((-entryFeeUsd / notionalUsd) * 100).toFixed(2)),
+    feesPaidUsd: entryFeeUsd,
+    status: 'open',
+    openedAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  const nextCash = Number((portfolio.cashBalanceUsd - notionalUsd - entryFeeUsd).toFixed(2));
+  const nextState: PaperPortfolioState = {
+    ...portfolio,
+    cashBalanceUsd: nextCash,
+    positions: [position, ...portfolio.positions].slice(0, 150),
+    updatedAt: nowMs,
+  };
+
+  return { ok: true, portfolio: nextState, position };
+}
+
+/**
+ * Evaluates live price updates across all open virtual positions:
+ * - SL hit -> closes remaining qty cleanly (or breakeven exit after TP1)
+ * - TP1 -> sells 40%, moves Stop Loss to entry breakeven (+0.1%)
+ * - TP2 -> sells 30% of initial qty
+ * - TP3 -> sells final remaining qty & closes trade
+ */
+export function evaluatePaperPortfolioTick(
+  portfolio: PaperPortfolioState,
+  livePrices: Map<string, number>,
+  nowMs = Date.now()
+): { changed: boolean; portfolio: PaperPortfolioState } {
+  let cash = portfolio.cashBalanceUsd;
+  let changed = false;
+  const feeRate = portfolio.config.feePct / 100;
+
+  const updatedPositions = portfolio.positions.map((pos) => {
+    if (!isPaperPositionOpen(pos.status)) return pos;
+    const live = livePrices.get(pos.symbol);
+    if (!live || !Number.isFinite(live) || live <= 0) return pos;
+
+    let next = { ...pos, currentPrice: live };
+    let localChanged = Math.abs(live - pos.currentPrice) / pos.currentPrice >= 0.0005;
+
+    // Check Stop Loss / Breakeven first (conservative order)
+    if (live <= next.currentStopLoss) {
+      const proceeds = next.remainingQty * next.currentStopLoss;
+      const exitFee = proceeds * feeRate;
+      const netDelta = (next.currentStopLoss - next.entryPrice) * next.remainingQty - exitFee;
+
+      cash += proceeds - exitFee;
+      next.realizedPnlUsd = Number((next.realizedPnlUsd + netDelta).toFixed(4));
+      next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+      next.remainingQty = 0;
+      next.unrealizedPnlUsd = 0;
+      next.netPnlUsd = next.realizedPnlUsd;
+      next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+      next.status = next.tp1Hit ? 'closed_breakeven' : 'closed_sl';
+      next.closedAt = nowMs;
+      next.updatedAt = nowMs;
+      changed = true;
+      return next;
+    }
+
+    // Check TP1 (close 40% + trail stop to breakeven)
+    if (!next.tp1Hit && live >= next.tp1 && next.remainingQty > 0) {
+      const sellQty = Math.min(next.remainingQty, next.initialQty * 0.4);
+      const proceeds = sellQty * next.tp1;
+      const exitFee = proceeds * feeRate;
+      const realizedDelta = (next.tp1 - next.entryPrice) * sellQty - exitFee;
+
+      cash += proceeds - exitFee;
+      next.remainingQty = Math.max(0, next.remainingQty - sellQty);
+      next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
+      next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+      next.tp1Hit = true;
+      next.status = 'tp1_partial';
+      next.currentStopLoss = Math.max(next.currentStopLoss, next.entryPrice * 1.001);
+      localChanged = true;
+    }
+
+    // Check TP2 (close 30% of initial qty + trail stop near TP1)
+    if (!next.tp2Hit && live >= next.tp2 && next.remainingQty > 0) {
+      const sellQty = Math.min(next.remainingQty, next.initialQty * 0.3);
+      const proceeds = sellQty * next.tp2;
+      const exitFee = proceeds * feeRate;
+      const realizedDelta = (next.tp2 - next.entryPrice) * sellQty - exitFee;
+
+      cash += proceeds - exitFee;
+      next.remainingQty = Math.max(0, next.remainingQty - sellQty);
+      next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
+      next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+      next.tp2Hit = true;
+      next.status = 'tp2_partial';
+      next.currentStopLoss = Math.max(next.currentStopLoss, next.tp1 * 0.998);
+      localChanged = true;
+    }
+
+    // Check TP3 (close final 30% cleanly)
+    if (!next.tp3Hit && live >= next.tp3 && next.remainingQty > 0) {
+      const sellQty = next.remainingQty;
+      const proceeds = sellQty * next.tp3;
+      const exitFee = proceeds * feeRate;
+      const realizedDelta = (next.tp3 - next.entryPrice) * sellQty - exitFee;
+
+      cash += proceeds - exitFee;
+      next.remainingQty = 0;
+      next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
+      next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+      next.tp3Hit = true;
+      next.unrealizedPnlUsd = 0;
+      next.status = 'closed_tp3';
+      next.closedAt = nowMs;
+      localChanged = true;
+    }
+
+    // Recompute live unrealized PnL for remaining qty
+    if (isPaperPositionOpen(next.status) && next.remainingQty > 0) {
+      next.unrealizedPnlUsd = Number(
+        ((live - next.entryPrice) * next.remainingQty).toFixed(4)
+      );
+    } else {
+      next.unrealizedPnlUsd = 0;
+    }
+    next.netPnlUsd = Number((next.realizedPnlUsd + next.unrealizedPnlUsd).toFixed(4));
+    next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+    next.updatedAt = nowMs;
+
+    if (localChanged) changed = true;
+    return next;
+  });
+
+  const nextState: PaperPortfolioState = {
+    ...portfolio,
+    cashBalanceUsd: Number(cash.toFixed(2)),
+    positions: updatedPositions,
+    updatedAt: changed ? nowMs : portfolio.updatedAt,
+  };
+
+  if (changed) {
+    const stats = computePaperPortfolioStats(nextState);
+    const lastEq = portfolio.equityHistory[portfolio.equityHistory.length - 1];
+    if (!lastEq || nowMs - lastEq.ts >= 15_000 || Math.abs(stats.totalEquityUsd - lastEq.equityUsd) >= 1) {
+      nextState.equityHistory = [
+        ...portfolio.equityHistory,
+        { ts: nowMs, equityUsd: stats.totalEquityUsd },
+      ].slice(-120);
+    }
+  }
+
+  return { changed, portfolio: nextState };
+}
+
+export function closePaperPositionManually(
+  portfolio: PaperPortfolioState,
+  positionId: string,
+  exitPriceOverride?: number,
+  nowMs = Date.now()
+): { ok: boolean; portfolio: PaperPortfolioState } {
+  const idx = portfolio.positions.findIndex((p) => p.id === positionId);
+  if (idx < 0) return { ok: false, portfolio };
+  const target = portfolio.positions[idx];
+  if (!isPaperPositionOpen(target.status)) return { ok: false, portfolio };
+
+  const exitPrice =
+    exitPriceOverride && exitPriceOverride > 0 ? exitPriceOverride : target.currentPrice;
+  const feeRate = portfolio.config.feePct / 100;
+  const proceeds = target.remainingQty * exitPrice;
+  const exitFee = proceeds * feeRate;
+  const delta = (exitPrice - target.entryPrice) * target.remainingQty - exitFee;
+  const realized = Number((target.realizedPnlUsd + delta).toFixed(4));
+
+  const closedPos: PaperTradePosition = {
+    ...target,
+    currentPrice: exitPrice,
+    remainingQty: 0,
+    realizedPnlUsd: realized,
+    unrealizedPnlUsd: 0,
+    netPnlUsd: realized,
+    netPnlPct: Number(((realized / target.initialNotionalUsd) * 100).toFixed(2)),
+    feesPaidUsd: Number((target.feesPaidUsd + exitFee).toFixed(4)),
+    status: 'closed_manual',
+    closedAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  const positions = [...portfolio.positions];
+  positions[idx] = closedPos;
+
+  const nextCash = Number((portfolio.cashBalanceUsd + proceeds - exitFee).toFixed(2));
+  const nextState: PaperPortfolioState = {
+    ...portfolio,
+    cashBalanceUsd: nextCash,
+    positions,
+    updatedAt: nowMs,
+  };
+  const stats = computePaperPortfolioStats(nextState);
+  nextState.equityHistory = [
+    ...portfolio.equityHistory,
+    { ts: nowMs, equityUsd: stats.totalEquityUsd },
+  ].slice(-120);
+
+  return { ok: true, portfolio: nextState };
+}
+
+export function computePaperPortfolioStats(
+  portfolio: PaperPortfolioState
+): PaperPortfolioStats {
+  const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
+  const closedPositions = portfolio.positions.filter((p) => !isPaperPositionOpen(p.status));
+
+  const openExposureUsd = openPositions.reduce(
+    (s, p) => s + p.remainingQty * p.currentPrice,
+    0
+  );
+  const totalEquityUsd = Number((portfolio.cashBalanceUsd + openExposureUsd).toFixed(2));
+  const realizedPnlUsd = Number(
+    portfolio.positions.reduce((s, p) => s + p.realizedPnlUsd, 0).toFixed(2)
+  );
+  const unrealizedPnlUsd = Number(
+    openPositions.reduce((s, p) => s + p.unrealizedPnlUsd, 0).toFixed(2)
+  );
+  const totalPnlUsd = Number((totalEquityUsd - portfolio.config.startingBalanceUsd).toFixed(2));
+  const totalPnlPct =
+    portfolio.config.startingBalanceUsd > 0
+      ? Number(((totalPnlUsd / portfolio.config.startingBalanceUsd) * 100).toFixed(2))
+      : 0;
+
+  const wins = closedPositions.filter((p) => p.netPnlUsd > 0);
+  const losses = closedPositions.filter((p) => p.netPnlUsd <= 0);
+  const grossWin = wins.reduce((s, p) => s + p.netPnlUsd, 0);
+  const grossLoss = Math.abs(losses.reduce((s, p) => s + p.netPnlUsd, 0));
+
+  const profitFactor =
+    grossLoss > 0 ? Number((grossWin / grossLoss).toFixed(2)) : grossWin > 0 ? 99 : 0;
+
+  let peak = portfolio.config.startingBalanceUsd;
+  let maxDrawdownPct = 0;
+  for (const pt of portfolio.equityHistory) {
+    if (pt.equityUsd > peak) peak = pt.equityUsd;
+    const dd = peak > 0 ? ((peak - pt.equityUsd) / peak) * 100 : 0;
+    if (dd > maxDrawdownPct) maxDrawdownPct = dd;
+  }
+
+  const totalFeesPaidUsd = Number(
+    portfolio.positions.reduce((s, p) => s + p.feesPaidUsd, 0).toFixed(2)
+  );
+
+  return {
+    startingBalanceUsd: portfolio.config.startingBalanceUsd,
+    cashBalanceUsd: Number(portfolio.cashBalanceUsd.toFixed(2)),
+    openExposureUsd: Number(openExposureUsd.toFixed(2)),
+    totalEquityUsd,
+    realizedPnlUsd,
+    unrealizedPnlUsd,
+    totalPnlUsd,
+    totalPnlPct,
+    openPositionsCount: openPositions.length,
+    closedTradesCount: closedPositions.length,
+    winsCount: wins.length,
+    lossesCount: losses.length,
+    winRatePct: closedPositions.length
+      ? Number(((wins.length / closedPositions.length) * 100).toFixed(1))
+      : 0,
+    profitFactor,
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+    totalFeesPaidUsd,
+  };
+}

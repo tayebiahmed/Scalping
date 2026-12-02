@@ -1,11 +1,20 @@
 import fs from 'fs';
 import path from 'path';
+import {
+  closePaperPositionManually,
+  createInitialPaperPortfolio,
+  DEFAULT_PAPER_CONFIG,
+  openPaperPosition,
+  type OpenPaperTradeInput,
+} from '../src/engine/paperTrading.ts';
 import type {
   AlertLogEntry,
+  PaperPortfolioConfig,
+  PaperPortfolioState,
   ScannerSettings,
   SignalHistoryEntry,
   StrategyId,
-  TelegramMessageFormatSettings,
+  TelegramRecipient,
   TrackedSignalRecord,
   TrackedSignalSource,
 } from '../src/engine/types.ts';
@@ -24,17 +33,58 @@ export interface PersistedState {
   watchlist: string[];
   signalHistory: SignalHistoryEntry[];
   trackedSignals: TrackedSignalRecord[];
+  paperPortfolio: PaperPortfolioState;
   telegramStats: {
     lastSuccessAt: number | null;
     lastError: string | null;
   };
+  telegramBotToken?: string;
   schedulerPaused: boolean;
+}
+
+export function maskTelegramToken(token: string | undefined): string | null {
+  const clean = token?.trim();
+  if (!clean) return null;
+  if (clean.length <= 12) return '****';
+  return `${clean.slice(0, 6)}***...${clean.slice(-4)}`;
+}
+
+function normalizeRecipientsList(raw: unknown): TelegramRecipient[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: TelegramRecipient[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<TelegramRecipient>;
+    const chatId = String(obj.chatId || '').trim();
+    if (!chatId || seen.has(chatId)) continue;
+    seen.add(chatId);
+    out.push({
+      id:
+        typeof obj.id === 'string' && obj.id.trim()
+          ? obj.id.trim().slice(0, 64)
+          : `rcp-${chatId}`,
+      chatId,
+      label:
+        typeof obj.label === 'string' && obj.label.trim()
+          ? obj.label.trim().slice(0, 48)
+          : chatId,
+      enabled: obj.enabled !== false,
+      addedAt:
+        typeof obj.addedAt === 'number' && Number.isFinite(obj.addedAt)
+          ? obj.addedAt
+          : Date.now(),
+    });
+    if (out.length >= 50) break;
+  }
+  return out;
 }
 
 import {
   createDefaultSettings,
   DEFAULT_ENABLED_STRATEGIES,
   DEFAULT_EXCLUDED_ASSETS,
+  DEFAULT_PRE_EXPLOSION_WEIGHTS,
   DEFAULT_TELEGRAM_FORMAT,
 } from '../src/engine/defaultSettings.ts';
 
@@ -42,6 +92,7 @@ export {
   createDefaultSettings,
   DEFAULT_ENABLED_STRATEGIES,
   DEFAULT_EXCLUDED_ASSETS,
+  DEFAULT_PRE_EXPLOSION_WEIGHTS,
   DEFAULT_TELEGRAM_FORMAT,
 };
 
@@ -67,6 +118,7 @@ export class StateStorage {
       watchlist: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
       signalHistory: [],
       trackedSignals: [],
+      paperPortfolio: createInitialPaperPortfolio(),
       telegramStats: {
         lastSuccessAt: null,
         lastError: null,
@@ -78,12 +130,43 @@ export class StateStorage {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<PersistedState>;
+        const parsedPaper = parsed.paperPortfolio;
+        const mergedPaper: PaperPortfolioState = parsedPaper
+          ? {
+              config: {
+                ...DEFAULT_PAPER_CONFIG,
+                ...(parsedPaper.config || {}),
+              },
+              cashBalanceUsd:
+                typeof parsedPaper.cashBalanceUsd === 'number'
+                  ? parsedPaper.cashBalanceUsd
+                  : DEFAULT_PAPER_CONFIG.startingBalanceUsd,
+              positions: Array.isArray(parsedPaper.positions)
+                ? parsedPaper.positions
+                : [],
+              equityHistory:
+                Array.isArray(parsedPaper.equityHistory) &&
+                parsedPaper.equityHistory.length > 0
+                  ? parsedPaper.equityHistory
+                  : defaults.paperPortfolio.equityHistory,
+              updatedAt:
+                typeof parsedPaper.updatedAt === 'number'
+                  ? parsedPaper.updatedAt
+                  : Date.now(),
+            }
+          : defaults.paperPortfolio;
+
         return {
           ...defaults,
           ...parsed,
           settings: {
             ...defaults.settings,
             ...(parsed.settings || {}),
+            btcGuardEnabled: parsed.settings?.btcGuardEnabled ?? true,
+            preExplosionWeights: {
+              ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+              ...(parsed.settings?.preExplosionWeights || {}),
+            },
             enabledStrategies: {
               ...defaults.settings.enabledStrategies,
               ...(parsed.settings?.enabledStrategies || {}),
@@ -99,8 +182,15 @@ export class StateStorage {
             telegram: {
               ...defaults.settings.telegram,
               ...(parsed.settings?.telegram || {}),
+              recipients: normalizeRecipientsList(
+                parsed.settings?.telegram?.recipients
+              ),
               highReliabilityOnly:
                 parsed.settings?.telegram?.highReliabilityOnly ?? true,
+              preBreakoutOnlyMode:
+                parsed.settings?.telegram?.preBreakoutOnlyMode ?? false,
+              alertOnPreBreakout:
+                parsed.settings?.telegram?.alertOnPreBreakout ?? true,
               enabledStrategies: {
                 ...defaults.settings.telegram.enabledStrategies,
                 ...(parsed.settings?.telegram?.enabledStrategies || {}),
@@ -111,6 +201,7 @@ export class StateStorage {
               },
             },
           },
+          paperPortfolio: mergedPaper,
           telegramStats: {
             ...defaults.telegramStats,
             ...(parsed.telegramStats || {}),
@@ -149,6 +240,15 @@ export class StateStorage {
     this.state.settings = {
       ...cur,
       ...patch,
+      btcGuardEnabled:
+        patch.btcGuardEnabled !== undefined
+          ? patch.btcGuardEnabled
+          : (cur.btcGuardEnabled ?? true),
+      preExplosionWeights: {
+        ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+        ...(cur.preExplosionWeights || {}),
+        ...(patch.preExplosionWeights || {}),
+      },
       enabledStrategies: {
         ...cur.enabledStrategies,
         ...(patch.enabledStrategies || {}),
@@ -164,6 +264,18 @@ export class StateStorage {
       telegram: {
         ...cur.telegram,
         ...(patch.telegram || {}),
+        recipients:
+          patch.telegram?.recipients !== undefined
+            ? normalizeRecipientsList(patch.telegram.recipients)
+            : normalizeRecipientsList(cur.telegram.recipients),
+        preBreakoutOnlyMode:
+          patch.telegram?.preBreakoutOnlyMode !== undefined
+            ? patch.telegram.preBreakoutOnlyMode
+            : (cur.telegram.preBreakoutOnlyMode ?? false),
+        alertOnPreBreakout:
+          patch.telegram?.alertOnPreBreakout !== undefined
+            ? patch.telegram.alertOnPreBreakout
+            : (cur.telegram.alertOnPreBreakout ?? true),
         enabledStrategies: {
           ...cur.telegram.enabledStrategies,
           ...(patch.telegram?.enabledStrategies || {}),
@@ -179,14 +291,61 @@ export class StateStorage {
     return this.getSettings();
   }
 
+  getCustomTelegramToken(): string | undefined {
+    const t = this.state.telegramBotToken?.trim();
+    return t ? t : undefined;
+  }
+
+  setCustomTelegramToken(token: string | null): void {
+    const clean = token?.trim();
+    if (clean) {
+      this.state.telegramBotToken = clean;
+    } else {
+      delete this.state.telegramBotToken;
+    }
+    this.persist();
+  }
+
+  getTelegramTokenMeta(): {
+    configured: boolean;
+    source: 'custom' | 'env' | 'none';
+    masked: string | null;
+  } {
+    const custom = this.getCustomTelegramToken();
+    if (custom) {
+      return {
+        configured: true,
+        source: 'custom',
+        masked: maskTelegramToken(custom),
+      };
+    }
+    const env = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (env) {
+      return {
+        configured: true,
+        source: 'env',
+        masked: maskTelegramToken(env),
+      };
+    }
+    return {
+      configured: false,
+      source: 'none',
+      masked: null,
+    };
+  }
+
   resetSettings(options?: { preserveTelegramConnection?: boolean }): ScannerSettings {
     const preserveTg = options?.preserveTelegramConnection !== false;
     const prevChatId = this.state.settings.telegram.chatId;
     const prevEnabled = this.state.settings.telegram.enabled;
+    const prevRecipients = normalizeRecipientsList(
+      this.state.settings.telegram.recipients
+    );
     const fresh = createDefaultSettings();
     if (preserveTg) {
       fresh.telegram.chatId = prevChatId;
       fresh.telegram.enabled = prevEnabled;
+      fresh.telegram.recipients = prevRecipients;
     }
     this.state.settings = fresh;
     this.state.dedupMap = {};
@@ -326,6 +485,7 @@ export class StateStorage {
     riskRewardRatio: number;
     currentPrice?: number;
     telegramMessageId?: number;
+    telegramMessageIdsByChat?: Record<string, number>;
   }): TrackedSignalRecord {
     const now = Date.now();
     const sym = input.symbol.trim().toUpperCase();
@@ -345,6 +505,13 @@ export class StateStorage {
 
     if (existingIdx >= 0) {
       const existing = this.state.trackedSignals[existingIdx];
+      const mergedChatIds =
+        existing.telegramMessageIdsByChat || input.telegramMessageIdsByChat
+          ? {
+              ...(existing.telegramMessageIdsByChat || {}),
+              ...(input.telegramMessageIdsByChat || {}),
+            }
+          : undefined;
       const upgraded: TrackedSignalRecord = {
         ...existing,
         source:
@@ -353,6 +520,7 @@ export class StateStorage {
             : 'scanner',
         telegramMessageId:
           input.telegramMessageId ?? existing.telegramMessageId,
+        telegramMessageIdsByChat: mergedChatIds,
         alertType:
           input.source === 'telegram' ? input.alertType : existing.alertType,
         alertTypeAr:
@@ -400,6 +568,7 @@ export class StateStorage {
       maxGainPct: Math.max(0, pnlPct),
       status: 'active',
       telegramMessageId: input.telegramMessageId,
+      telegramMessageIdsByChat: input.telegramMessageIdsByChat,
       createdAt: now,
       updatedAt: now,
     };
@@ -415,6 +584,61 @@ export class StateStorage {
   clearTrackedSignals(): void {
     this.state.trackedSignals = [];
     this.persist();
+  }
+
+  getPaperPortfolio(): PaperPortfolioState {
+    return structuredClone(this.state.paperPortfolio);
+  }
+
+  savePaperPortfolio(next: PaperPortfolioState): PaperPortfolioState {
+    this.state.paperPortfolio = next;
+    this.persist();
+    return this.getPaperPortfolio();
+  }
+
+  openPaperTrade(input: OpenPaperTradeInput) {
+    const res = openPaperPosition(this.state.paperPortfolio, input);
+    if (res.ok) {
+      this.state.paperPortfolio = res.portfolio;
+      this.persist();
+    }
+    return res;
+  }
+
+  closePaperTrade(positionId: string, exitPriceOverride?: number) {
+    const res = closePaperPositionManually(
+      this.state.paperPortfolio,
+      positionId,
+      exitPriceOverride
+    );
+    if (res.ok) {
+      this.state.paperPortfolio = res.portfolio;
+      this.persist();
+    }
+    return res;
+  }
+
+  updatePaperConfig(patch: Partial<PaperPortfolioConfig>): PaperPortfolioState {
+    this.state.paperPortfolio = {
+      ...this.state.paperPortfolio,
+      config: {
+        ...this.state.paperPortfolio.config,
+        ...patch,
+      },
+      updatedAt: Date.now(),
+    };
+    this.persist();
+    return this.getPaperPortfolio();
+  }
+
+  resetPaperPortfolio(configOverride?: Partial<PaperPortfolioConfig>): PaperPortfolioState {
+    const nextCfg = {
+      ...this.state.paperPortfolio.config,
+      ...(configOverride || {}),
+    };
+    this.state.paperPortfolio = createInitialPaperPortfolio(nextCfg);
+    this.persist();
+    return this.getPaperPortfolio();
   }
 }
 

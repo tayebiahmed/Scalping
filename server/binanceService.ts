@@ -84,6 +84,7 @@ export class BinanceService {
   private lastEmitAt = 0;
 
   public lastTickerUpdateAt: number | null = null;
+  public lastDataLatencyMs: number | null = null;
   public lastApiError: string | null = null;
   public rateLimitUsedWeight: number | null = null;
   public restConnected = false;
@@ -262,11 +263,13 @@ export class BinanceService {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 12_000);
+          const reqStarted = Date.now();
           const res = await fetch(`${base}${apiPath}`, {
             signal: controller.signal,
             headers: { Accept: 'application/json' },
           });
           clearTimeout(timer);
+          this.lastDataLatencyMs = Date.now() - reqStarted;
 
           const weightHeader = res.headers.get('x-mbx-used-weight-1m');
           if (weightHeader) {
@@ -607,7 +610,47 @@ export class BinanceService {
     return value;
   }
 
+  isDataFresh(maxAgeMs = 180_000, now = Date.now()): boolean {
+    if (!this.lastTickerUpdateAt) return false;
+    return now - this.lastTickerUpdateAt <= maxAgeMs;
+  }
+
+  getDataFreshnessInfo(maxAgeMs = 180_000, now = Date.now()): {
+    dataLatencyMs: number | null;
+    dataFresh: boolean;
+    staleWarning: string | null;
+  } {
+    const ageMs = this.lastTickerUpdateAt ? now - this.lastTickerUpdateAt : null;
+    const dataFresh = ageMs !== null && ageMs <= maxAgeMs;
+    const staleWarning =
+      ageMs === null
+        ? 'No ticker updates received yet'
+        : !dataFresh
+          ? `Market feed stale (${Math.round(ageMs / 1000)}s since last update)`
+          : null;
+    return {
+      dataLatencyMs: this.lastDataLatencyMs,
+      dataFresh,
+      staleWarning,
+    };
+  }
+
+  async fetchDepthSafe(
+    symbol: string,
+    limit = 50
+  ): Promise<{ bids: Array<[number, number]>; asks: Array<[number, number]> } | null> {
+    if (this.rateLimitUsedWeight !== null && this.rateLimitUsedWeight >= 850) {
+      return null;
+    }
+    try {
+      return await this.getOrderBookDepth(symbol, limit);
+    } catch {
+      return null;
+    }
+  }
+
   getConnectionInfo() {
+    const freshness = this.getDataFreshnessInfo();
     return {
       binanceRestConnected: this.restConnected,
       binanceEndpoint: this.activeEndpoint,
@@ -618,6 +661,9 @@ export class BinanceService {
           ? ('rest_fallback' as const)
           : ('disconnected' as const),
       lastTickerUpdateAt: this.lastTickerUpdateAt,
+      dataLatencyMs: freshness.dataLatencyMs,
+      dataFresh: freshness.dataFresh,
+      staleWarning: freshness.staleWarning,
       rateLimitUsedWeight: this.rateLimitUsedWeight,
       lastApiError: this.lastApiError,
     };

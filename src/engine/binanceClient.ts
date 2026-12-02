@@ -1,7 +1,9 @@
 import { buildAnalystReport } from './analyst.ts';
 import { runBacktest } from './backtest.ts';
+import { applyBtcGuardToPreExplosion, evaluateBtcRegimeGuard } from './btcGuard.ts';
 import { createDefaultSettings } from './defaultSettings.ts';
 import { calcIndicators } from './indicators.ts';
+import { evaluatePreExplosionEngine } from './preExplosion.ts';
 import { compareSignalsDescending, computeSignalReliability, computeUnifiedScore } from './scoring.ts';
 import {
   buildTimeframeBiasRow,
@@ -23,6 +25,7 @@ import type {
   BacktestSummary,
   BinanceTicker24h,
   BookTickerSnapshot,
+  BtcRegimeSnapshot,
   Candle,
   ExplosionConfig,
   IndicatorSnapshot,
@@ -41,6 +44,11 @@ const BINANCE_PUBLIC_MIRRORS = [
 ];
 
 let activeMirrorIndex = 0;
+let lastClientBtcRegime: BtcRegimeSnapshot | null = null;
+
+export function getLastClientBtcRegime(): BtcRegimeSnapshot | null {
+  return lastClientBtcRegime;
+}
 
 /**
  * Robust JSON fetcher that safely inspects Content-Type and body to prevent
@@ -56,11 +64,14 @@ export async function safeFetchJson<T = unknown>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const isSameOriginApi = url.startsWith('/');
     const res = await fetch(url, {
       ...init,
+      ...(isSameOriginApi ? { credentials: init?.credentials || 'same-origin' } : {}),
       signal: controller.signal,
       headers: {
         Accept: 'application/json, text/plain, */*',
+        ...(isSameOriginApi ? { 'X-Requested-With': 'XMLHttpRequest' } : {}),
         ...(init?.headers || {}),
       },
     });
@@ -460,6 +471,27 @@ export async function runClientScan(
 
           const investmentOutlook = evaluateInvestmentOutlook(dailyCandles, dailyInd, ticker.quoteVolume);
 
+          const preExplosion = evaluatePreExplosionEngine({
+            candles: primaryCandles,
+            primaryTf: settings.primaryTimeframe || primaryTf,
+            quoteVolume24h: ticker.quoteVolume,
+            candlesByTf: {
+              '5m': scalpCandles,
+              [primaryTf]: primaryCandles,
+              [confirmTf]: confirmCandles,
+              '1d': dailyCandles,
+            },
+            indByTf: {
+              '5m': scalpInd,
+              [primaryTf]: primaryInd,
+              [confirmTf]: confirmInd,
+              '1d': dailyInd,
+            },
+            primaryInd,
+            scalpingExplosion,
+            weights: settings.preExplosionWeights,
+          });
+
           const reliability = computeSignalReliability({
             totalScore: unified.totalScore,
             quoteVolume24h: ticker.quoteVolume,
@@ -500,6 +532,7 @@ export async function runClientScan(
             ignition,
             pumpCandidate,
             investmentOutlook,
+            preExplosion,
             earlyDetection,
             explosion,
             preBreakout,
@@ -519,6 +552,27 @@ export async function runClientScan(
         }
       })
     );
+  }
+
+  // Evaluate global BTC Regime Guard on 1H candles when running client-side fallback
+  try {
+    const btcTicker = usdtTickers.find((u) => u.symbol === 'BTCUSDT') || null;
+    const btcCandles1h = await fetchClosedKlinesClient('BTCUSDT', '1h', 120);
+    lastClientBtcRegime = evaluateBtcRegimeGuard(btcCandles1h, btcTicker);
+    if (settings.btcGuardEnabled !== false && lastClientBtcRegime) {
+      for (const item of results) {
+        if (item.preExplosion) {
+          item.preExplosion = applyBtcGuardToPreExplosion(
+            item.symbol,
+            item.preExplosion,
+            lastClientBtcRegime,
+            true
+          );
+        }
+      }
+    }
+  } catch {
+    // non-fatal on client fallback
   }
 
   results.sort(compareSignalsDescending);

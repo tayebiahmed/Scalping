@@ -1,10 +1,20 @@
+import {
+  applyBtcGuardToPreExplosion,
+  evaluateBtcRegimeGuard,
+} from '../src/engine/btcGuard.ts';
 import { calcIndicators } from '../src/engine/indicators.ts';
 import { evaluateSignalMilestoneStep } from '../src/engine/outcomes.ts';
+import {
+  evaluatePaperPortfolioTick,
+  isPaperPositionOpen,
+} from '../src/engine/paperTrading.ts';
+import { evaluatePreExplosionEngine } from '../src/engine/preExplosion.ts';
 import {
   compareSignalsDescending,
   computeSignalReliability,
   computeUnifiedScore,
 } from '../src/engine/scoring.ts';
+import { analyzeOrderBookDepth } from '../src/engine/whales.ts';
 import {
   buildTimeframeBiasRow,
   computeEntryProximity,
@@ -23,6 +33,7 @@ import {
 } from '../src/engine/strategies.ts';
 import type {
   BinanceTicker24h,
+  BtcRegimeSnapshot,
   Candle,
   IndicatorSnapshot,
   ScannerSettings,
@@ -31,6 +42,7 @@ import type {
   UnifiedScanResult,
 } from '../src/engine/types.ts';
 import { binanceService } from './binanceService.ts';
+import { platformStore } from './platformStore.ts';
 import { storage } from './storage.ts';
 import { telegramService, type TelegramAlertPayload } from './telegramService.ts';
 
@@ -59,9 +71,20 @@ async function runPool<T>(
   await Promise.all(workers);
 }
 
+export function shouldBlockStaleTelegramAlert(
+  lastTickerUpdateAt: number | null,
+  now = Date.now(),
+  maxAgeMs = 180_000
+): boolean {
+  if (lastTickerUpdateAt === null) return true;
+  return now - lastTickerUpdateAt > maxAgeMs;
+}
+
 export class ScannerRunner {
   private results: UnifiedScanResult[] = [];
+  private btcRegime: BtcRegimeSnapshot | null = null;
   private previousEarlyClass = new Map<string, string>();
+  private previousLifecycleStage = new Map<string, string>();
   private progress: ScanProgressState = {
     running: false,
     scanned: 0,
@@ -74,6 +97,7 @@ export class ScannerRunner {
   private abortScanFlag = false;
   private scanListeners = new Set<() => void>();
   private outcomeListeners = new Set<() => void>();
+  private paperListeners = new Set<() => void>();
   private lastOutcomeEvalAt = 0;
   private outcomeEvalBusy = false;
   private cachedSymbolCandles = new Map<
@@ -86,6 +110,27 @@ export class ScannerRunner {
     return () => {
       this.scanListeners.delete(listener);
     };
+  }
+
+  getBtcRegime(): BtcRegimeSnapshot | null {
+    return this.btcRegime ? { ...this.btcRegime } : null;
+  }
+
+  onPaperUpdate(listener: () => void): () => void {
+    this.paperListeners.add(listener);
+    return () => {
+      this.paperListeners.delete(listener);
+    };
+  }
+
+  emitPaperUpdate(): void {
+    for (const fn of this.paperListeners) {
+      try {
+        fn();
+      } catch {
+        // Ignore listener error
+      }
+    }
   }
 
   getAlertPipelineDiagnostics() {
@@ -347,6 +392,7 @@ export class ScannerRunner {
 
       // Determine unique timeframes needed across enabled strategies + 1d/4h for Pre-Pump & 1M/2M/1Y Investment Horizons
       const neededTfs = new Set<Timeframe>([
+        settings.primaryTimeframe || settings.timeframes.earlyDetection,
         settings.timeframes.earlyDetection,
         settings.timeframes.earlyConfirm,
         settings.timeframes.mtfPrimary,
@@ -521,6 +567,30 @@ export class ScannerRunner {
             ticker.quoteVolume
           );
 
+          const preTfPrimary = settings.primaryTimeframe || primaryTf;
+          const prePrimaryCandles = candleMap.get(preTfPrimary) || primaryCandles;
+          const prePrimaryInd = indMap.get(preTfPrimary) || primaryInd;
+          const candlesByTfRecord: Partial<Record<Timeframe, Candle[]>> = {};
+          const indByTfRecord: Partial<Record<Timeframe, IndicatorSnapshot>> = {};
+          for (const [kTf, cList] of candleMap.entries()) {
+            candlesByTfRecord[kTf] = cList;
+          }
+          for (const [kTf, iSnap] of indMap.entries()) {
+            indByTfRecord[kTf] = iSnap;
+          }
+
+          const preExplosion = evaluatePreExplosionEngine({
+            candles: prePrimaryCandles,
+            primaryTf: preTfPrimary,
+            quoteVolume24h: ticker.quoteVolume,
+            candlesByTf: candlesByTfRecord,
+            indByTf: indByTfRecord,
+            primaryInd: prePrimaryInd,
+            bookTicker: bookTickers.get(ticker.symbol),
+            scalpingExplosion,
+            weights: settings.preExplosionWeights,
+          });
+
           const reliability = computeSignalReliability({
             totalScore: unified.totalScore,
             quoteVolume24h: ticker.quoteVolume,
@@ -561,6 +631,7 @@ export class ScannerRunner {
             ignition,
             pumpCandidate,
             investmentOutlook,
+            preExplosion,
             earlyDetection,
             explosion,
             preBreakout,
@@ -584,12 +655,88 @@ export class ScannerRunner {
       });
 
       if (!this.abortScanFlag) {
+        // Safely fetch L2 Order Book snapshots for top 12 pre-explosion candidates so wall persistence builds across scans
+        const topForDepth = [...collected]
+          .sort(
+            (a, b) =>
+              (b.preExplosion?.earlyOpportunityPriorityScore ?? 0) -
+              (a.preExplosion?.earlyOpportunityPriorityScore ?? 0)
+          )
+          .slice(0, 12);
+
+        await runPool(topForDepth, 3, async (item) => {
+          const depth = await binanceService.fetchDepthSafe(item.symbol, 50);
+          if (!depth) return;
+          const obWalls = analyzeOrderBookDepth(
+            item.symbol,
+            item.price,
+            depth.bids,
+            depth.asks,
+            { trackSnapshot: true }
+          );
+          const cached = nextCandlesCache.get(item.symbol);
+          const refCandles = cached?.primary || [];
+          if (refCandles.length >= 30 && item.preExplosion) {
+            item.preExplosion = evaluatePreExplosionEngine({
+              candles: refCandles,
+              primaryTf: settings.primaryTimeframe || settings.timeframes.earlyDetection,
+              quoteVolume24h: item.quoteVolume,
+              primaryInd: item.primaryIndicators,
+              orderBook: obWalls,
+              bookTicker: bookTickers.get(item.symbol),
+              scalpingExplosion: item.scalpingExplosion,
+              weights: settings.preExplosionWeights,
+            });
+          }
+        });
+
+        // Evaluate global BTC Regime Guard using live 1H BTCUSDT candles + ticker
+        try {
+          const btcTicker =
+            universe.find((u) => u.symbol === 'BTCUSDT') ||
+            binanceService
+              .getLiveTickersSnapshot()
+              .find((u) => u.symbol === 'BTCUSDT') ||
+            null;
+          const btc1hCandles = await binanceService.getClosedKlines(
+            'BTCUSDT',
+            '1h',
+            120
+          );
+          this.btcRegime = evaluateBtcRegimeGuard(btc1hCandles, btcTicker);
+        } catch {
+          // Keep previous btcRegime if transient fetch fails
+        }
+
+        const btcGuardEnabled = settings.btcGuardEnabled !== false;
+        if (this.btcRegime && btcGuardEnabled) {
+          for (const item of collected) {
+            if (item.preExplosion) {
+              item.preExplosion = applyBtcGuardToPreExplosion(
+                item.symbol,
+                item.preExplosion,
+                this.btcRegime,
+                true
+              );
+            }
+          }
+        }
+
         collected.sort(compareSignalsDescending);
         collected.forEach((item, idx) => {
           item.rank = idx + 1;
         });
         this.cachedSymbolCandles = nextCandlesCache;
         this.results = collected;
+        try {
+          platformStore.syncMarketsFromScanner(collected);
+          platformStore.ingestScannerResults(
+            collected,
+            settings.primaryTimeframe || settings.timeframes.earlyDetection
+          );
+        } catch {
+          // Do not interrupt scanner run if platform store persistence fails
+        }
         await this.processSignalsAndAlerts(collected, settings);
         this.emitScanComplete();
       }
@@ -699,6 +846,7 @@ export class ScannerRunner {
             riskRewardRatio: payload.riskRewardRatio ?? 1.8,
             currentPrice: payload.price,
             telegramMessageId: entry.telegramMessageId,
+            telegramMessageIdsByChat: entry.telegramMessageIdsByChat,
           });
         }
         return true;
@@ -709,13 +857,23 @@ export class ScannerRunner {
       return false;
     };
 
+    // Staleness Guard: never dispatch external Telegram alerts if market feed is stale
+    if (shouldBlockStaleTelegramAlert(binanceService.lastTickerUpdateAt, Date.now(), 180_000)) {
+      return summary;
+    }
+
     for (const r of results) {
       const prevClass = this.previousEarlyClass.get(r.symbol);
       const curClass = r.earlyDetection.classification;
+      const prevStage = this.previousLifecycleStage.get(r.symbol);
+      const curStage = r.preExplosion?.lifecycle.stage;
       if (recordTransitions) {
         this.previousEarlyClass.set(r.symbol, curClass);
+        if (curStage) {
+          this.previousLifecycleStage.set(r.symbol, curStage);
+        }
 
-        // Record state transitions in persistent Signal History
+        // Record state & lifecycle stage transitions in persistent Signal History
         if (prevClass && prevClass !== curClass) {
           storage.addSignalHistory({
             id: `sig-${r.symbol}-${Date.now()}`,
@@ -729,6 +887,19 @@ export class ScannerRunner {
             timeframe: r.earlyDetection.timeframe,
           });
         }
+        if (prevStage && curStage && prevStage !== curStage && r.preExplosion) {
+          storage.addSignalHistory({
+            id: `stage-${r.symbol}-${Date.now()}`,
+            timestamp: Date.now(),
+            symbol: r.symbol,
+            strategy: 'preBreakout',
+            status: curStage,
+            previousStatus: prevStage,
+            score: r.preExplosion.preExplosionScore,
+            price: r.price,
+            timeframe: settings.primaryTimeframe || r.earlyDetection.timeframe,
+          });
+        }
       }
 
       if (summary.sent >= maxPerScan) {
@@ -736,7 +907,9 @@ export class ScannerRunner {
       }
 
       const minScore = tg.minScore;
-      const indicatorsSummary = `RSI ${r.primaryIndicators.rsi.toFixed(1)} | BB P${Math.round(r.earlyDetection.bbWidthPercentile)} | Vol ${r.primaryIndicators.volumeRatio20.toFixed(2)}x | MACD ${r.primaryIndicators.macd.histogram.toFixed(6)}`;
+      const indicatorsSummary = `RSI ${r.primaryIndicators.rsi.toFixed(1)} | BB P${Math.round(r.earlyDetection.bbWidthPercentile)} | Vol ${r.primaryIndicators.volumeRatio20.toFixed(2)}x | MACD ${r.primaryIndicators.macd.histogram.toFixed(6)}${
+        r.preExplosion ? ` | Stage: ${r.preExplosion.lifecycle.stage}` : ''
+      }`;
       const riskSummary =
         r.negativeFactorsEn.slice(0, 2).join('; ') || r.riskLevelEn;
       const riskSummaryAr =
@@ -793,12 +966,91 @@ export class ScannerRunner {
         candles: symbolCandles?.scalp || symbolCandles?.primary,
       };
 
+      const btcBlocked = Boolean(
+        settings.btcGuardEnabled !== false &&
+          this.btcRegime?.blockNewAltcoinAlerts &&
+          r.symbol !== 'BTCUSDT'
+      );
+      const preBreakoutOnlyMode = Boolean(tg.preBreakoutOnlyMode);
+      const alertOnPreBreakout = tg.alertOnPreBreakout !== false;
+
       // Build candidate alerts in priority order so each coin sends at most one rich card per pass (unless failure/state transition)
       const stateChanged = Boolean(prevClass && prevClass !== curClass);
       let dispatchedForSymbol = false;
 
+      // Dedicated Pre-Explosion / Pre-Breakout Radar Alert (runs first when preBreakoutOnlyMode is active or alertOnPreBreakout is enabled)
+      const pe = r.preExplosion;
+      const isQualifyingPreBreakout = Boolean(
+        pe &&
+          (pe.lifecycle.stage === 'Pre-Breakout' ||
+            pe.lifecycle.stage === 'Building Momentum') &&
+          pe.accumulation.regime !== 'distribution' &&
+          !pe.squeeze.illiquidDeadMarket &&
+          pe.preExplosionScore >= minScore
+      );
+
+      // Optional Auto Paper Entry when configured on virtual portfolio
+      const paperCfg = storage.getPaperPortfolio().config;
+      if (
+        !btcBlocked &&
+        paperCfg.autoEnterPreBreakout &&
+        isQualifyingPreBreakout &&
+        pe &&
+        refs.tp1 > refs.entryPrice &&
+        refs.stopLoss > 0
+      ) {
+        const paperRes = storage.openPaperTrade({
+          symbol: r.symbol,
+          baseAsset: r.baseAsset,
+          timeframe: settings.primaryTimeframe || r.earlyDetection.timeframe,
+          stageAtEntry: pe.lifecycle.stage,
+          scoreAtEntry: pe.preExplosionScore,
+          entryPrice: r.price,
+          stopLoss: pe.lifecycle.invalidationLevel > 0 ? pe.lifecycle.invalidationLevel : refs.stopLoss,
+          tp1: refs.tp1,
+          tp2: refs.tp2,
+          tp3: refs.tp3,
+        });
+        if (paperRes.ok) {
+          this.emitPaperUpdate();
+        }
+      }
+
+      if (
+        !btcBlocked &&
+        isQualifyingPreBreakout &&
+        pe &&
+        (preBreakoutOnlyMode || alertOnPreBreakout) &&
+        (tg.enabledStrategies.preBreakout || preBreakoutOnlyMode) &&
+        tg.alertOnNewStrong
+      ) {
+        summary.eligible++;
+        await dispatchWithStats({
+          symbol: r.symbol,
+          strategy: 'preBreakout',
+          alertType: 'PRE-BREAKOUT RADAR',
+          alertTypeAr: 'رادار ما قبل الانفجار (Pre-Breakout)',
+          score: pe.preExplosionScore,
+          price: r.price,
+          timeframe: settings.primaryTimeframe || r.earlyDetection.timeframe,
+          status: `${pe.lifecycle.stageEn} (${pe.lifecycle.distanceToBreakoutPct >= 0 ? '+' : ''}${pe.lifecycle.distanceToBreakoutPct}%)`,
+          statusAr: `${pe.lifecycle.stageAr} (${pe.lifecycle.distanceToBreakoutPct >= 0 ? '+' : ''}${pe.lifecycle.distanceToBreakoutPct}%)`,
+          indicatorsSummary,
+          reason: pe.lifecycle.transitionReasonEn,
+          reasonAr: pe.lifecycle.transitionReasonAr,
+          riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
+          binanceUrl: r.binanceUrl,
+          ...baseRichFields,
+        });
+        dispatchedForSymbol = true;
+      }
+
       // 0a. Multi-Strategy Ignition Entry Alert (beginning of explosion)
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
+        !dispatchedForSymbol &&
         passesDependableGate &&
         (tg.enabledStrategies.scalpingExplosion || tg.enabledStrategies.scalping) &&
         tg.alertOnNewStrong &&
@@ -831,6 +1083,8 @@ export class ScannerRunner {
 
       // 0b. Scalping In-Explosion Alert
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.scalpingExplosion &&
@@ -879,7 +1133,10 @@ export class ScannerRunner {
       }
 
       // 1. Early Detection State Change / Breakout Confirmed / Failed Breakout
-      if (tg.enabledStrategies.earlyDetection) {
+      if (
+        tg.enabledStrategies.earlyDetection &&
+        ((!btcBlocked && !preBreakoutOnlyMode) || isFailedBreakoutWarning)
+      ) {
         const isConfirmedBreakout = curClass === 'Breakout Confirmed';
         const isFailedBreakout = curClass === 'Failed Breakout';
         const isNewStrong =
@@ -941,6 +1198,8 @@ export class ScannerRunner {
 
       // 2. Pre-Breakout / Pre-Pump Strong Candidate
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.preBreakout &&
@@ -982,6 +1241,8 @@ export class ScannerRunner {
 
       // 3. Strong Momentum + MTF Alignment
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.momentum &&
@@ -1013,6 +1274,8 @@ export class ScannerRunner {
 
       // 4. Breakout Strategy Strong Candidate
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.breakout &&
@@ -1044,6 +1307,8 @@ export class ScannerRunner {
 
       // 5. Scalping Strategy Strong Candidate
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.scalping &&
@@ -1074,6 +1339,8 @@ export class ScannerRunner {
 
       // 6. Explosion / Rebound Alert
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         tg.enabledStrategies.explosion &&
@@ -1106,6 +1373,8 @@ export class ScannerRunner {
       // 7. Unified High-Reliability Confluence Fallback when totalScore >= minScore
       const anyStrategyEnabled = Object.values(tg.enabledStrategies).some(Boolean);
       if (
+        !btcBlocked &&
+        !preBreakoutOnlyMode &&
         !dispatchedForSymbol &&
         passesDependableGate &&
         anyStrategyEnabled &&
@@ -1200,8 +1469,10 @@ export class ScannerRunner {
 
     try {
       const records = storage.getTrackedSignals();
-      if (!records.length) return;
-
+      const paperPortfolio = storage.getPaperPortfolio();
+      const hasOpenPaper = paperPortfolio.positions.some((p) =>
+        isPaperPositionOpen(p.status)
+      );
       const liveTickers = new Map(
         binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t.lastPrice])
       );
@@ -1210,6 +1481,30 @@ export class ScannerRunner {
           liveTickers.set(r.symbol, r.price);
         }
       }
+
+      if (liveTickers.size > 0) {
+        try {
+          platformStore.evaluateActiveRealOutcomes(liveTickers, now);
+        } catch {
+          // Non-fatal outcome evaluation error
+        }
+      }
+
+      if (!records.length && !hasOpenPaper) return;
+
+      if (hasOpenPaper) {
+        const paperEval = evaluatePaperPortfolioTick(
+          paperPortfolio,
+          liveTickers,
+          now
+        );
+        if (paperEval.changed) {
+          storage.savePaperPortfolio(paperEval.portfolio);
+          this.emitPaperUpdate();
+        }
+      }
+
+      if (!records.length) return;
 
       let anyChanged = false;
       const pendingReplies: Array<{

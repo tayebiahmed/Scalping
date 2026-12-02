@@ -10,10 +10,10 @@ import { Play } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { runClientBacktest, safeFetchJson } from '../engine/binanceClient.ts';
 import type {
+  BacktestStrategyId,
   BacktestSummary,
   Candle,
   Language,
-  StrategyId,
   Timeframe,
 } from '../engine/types.ts';
 import { formatDateTime, formatPct, formatPrice } from '../utils/format.ts';
@@ -24,10 +24,11 @@ interface BacktestViewProps {
 }
 
 const STRATEGIES: Array<{
-  id: Exclude<StrategyId, 'mtf'>;
+  id: BacktestStrategyId;
   ar: string;
   en: string;
 }> = [
+  { id: 'preExplosion', ar: 'محرك ما قبل الانفجار المؤسسي', en: 'Institutional Pre-Explosion Engine' },
   { id: 'scalpingExplosion', ar: 'سكالبينغ قيد الانفجار', en: 'Exploding Scalps' },
   { id: 'earlyDetection', ar: 'محرك الكشف المبكر المتقدم', en: 'Advanced Early Detection' },
   { id: 'preBreakout', ar: 'ما قبل الاختراق', en: 'Pre-Breakout Scanner' },
@@ -44,13 +45,16 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   const isAr = lang === 'ar';
   const [symbol, setSymbol] = useState(availableSymbols[0] || 'BTCUSDT');
   const [strategy, setStrategy] =
-    useState<Exclude<StrategyId, 'mtf'>>('earlyDetection');
+    useState<BacktestStrategyId>('preExplosion');
   const [timeframe, setTimeframe] = useState<Timeframe>('1h');
   const [lookbackBars, setLookbackBars] = useState(500);
   const [holdingBars, setHoldingBars] = useState(8);
   const [feePct, setFeePct] = useState(0.1);
   const [slippagePct, setSlippagePct] = useState(0.05);
-  const [minScore, setMinScore] = useState(65);
+  const [minScore, setMinScore] = useState(60);
+  const [useAtrStops, setUseAtrStops] = useState(true);
+  const [stopLossPct, setStopLossPct] = useState<number>(0);
+  const [takeProfitPct, setTakeProfitPct] = useState<number>(0);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +69,19 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   const runTest = async () => {
     setLoading(true);
     setError(null);
+    const payload = {
+      symbol,
+      strategy,
+      timeframe,
+      lookbackBars,
+      holdingBars,
+      feePct,
+      slippagePct,
+      minScore,
+      useAtrStops,
+      stopLossPct: stopLossPct > 0 ? stopLossPct : undefined,
+      takeProfitPct: takeProfitPct > 0 ? takeProfitPct : undefined,
+    };
     try {
       const res = await safeFetchJson<{
         ok: boolean;
@@ -76,16 +93,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            symbol,
-            strategy,
-            timeframe,
-            lookbackBars,
-            holdingBars,
-            feePct,
-            slippagePct,
-            minScore,
-          }),
+          body: JSON.stringify(payload),
         },
         8000
       );
@@ -104,16 +112,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
       }
 
       // Direct client-side backtest fallback for static preview / GitHub Pages
-      const clientRes = await runClientBacktest({
-        symbol,
-        strategy,
-        timeframe,
-        lookbackBars,
-        holdingBars,
-        feePct,
-        slippagePct,
-        minScore,
-      });
+      const clientRes = await runClientBacktest(payload);
 
       setSummary(clientRes.summary);
       setCandles(clientRes.candles);
@@ -237,7 +236,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
             <select
               value={strategy}
               onChange={(e) =>
-                setStrategy(e.target.value as Exclude<StrategyId, 'mtf'>)
+                setStrategy(e.target.value as BacktestStrategyId)
               }
               className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white"
             >
@@ -326,18 +325,60 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">
-              {isAr ? 'الحد الأدنى للدرجة:' : 'Min Score:'}
-            </span>
-            <input
-              type="number"
-              min={30}
-              max={95}
-              value={minScore}
-              onChange={(e) => setMinScore(Number(e.target.value))}
-              className="w-20 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
-            />
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400">
+                {isAr ? 'الحد الأدنى:' : 'Min Score:'}
+              </span>
+              <input
+                type="number"
+                min={30}
+                max={95}
+                value={minScore}
+                onChange={(e) => setMinScore(Number(e.target.value))}
+                className="w-16 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2 py-1.5 text-white font-mono"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setUseAtrStops((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
+                useAtrStops
+                  ? 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]'
+                  : 'bg-[#060A13] border-[#1E2D47] text-slate-400'
+              }`}
+            >
+              {isAr ? 'أهداف/وقف ATR (1.5x / 3x)' : 'ATR Stops (1.5x SL / 3x TP)'}
+            </button>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400">SL%:</span>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={20}
+                value={stopLossPct}
+                onChange={(e) => setStopLossPct(Number(e.target.value))}
+                placeholder="ATR"
+                className="w-16 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2 py-1.5 text-white font-mono"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400">TP%:</span>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={40}
+                value={takeProfitPct}
+                onChange={(e) => setTakeProfitPct(Number(e.target.value))}
+                placeholder="ATR"
+                className="w-16 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2 py-1.5 text-white font-mono"
+              />
+            </div>
           </div>
 
           <button
@@ -365,54 +406,204 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
       {summary && (
         <>
           {/* Summary KPI Strip */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
-              <div className="text-xs text-slate-400">
-                {isAr ? 'عدد الإشارات' : 'Signal Count'}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">
+                {isAr ? 'الإشارات' : 'Signals'}
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+              <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
                 {summary.signalCount}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
-              <div className="text-xs text-slate-400">
-                {isAr ? 'نسبة تحقق الشروط' : 'Condition-Met Rate'}
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">
+                {isAr ? 'نسبة الفوز' : 'Win Rate'}
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#F0B90B] mt-1">
-                {summary.conditionMetRatePct.toFixed(1)}%
+              <div className="text-xl font-bold font-mono tabular-nums text-[#F0B90B] mt-1">
+                {summary.winRateAfterFeesPct.toFixed(1)}%
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
-              <div className="text-xs text-slate-400">
-                {isAr ? 'متوسط الحركة الصافية' : 'Avg Net Move'}
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">Profit Factor</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#38BDF8] mt-1">
+                {(summary.profitFactor ?? 0).toFixed(2)}
               </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">Expectancy</div>
               <div
-                className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
-                  summary.avgNetMovePct >= 0
+                className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                  (summary.expectancyPct ?? summary.avgNetMovePct) >= 0
                     ? 'text-[#10B981]'
                     : 'text-[#EF4444]'
                 }`}
               >
-                {formatPct(summary.avgNetMovePct)}
+                {formatPct(summary.expectancyPct ?? summary.avgNetMovePct)}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
-              <div className="text-xs text-slate-400">
-                {isAr ? 'متوسط أعلى ارتفاع' : 'Avg Max Favorable'}
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">
+                {isAr ? 'صافي العائد التراكمي' : 'Net Profit %'}
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#10B981] mt-1">
-                +{summary.avgMaxFavorablePct.toFixed(2)}%
+              <div
+                className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                  (summary.netProfitPct ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                }`}
+              >
+                {formatPct(summary.netProfitPct ?? 0)}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
-              <div className="text-xs text-slate-400">
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">Sharpe Ratio</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
+                {summary.sharpeRatio !== null && summary.sharpeRatio !== undefined
+                  ? summary.sharpeRatio.toFixed(2)
+                  : '—'}
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">MAE / MFE</div>
+              <div className="text-sm font-bold font-mono tabular-nums text-slate-200 mt-1.5">
+                <span className="text-[#EF4444]">{(summary.avgMaePct ?? 0).toFixed(2)}%</span>
+                {' / '}
+                <span className="text-[#10B981]">+{(summary.avgMfePct ?? summary.avgMaxFavorablePct).toFixed(2)}%</span>
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-3.5">
+              <div className="text-[11px] text-slate-400">
                 {isAr ? 'أكبر تراجع' : 'Max Drawdown'}
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#EF4444] mt-1">
+              <div className="text-xl font-bold font-mono tabular-nums text-[#EF4444] mt-1">
                 -{summary.maxDrawdownPct.toFixed(2)}%
               </div>
             </div>
           </div>
+
+          {/* Institutional Validation Grid: In-Sample / Out-of-Sample, Regimes & Wilson CI Calibration */}
+          {(summary.inSample || summary.outOfSample) && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Walk-Forward & IS/OOS */}
+              <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-white">
+                    {isAr ? 'اختبار خارج العينة (Walk-Forward IS/OOS)' : 'In-Sample vs Out-of-Sample & Folds'}
+                  </h3>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    TP:{summary.tpHitCount ?? 0} · SL:{summary.slHitCount ?? 0}
+                    {(summary.conservativeTieBreakCount ?? 0) > 0 && ` (TieSL:${summary.conservativeTieBreakCount})`}
+                  </span>
+                </div>
+                <div className="space-y-1.5 font-mono tabular-nums">
+                  {[summary.inSample, summary.outOfSample, ...(summary.walkForwardFolds || [])]
+                    .filter(Boolean)
+                    .map((split) => (
+                      <div
+                        key={split!.label}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#060A13] border border-[#172236]"
+                      >
+                        <span className="text-slate-300">{split!.label}</span>
+                        <span className="text-slate-400">n={split!.signalCount}</span>
+                        <span className="text-[#F0B90B]">{split!.winRatePct}%</span>
+                        <span className="text-[#38BDF8]">PF {split!.profitFactor}</span>
+                        <span
+                          className={
+                            split!.netProfitPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                          }
+                        >
+                          {formatPct(split!.netProfitPct)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Regime Breakdown & Fee Sensitivity */}
+              <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3 text-xs">
+                <div>
+                  <h3 className="font-bold text-white mb-2">
+                    {isAr ? 'الأداء حسب نظام السوق (Regime)' : 'Performance by Market Regime'}
+                  </h3>
+                  <div className="space-y-1 font-mono tabular-nums">
+                    {(summary.regimeBreakdown || []).map((rg) => (
+                      <div
+                        key={rg.regime}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#060A13] border border-[#172236]"
+                      >
+                        <span className="uppercase text-slate-300">{rg.regime}</span>
+                        <span className="text-slate-400">n={rg.trades}</span>
+                        <span className="text-[#F0B90B]">{rg.winRatePct}%</span>
+                        <span className="text-[#38BDF8]">PF {rg.profitFactor}</span>
+                        <span
+                          className={
+                            rg.netProfitPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                          }
+                        >
+                          {formatPct(rg.netProfitPct)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="font-bold text-slate-200 mb-1.5">
+                    {isAr ? 'حساسية العمولات والانزلاق' : 'Fee & Slippage Sensitivity'}
+                  </h4>
+                  <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums text-[11px]">
+                    {(summary.sensitivityMatrix || []).slice(0, 6).map((cell, i) => (
+                      <div
+                        key={i}
+                        className="p-1.5 rounded bg-[#060A13] border border-[#172236]"
+                      >
+                        <div className="text-slate-400">
+                          Cost {cell.roundTripCostPct}%
+                        </div>
+                        <div
+                          className={
+                            cell.netProfitPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                          }
+                        >
+                          {formatPct(cell.netProfitPct)} (PF {cell.profitFactor})
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Empirical Reliability Calibration */}
+              {summary.calibration && (
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-2 text-xs">
+                  <h3 className="font-bold text-white">
+                    {isAr
+                      ? 'المعايرة التجريبية للدرجات (Wilson 95% CI)'
+                      : 'Empirical Score Calibration (95% Wilson CI)'}
+                  </h3>
+                  <div className="space-y-1.5 font-mono tabular-nums">
+                    {summary.calibration.buckets.map((b) => (
+                      <div
+                        key={b.bucket}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#060A13] border border-[#172236]"
+                      >
+                        <span className="text-white font-bold">{b.bucket}</span>
+                        <span className="text-slate-400">
+                          n={b.tradesCount}
+                          {b.smallSampleWarning && b.tradesCount > 0 ? ' (<20)' : ''}
+                        </span>
+                        <span className="text-[#10B981]">{b.empiricalWinRatePct}%</span>
+                        <span className="text-[10px] text-slate-400">
+                          [{b.ciLow95Pct}–{b.ciHigh95Pct}%]
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-400 pt-1">
+                    {isAr ? summary.calibration.noteAr : summary.calibration.noteEn}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Chart */}
           <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">

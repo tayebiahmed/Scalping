@@ -565,6 +565,68 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
             </div>
           )}
 
+          {coin.preExplosion && (
+            <div className="pt-3 border-t border-[#172236] space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-[#F0B90B]">
+                  {isAr
+                    ? `محرك ما قبل الانفجار (${coin.preExplosion.preExplosionScore}/100) · ${coin.preExplosion.lifecycle.stageAr}`
+                    : `Pre-Explosion Engine (${coin.preExplosion.preExplosionScore}/100) · ${coin.preExplosion.lifecycle.stageEn}`}
+                </h4>
+                <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                  Res ${formatPrice(coin.preExplosion.lifecycle.nearestResistance)} (
+                  {coin.preExplosion.lifecycle.distanceToBreakoutPct >= 0 ? '+' : ''}
+                  {coin.preExplosion.lifecycle.distanceToBreakoutPct}%)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-[11px]">
+                <div className="px-2.5 py-2 rounded-lg bg-[#060A13] border border-[#172236]">
+                  <div className="text-slate-400">{isAr ? 'التجميع' : 'Accum'}</div>
+                  <div className="text-[#10B981] font-bold">
+                    {coin.preExplosion.accumulation.accumulationScore}/100 ({coin.preExplosion.accumulation.regime})
+                  </div>
+                </div>
+                <div className="px-2.5 py-2 rounded-lg bg-[#060A13] border border-[#172236]">
+                  <div className="text-slate-400">{isAr ? 'ضغط BB/KC' : 'Squeeze'}</div>
+                  <div className="text-[#38BDF8] font-bold">
+                    BB {coin.preExplosion.squeeze.bbWidthPercentile.toFixed(0)}% ·{' '}
+                    {coin.preExplosion.squeeze.isSqueezeOn ? 'ON' : 'OFF'}
+                  </div>
+                </div>
+                <div className="px-2.5 py-2 rounded-lg bg-[#060A13] border border-[#172236]">
+                  <div className="text-slate-400">{isAr ? 'تدفق CVD' : 'Order Flow'}</div>
+                  <div className="text-white font-bold">
+                    Buy {coin.preExplosion.orderFlow.takerBuyPct}% ·{' '}
+                    {formatCompactUsd(coin.preExplosion.orderFlow.cvd20Usd)}
+                  </div>
+                </div>
+                <div className="px-2.5 py-2 rounded-lg bg-[#060A13] border border-[#172236]">
+                  <div className="text-slate-400">{isAr ? 'MTF مصفوفة' : 'MTF Matrix'}</div>
+                  <div
+                    className={`font-bold ${
+                      coin.preExplosion.mtfMatrix.hasConflict
+                        ? 'text-[#EF4444]'
+                        : 'text-[#10B981]'
+                    }`}
+                  >
+                    {coin.preExplosion.mtfMatrix.timingTf}/{coin.preExplosion.mtfMatrix.momentumTf}/{coin.preExplosion.mtfMatrix.macroTf}{' '}
+                    ({coin.preExplosion.mtfMatrix.alignmentScore}%)
+                  </div>
+                </div>
+              </div>
+
+              {coin.preExplosion.divergence.labelsAr.length > 0 && (
+                <div className="text-[11px] text-[#38BDF8]">
+                  {(isAr
+                    ? coin.preExplosion.divergence.labelsAr
+                    : coin.preExplosion.divergence.labelsEn
+                  ).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
             <div>
               <div className="text-[#10B981] font-semibold mb-1">

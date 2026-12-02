@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
+import { buildCalibrationFromTrackedOutcomes } from '../engine/calibration.ts';
 import type {
   Language,
   Timeframe,
@@ -232,7 +233,7 @@ export const OutcomesView: React.FC<OutcomesViewProps> = ({
 
       {/* Target Funnel Visualization */}
       {stats.totalTracked > 0 && (
-        <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3">
+        <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-white">
               {isAr
@@ -286,6 +287,51 @@ export const OutcomesView: React.FC<OutcomesViewProps> = ({
               />
             )}
           </div>
+
+          {/* Empirical Reliability Calibration Strip */}
+          {(() => {
+            const cal = buildCalibrationFromTrackedOutcomes(outcomes);
+            return (
+              <div className="pt-3 border-t border-[#172236] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-200">
+                    {isAr
+                      ? 'المعايرة التجريبية حسب شرائح النقاط (Wilson 95% CI)'
+                      : 'Empirical Reliability Calibration by Score Bucket (95% Wilson CI)'}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {isAr ? cal.noteAr : cal.noteEn}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
+                  {cal.buckets.map((b) => (
+                    <div
+                      key={b.bucket}
+                      className="px-3 py-2 rounded-lg bg-[#060A13] border border-[#172236]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#F0B90B] font-bold">{b.bucket}</span>
+                        <span className="text-slate-400">
+                          n={b.tradesCount}
+                          {b.smallSampleWarning && b.tradesCount > 0 ? ' (<20)' : ''}
+                        </span>
+                      </div>
+                      <div className="text-white font-bold mt-1">
+                        {b.tradesCount > 0 ? `${b.empiricalWinRatePct}%` : '—'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {b.tradesCount > 0
+                          ? `95% CI: [${b.ciLow95Pct}% – ${b.ciHigh95Pct}%]`
+                          : isAr
+                            ? 'لا توجد صفقات محسومة'
+                            : 'No resolved trades'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 

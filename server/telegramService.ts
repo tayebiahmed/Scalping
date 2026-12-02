@@ -4,6 +4,7 @@ import type {
   IgnitionStrategyVote,
   StrategyId,
   TelegramMessageFormatSettings,
+  TelegramUserSettings,
   Timeframe,
   TrackedSignalRecord,
 } from '../src/engine/types.ts';
@@ -14,7 +15,17 @@ import { renderTelegramSignalCardPng } from './telegramCardRenderer.ts';
 export interface TelegramSendResult {
   ok: boolean;
   messageId?: number;
+  messageIdsByChat?: Record<string, number>;
+  deliveredCount?: number;
+  failedCount?: number;
+  failedTargets?: Array<{ chatId: string; error: string }>;
   error?: string;
+}
+
+export interface TelegramTargetChat {
+  chatId: string;
+  label: string;
+  isPrimary: boolean;
 }
 
 export interface DetectedTelegramChat {
@@ -26,6 +37,8 @@ export interface DetectedTelegramChat {
 export interface TelegramBotDiscovery {
   ok: boolean;
   tokenConfigured: boolean;
+  tokenSource?: 'custom' | 'env' | 'none';
+  tokenMasked?: string | null;
   botUsername: string | null;
   botName: string | null;
   botUrl: string | null;
@@ -77,6 +90,10 @@ export interface TelegramAlertPayload {
 
 type FetchLike = typeof fetch;
 
+export function isValidTelegramBotToken(token: string): boolean {
+  return /^\d{6,15}:[A-Za-z0-9_-]{25,70}$/.test(token.trim());
+}
+
 export function isValidChatId(chatId: string): boolean {
   return /^-?\d{5,20}$/.test(chatId.trim());
 }
@@ -92,6 +109,35 @@ export function isChatIdAuthorized(
     .map((s) => s.trim())
     .filter(Boolean);
   return allowlist.includes(chatId.trim());
+}
+
+export function resolveActiveChatTargets(
+  tg: Pick<TelegramUserSettings, 'chatId' | 'recipients'>,
+  allowedEnv = process.env.TELEGRAM_ALLOWED_CHAT_IDS
+): TelegramTargetChat[] {
+  const seen = new Set<string>();
+  const targets: TelegramTargetChat[] = [];
+
+  const primaryId = String(tg.chatId || '').trim();
+  if (primaryId && isValidChatId(primaryId) && isChatIdAuthorized(primaryId, allowedEnv)) {
+    seen.add(primaryId);
+    targets.push({ chatId: primaryId, label: 'Primary', isPrimary: true });
+  }
+
+  for (const member of tg.recipients || []) {
+    if (!member || member.enabled === false) continue;
+    const cid = String(member.chatId || '').trim();
+    if (!cid || seen.has(cid)) continue;
+    if (!isValidChatId(cid) || !isChatIdAuthorized(cid, allowedEnv)) continue;
+    seen.add(cid);
+    targets.push({
+      chatId: cid,
+      label: member.label?.trim() || cid,
+      isPrimary: false,
+    });
+  }
+
+  return targets;
 }
 
 export function sanitizeTelegramError(
@@ -247,8 +293,17 @@ export function formatTelegramAlertText(
     }`
   );
   lines.push(`📌 <b>${L('الحالة', 'Status')}:</b> ${status}`);
+  if (fmt.includeWatchZone !== false && payload.entryProximity) {
+    lines.push(
+      `🎯 <b>${L('نطاق الدخول الذكي', 'Smart Watch Zone')}:</b> <code>${escapeTelegramHtml(payload.entryProximity)}</code>`
+    );
+  }
 
-  // Essential Entry / SL / TP1 / TP2 / TP3 Matrix (LTR-anchored 3-column rows for crisp mobile Telegram alignment)
+  const tpMode = fmt.tpDisplayMode || 'all_3';
+  const tpHeaderTag =
+    tpMode === 'tp1_only' ? 'TP1' : tpMode === 'tp1_tp2' ? 'TP1–TP2' : 'TP1–TP3';
+
+  // Essential Entry / SL / TP1..TP3 Matrix (LTR-anchored 3-column rows for crisp mobile Telegram alignment)
   if (
     fmt.includeEntryExitMatrix &&
     payload.entryPrice !== undefined &&
@@ -256,7 +311,7 @@ export function formatTelegramAlertText(
     payload.tp1 !== undefined
   ) {
     lines.push('');
-    lines.push(`🎯 <b>${L('خطة الدخول والأهداف (الدخول · الوقف · TP1–TP3)', 'Entry & Targets Matrix (TP1–TP3)')}:</b>`);
+    lines.push(`🎯 <b>${L(`خطة الدخول والأهداف (الدخول · الوقف · ${tpHeaderTag})`, `Entry & Targets Matrix (${tpHeaderTag})`)}:</b>`);
     const entryNote = L('الدخول', 'Entry');
     const pctCol = (target: number | undefined, base: number | undefined) =>
       fmtTgDiff(target, base).trim().replace(/[()]/g, '') || '—';
@@ -265,13 +320,13 @@ export function formatTelegramAlertText(
       `SL    │ ${fmtTgPrice(payload.stopLoss)} │ ${pctCol(payload.stopLoss, payload.entryPrice)}`,
       `─────────────────────────────`,
       `TP1   │ ${fmtTgPrice(payload.tp1)} │ ${pctCol(payload.tp1, payload.entryPrice)}`,
-      ...(payload.tp2 !== undefined
+      ...(tpMode !== 'tp1_only' && payload.tp2 !== undefined
         ? [`TP2   │ ${fmtTgPrice(payload.tp2)} │ ${pctCol(payload.tp2, payload.entryPrice)}`]
         : []),
-      ...(payload.tp3 !== undefined
+      ...(tpMode === 'all_3' && payload.tp3 !== undefined
         ? [`TP3   │ ${fmtTgPrice(payload.tp3)} │ ${pctCol(payload.tp3, payload.entryPrice)}`]
         : []),
-      ...(payload.riskRewardRatio !== undefined
+      ...(fmt.includeRiskRewardRatio !== false && payload.riskRewardRatio !== undefined
         ? [`R:R   │ 1 : ${payload.riskRewardRatio.toFixed(2)}  │ ${L('العائد', 'R:R')}`]
         : []),
     ];
@@ -390,6 +445,13 @@ export function formatTelegramCaptionHtml(
     }`
   );
 
+  if (fmt.includeWatchZone !== false && payload.entryProximity) {
+    headerLines.push(
+      `🎯 <b>${L('نطاق الدخول', 'Watch Zone')}:</b> <code>${escapeTelegramHtml(payload.entryProximity)}</code>`
+    );
+  }
+
+  const tpModeCap = fmt.tpDisplayMode || 'all_3';
   if (
     fmt.includeEntryExitMatrix &&
     payload.entryPrice !== undefined &&
@@ -404,13 +466,13 @@ export function formatTelegramCaptionHtml(
       `SL    │ ${fmtTgPrice(payload.stopLoss)} │ ${pctCol(payload.stopLoss, payload.entryPrice)}`,
       `─────────────────────────────`,
       `TP1   │ ${fmtTgPrice(payload.tp1)} │ ${pctCol(payload.tp1, payload.entryPrice)}`,
-      ...(payload.tp2 !== undefined
+      ...(tpModeCap !== 'tp1_only' && payload.tp2 !== undefined
         ? [`TP2   │ ${fmtTgPrice(payload.tp2)} │ ${pctCol(payload.tp2, payload.entryPrice)}`]
         : []),
-      ...(payload.tp3 !== undefined
+      ...(tpModeCap === 'all_3' && payload.tp3 !== undefined
         ? [`TP3   │ ${fmtTgPrice(payload.tp3)} │ ${pctCol(payload.tp3, payload.entryPrice)}`]
         : []),
-      ...(payload.riskRewardRatio !== undefined
+      ...(fmt.includeRiskRewardRatio !== false && payload.riskRewardRatio !== undefined
         ? [`R:R   │ 1 : ${payload.riskRewardRatio.toFixed(2)}  │ ${L('العائد', 'R:R')}`]
         : []),
     ];
@@ -693,8 +755,23 @@ export class TelegramService {
     fetchedAt: number;
   } | null = null;
 
+  getResolvedToken(): {
+    token: string | undefined;
+    source: 'custom' | 'env' | 'none';
+  } {
+    const custom = storage.getCustomTelegramToken();
+    if (custom) return { token: custom, source: 'custom' };
+    const env = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (env) return { token: env, source: 'env' };
+    return { token: undefined, source: 'none' };
+  }
+
   isTokenConfigured(): boolean {
-    return Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
+    return Boolean(this.getResolvedToken().token);
+  }
+
+  clearCachedBotMeta(): void {
+    this.cachedBotMeta = null;
   }
 
   getPendingQueue(): number {
@@ -705,24 +782,89 @@ export class TelegramService {
     this.localLogDedup.clear();
   }
 
+  async verifyBotToken(
+    rawToken: string,
+    fetchFn: FetchLike = fetch
+  ): Promise<{
+    ok: boolean;
+    botUsername: string | null;
+    botName: string | null;
+    error?: string;
+  }> {
+    const clean = rawToken.trim();
+    if (!isValidTelegramBotToken(clean)) {
+      return {
+        ok: false,
+        botUsername: null,
+        botName: null,
+        error: 'Invalid Telegram Bot Token format (expected digits:secret)',
+      };
+    }
+
+    try {
+      const meRes = await fetchFn(`https://api.telegram.org/bot${clean}/getMe`);
+      const meJson = (await meRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: { username?: string; first_name?: string };
+        description?: string;
+      } | null;
+
+      if (!meRes.ok || !meJson?.ok) {
+        return {
+          ok: false,
+          botUsername: null,
+          botName: null,
+          error: sanitizeTelegramError(
+            meJson?.description || `Telegram HTTP ${meRes.status}`,
+            clean
+          ),
+        };
+      }
+
+      const botUsername = meJson.result?.username || null;
+      const botName = meJson.result?.first_name || null;
+      this.cachedBotMeta = {
+        username: botUsername,
+        name: botName,
+        fetchedAt: Date.now(),
+      };
+      return {
+        ok: true,
+        botUsername,
+        botName,
+      };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Telegram verification failed';
+      return {
+        ok: false,
+        botUsername: null,
+        botName: null,
+        error: sanitizeTelegramError(raw, clean),
+      };
+    }
+  }
+
   async getBotDiscovery(): Promise<TelegramBotDiscovery> {
-    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    const { token } = this.getResolvedToken();
+    const meta = storage.getTelegramTokenMeta();
     if (!token) {
       return {
         ok: false,
         tokenConfigured: false,
+        tokenSource: meta.source,
+        tokenMasked: meta.masked,
         botUsername: null,
         botName: null,
         botUrl: null,
         detectedChats: [],
-        error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+        error: 'Bot Token is not configured yet — add your Telegram Bot Token above',
       };
     }
 
     try {
       const [meRes, updRes] = await Promise.all([
         fetch(`https://api.telegram.org/bot${token}/getMe`),
-        fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=25`),
+        fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=35`),
       ]);
 
       const meJson = (await meRes.json().catch(() => null)) as {
@@ -735,6 +877,8 @@ export class TelegramService {
         return {
           ok: false,
           tokenConfigured: true,
+          tokenSource: meta.source,
+          tokenMasked: meta.masked,
           botUsername: null,
           botName: null,
           botUrl: null,
@@ -798,6 +942,8 @@ export class TelegramService {
       return {
         ok: true,
         tokenConfigured: true,
+        tokenSource: meta.source,
+        tokenMasked: meta.masked,
         botUsername,
         botName,
         botUrl: botUsername ? `https://t.me/${botUsername}` : null,
@@ -808,6 +954,8 @@ export class TelegramService {
       return {
         ok: false,
         tokenConfigured: true,
+        tokenSource: meta.source,
+        tokenMasked: meta.masked,
         botUsername: null,
         botName: null,
         botUrl: null,
@@ -892,30 +1040,92 @@ export class TelegramService {
     return rawResult;
   }
 
+  private async deliverToTargets(
+    token: string | undefined,
+    targets: TelegramTargetChat[],
+    payload: TelegramAlertPayload,
+    format: TelegramMessageFormatSettings
+  ): Promise<TelegramSendResult> {
+    if (!token || !token.trim()) {
+      return {
+        ok: false,
+        deliveredCount: 0,
+        failedCount: targets.length,
+        error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+      };
+    }
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        deliveredCount: 0,
+        failedCount: 0,
+        error: 'No valid authorized Chat ID or enabled Bot Members configured',
+      };
+    }
+
+    const messageIdsByChat: Record<string, number> = {};
+    const failedTargets: Array<{ chatId: string; error: string }> = [];
+    let firstMessageId: number | undefined;
+
+    for (const target of targets) {
+      const res = await this.deliverFormattedPayload(
+        token,
+        target.chatId,
+        payload,
+        format
+      );
+      if (res.ok) {
+        if (res.messageId) {
+          messageIdsByChat[target.chatId] = res.messageId;
+          if (firstMessageId === undefined || target.isPrimary) {
+            firstMessageId = res.messageId;
+          }
+        }
+      } else {
+        failedTargets.push({
+          chatId: target.chatId,
+          error: res.error ? this.enrichError(res.error) : 'Delivery failed',
+        });
+      }
+    }
+
+    const deliveredCount = targets.length - failedTargets.length;
+    if (deliveredCount > 0) {
+      return {
+        ok: true,
+        messageId: firstMessageId,
+        messageIdsByChat,
+        deliveredCount,
+        failedCount: failedTargets.length,
+        failedTargets: failedTargets.length > 0 ? failedTargets : undefined,
+      };
+    }
+
+    return {
+      ok: false,
+      deliveredCount: 0,
+      failedCount: failedTargets.length,
+      failedTargets,
+      error: failedTargets[0]?.error || 'Delivery failed',
+    };
+  }
+
   async sendCustomSignal(
     payload: TelegramAlertPayload,
     chatIdOverride?: string
   ): Promise<TelegramSendResult> {
     const settings = storage.getSettings();
-    const chatId = (chatIdOverride || settings.telegram.chatId || '').trim();
-    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const { token } = this.getResolvedToken();
     const format: TelegramMessageFormatSettings = {
       ...DEFAULT_TELEGRAM_FORMAT,
       ...(settings.telegram.format || {}),
     };
 
-    const rawResult = await this.deliverFormattedPayload(
-      token,
-      chatId,
-      payload,
-      format
-    );
-    const result: TelegramSendResult = rawResult.ok
-      ? rawResult
-      : {
-          ...rawResult,
-          error: rawResult.error ? this.enrichError(rawResult.error) : undefined,
-        };
+    const targets: TelegramTargetChat[] = chatIdOverride?.trim()
+      ? [{ chatId: chatIdOverride.trim(), label: chatIdOverride.trim(), isPrimary: true }]
+      : resolveActiveChatTargets(settings.telegram);
+
+    const result = await this.deliverToTargets(token, targets, payload, format);
     if (result.ok) {
       storage.setTelegramSuccess(Date.now());
       storage.recordSentTimestamp(Date.now());
@@ -936,6 +1146,7 @@ export class TelegramService {
       currentStatus: payload.status,
       telegramSent: result.ok,
       telegramMessageId: result.messageId,
+      telegramMessageIdsByChat: result.messageIdsByChat,
       deduplicated: false,
       rateLimited: false,
       errorMessage: result.error,
@@ -950,8 +1161,7 @@ export class TelegramService {
     previewPayload?: TelegramAlertPayload
   ): Promise<TelegramSendResult> {
     const settings = storage.getSettings();
-    const chatId = (chatIdOverride || settings.telegram.chatId || '').trim();
-    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const { token } = this.getResolvedToken();
     const format: TelegramMessageFormatSettings = {
       ...DEFAULT_TELEGRAM_FORMAT,
       ...(settings.telegram.format || {}),
@@ -994,18 +1204,11 @@ export class TelegramService {
       binanceUrl: 'https://www.binance.com/en/trade/SOL_USDT?type=spot',
     };
 
-    const rawResult = await this.deliverFormattedPayload(
-      token,
-      chatId,
-      samplePayload,
-      format
-    );
-    const result: TelegramSendResult = rawResult.ok
-      ? rawResult
-      : {
-          ...rawResult,
-          error: rawResult.error ? this.enrichError(rawResult.error) : undefined,
-        };
+    const targets: TelegramTargetChat[] = chatIdOverride?.trim()
+      ? [{ chatId: chatIdOverride.trim(), label: chatIdOverride.trim(), isPrimary: true }]
+      : resolveActiveChatTargets(settings.telegram);
+
+    const result = await this.deliverToTargets(token, targets, samplePayload, format);
     if (result.ok) {
       storage.setTelegramSuccess(Date.now());
       storage.clearDedupMap();
@@ -1014,7 +1217,7 @@ export class TelegramService {
       if (!this.cachedBotMeta && this.isTokenConfigured()) {
         await this.getBotDiscovery().catch(() => null);
         if (result.error) {
-          result.error = this.enrichError(rawResult.error || result.error);
+          result.error = this.enrichError(result.error);
         }
       }
       storage.setTelegramError(result.error);
@@ -1032,10 +1235,12 @@ export class TelegramService {
       statusAtAlert: result.ok ? 'Connected' : 'Failed',
       currentStatus: result.ok ? 'Connected' : 'Failed',
       telegramSent: result.ok,
+      telegramMessageId: result.messageId,
+      telegramMessageIdsByChat: result.messageIdsByChat,
       deduplicated: false,
       rateLimited: false,
       errorMessage: result.error,
-      reasonSummary: 'Manual connection test message',
+      reasonSummary: `Manual connection test (${result.deliveredCount ?? 0}/${targets.length} targets)`,
     });
 
     return result;
@@ -1068,10 +1273,12 @@ export class TelegramService {
     const tgWithinCooldown = prevTg && now - prevTg.lastSentAt < cooldownMs;
     const tgStateChanged = Boolean(prevTg && prevTg.lastStatus !== payload.status);
 
+    const targets = resolveActiveChatTargets(tg);
+    const { token } = this.getResolvedToken();
     const canSendTelegram =
       tg.enabled &&
-      this.isTokenConfigured() &&
-      Boolean(tg.chatId?.trim());
+      Boolean(token) &&
+      targets.length > 0;
 
     if (canSendTelegram) {
       if (tgSameStatus && tgWithinCooldown) {
@@ -1105,6 +1312,7 @@ export class TelegramService {
 
     let telegramSent = false;
     let telegramMessageId: number | undefined;
+    let telegramMessageIdsByChat: Record<string, number> | undefined;
     let errorMessage: string | undefined;
 
     if (canSendTelegram && !rateLimited) {
@@ -1114,15 +1322,11 @@ export class TelegramService {
           ...DEFAULT_TELEGRAM_FORMAT,
           ...(tg.format || {}),
         };
-        const res = await this.deliverFormattedPayload(
-          process.env.TELEGRAM_BOT_TOKEN,
-          tg.chatId,
-          payload,
-          format
-        );
+        const res = await this.deliverToTargets(token, targets, payload, format);
         telegramSent = res.ok;
         telegramMessageId = res.messageId;
-        errorMessage = res.error ? this.enrichError(res.error) : undefined;
+        telegramMessageIdsByChat = res.messageIdsByChat;
+        errorMessage = res.error;
         if (res.ok) {
           storage.setTelegramSuccess(now);
           storage.recordSentTimestamp(now);
@@ -1139,10 +1343,10 @@ export class TelegramService {
       }
     } else if (tg.enabled && rateLimited) {
       errorMessage = 'Hourly alert cap reached';
-    } else if (tg.enabled && !this.isTokenConfigured()) {
-      errorMessage = 'TELEGRAM_BOT_TOKEN not configured on server';
-    } else if (tg.enabled && !tg.chatId?.trim()) {
-      errorMessage = 'Telegram Chat ID is empty';
+    } else if (tg.enabled && !token) {
+      errorMessage = 'Telegram Bot Token is not configured on server';
+    } else if (tg.enabled && targets.length === 0) {
+      errorMessage = 'Telegram Chat ID & enabled members list are empty';
     }
 
     // Always record in-memory UI log dedup so in-app toast & log stay clean
@@ -1166,6 +1370,7 @@ export class TelegramService {
       currentStatus: payload.status,
       telegramSent,
       telegramMessageId,
+      telegramMessageIdsByChat,
       deduplicated: false,
       rateLimited,
       errorMessage,
@@ -1183,14 +1388,20 @@ export class TelegramService {
   ): Promise<TelegramSendResult> {
     const settings = storage.getSettings();
     const tg = settings.telegram;
-    if (!tg.enabled || !this.isTokenConfigured() || !isValidChatId(tg.chatId)) {
-      return { ok: false, error: 'Telegram disabled or unconfigured' };
-    }
-
+    const { token } = this.getResolvedToken();
+    const targets = resolveActiveChatTargets(tg);
     const format: TelegramMessageFormatSettings = {
       ...DEFAULT_TELEGRAM_FORMAT,
       ...(tg.format || {}),
     };
+
+    if (format.includeOutcomeReplies === false) {
+      return { ok: false, error: 'Outcome milestone replies disabled in format settings' };
+    }
+    if (!tg.enabled || !token || targets.length === 0) {
+      return { ok: false, error: 'Telegram disabled or unconfigured' };
+    }
+
     const langMode = format.messageLanguage;
     const L = (ar: string, en: string) =>
       langMode === 'en' ? en : langMode === 'bilingual' ? `${ar} / ${en}` : ar;
@@ -1263,18 +1474,42 @@ export class TelegramService {
     );
 
     const binanceUrl = `https://www.binance.com/en/trade/${escapeTelegramHtml(record.baseAsset)}_USDT?type=spot`;
-    const res = await sendTelegramMessageWithFetch(
-      process.env.TELEGRAM_BOT_TOKEN,
-      tg.chatId,
-      lines.join('\n'),
-      fetch,
-      {
-        parseMode: 'HTML',
-        replyToMessageId: record.telegramMessageId,
-        buttonUrl: format.includeBinanceButton !== false ? binanceUrl : undefined,
-        buttonText: `📈 ${langMode === 'en' ? 'Open' : 'متابعة'} ${record.symbol}`,
+    const msgText = lines.join('\n');
+    const messageIdsByChat: Record<string, number> = {};
+    let firstRes: TelegramSendResult | null = null;
+    let delivered = 0;
+
+    for (const target of targets) {
+      const replyId =
+        record.telegramMessageIdsByChat?.[target.chatId] ??
+        (target.isPrimary ? record.telegramMessageId : undefined);
+      const r = await sendTelegramMessageWithFetch(
+        token,
+        target.chatId,
+        msgText,
+        fetch,
+        {
+          parseMode: 'HTML',
+          replyToMessageId: replyId,
+          buttonUrl: format.includeBinanceButton !== false ? binanceUrl : undefined,
+          buttonText: `📈 ${langMode === 'en' ? 'Open' : 'متابعة'} ${record.symbol}`,
+        }
+      );
+      if (!firstRes) firstRes = r;
+      if (r.ok) {
+        delivered++;
+        if (r.messageId) messageIdsByChat[target.chatId] = r.messageId;
       }
-    );
+    }
+
+    const res: TelegramSendResult = {
+      ok: delivered > 0,
+      messageId: Object.values(messageIdsByChat)[0],
+      messageIdsByChat,
+      deliveredCount: delivered,
+      failedCount: targets.length - delivered,
+      error: delivered > 0 ? undefined : firstRes?.error,
+    };
 
     if (res.ok) {
       storage.setTelegramSuccess(Date.now());
@@ -1294,6 +1529,7 @@ export class TelegramService {
       currentStatus: badge.ar,
       telegramSent: res.ok,
       telegramMessageId: res.messageId,
+      telegramMessageIdsByChat: res.messageIdsByChat,
       deduplicated: false,
       rateLimited: false,
       errorMessage: res.error,

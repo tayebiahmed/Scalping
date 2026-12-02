@@ -376,6 +376,181 @@ export interface InvestmentOutlookResult {
   horizons: Record<InvestmentHorizonId, InvestmentHorizonEval>;
 }
 
+export interface PreExplosionWeights {
+  accumulation: number;
+  squeeze: number;
+  orderFlow: number;
+  structure: number;
+  momentum: number;
+  mtf: number;
+  liquidity: number;
+}
+
+export type BreakoutLifecycleStage =
+  | 'Accumulation'
+  | 'Compression'
+  | 'Building Momentum'
+  | 'Pre-Breakout'
+  | 'Breakout Confirmation'
+  | 'Retest'
+  | 'Expansion'
+  | 'Exhaustion'
+  | 'Failed Breakout';
+
+export type OpportunityCategory =
+  | 'BEST_PRE_EXPLOSION'
+  | 'BREAKOUT_NOW'
+  | 'BEST_SCALPING'
+  | 'NONE';
+
+export interface AccumulationAnalysis {
+  volumeRatio20: number;
+  volumeRatio50: number;
+  volumeRatio100: number;
+  takerBuyPct: number;
+  takerBuyTrendDelta: number;
+  priceStabilityScore: number;
+  higherLowsCount: number;
+  lowerHighsCount: number;
+  rangeContractionPct: number;
+  accumulationScore: number;
+  distributionScore: number;
+  regime: 'accumulation' | 'distribution' | 'neutral';
+  reasonsAr: string[];
+  reasonsEn: string[];
+}
+
+export interface VolatilitySqueezeAnalysis {
+  bbWidthPercentile: number;
+  kcUpper: number;
+  kcMid: number;
+  kcLower: number;
+  kcWidthPct: number;
+  atrPercentile: number;
+  isSqueezeOn: boolean;
+  squeezeBarsCount: number;
+  expansionStarting: boolean;
+  illiquidDeadMarket: boolean;
+  squeezeScore: number;
+  reasonsAr: string[];
+  reasonsEn: string[];
+}
+
+export interface MultiLevelDepthBand {
+  bidUsd: number;
+  askUsd: number;
+  imbalancePct: number;
+}
+
+export interface WallPersistenceTracking {
+  snapshotsObserved: number;
+  bidWallPersistencePct: number;
+  askWallPersistencePct: number;
+  spoofRiskDetected: boolean;
+  singleSnapshotWarning: boolean;
+}
+
+export interface OrderFlowIntelligence {
+  cvd20Usd: number;
+  cvd50Usd: number;
+  recentDeltaUsd: number;
+  takerBuyPct: number;
+  takerBuySellRatio: number;
+  tradesSurgeRatio: number;
+  avgTradeSizeChangeRatio: number;
+  priceCvdDivergence: 'bullish_absorption' | 'bearish_exhaustion' | 'none';
+  orderBookImbalancePct: number | null;
+  multiLevelDepth?: {
+    band05Pct: MultiLevelDepthBand;
+    band1Pct: MultiLevelDepthBand;
+    band2Pct: MultiLevelDepthBand;
+    band5Pct: MultiLevelDepthBand;
+  };
+  wallTracking?: WallPersistenceTracking;
+  orderFlowScore: number;
+  reasonsAr: string[];
+  reasonsEn: string[];
+}
+
+export interface LiquiditySweepAnalysis {
+  sweptPriorLow: boolean;
+  sweptPriorHigh: boolean;
+  reclaimedInsideRange: boolean;
+  falseBreakoutTrap: boolean;
+  liquidityPoolSupport: number | null;
+  liquidityPoolResistance: number | null;
+  bounceStrengthPct: number;
+  sweepType: 'bullish_low_sweep_reclaim' | 'bearish_high_sweep_trap' | 'none';
+  sweepScore: number;
+  reasonsAr: string[];
+  reasonsEn: string[];
+}
+
+export type DivergenceDirection =
+  | 'regular_bullish'
+  | 'hidden_bullish'
+  | 'regular_bearish'
+  | 'hidden_bearish'
+  | 'none';
+
+export interface MomentumDivergenceDetail {
+  rsiDivergence: DivergenceDirection;
+  macdDivergence: DivergenceDirection;
+  volumeDivergence: 'bullish_accumulation' | 'bearish_exhaustion' | 'none';
+  confirmedOnClosedCandle: boolean;
+  bullishCount: number;
+  bearishCount: number;
+  labelsAr: string[];
+  labelsEn: string[];
+}
+
+export interface BreakoutLifecycleResult {
+  stage: BreakoutLifecycleStage;
+  stageAr: string;
+  stageEn: string;
+  stageOrder: number;
+  confidence: number;
+  nearestResistance: number;
+  distanceToBreakoutPct: number;
+  invalidationLevel: number;
+  transitionReasonAr: string;
+  transitionReasonEn: string;
+}
+
+export interface MtfRoleMatrix {
+  primaryTf: Timeframe;
+  timingTf: Timeframe;
+  momentumTf: Timeframe;
+  macroTf: Timeframe;
+  timingBias: 'bullish' | 'bearish' | 'neutral';
+  momentumBias: 'bullish' | 'bearish' | 'neutral';
+  macroBias: 'bullish' | 'bearish' | 'neutral';
+  alignmentScore: number;
+  hasConflict: boolean;
+  conflictDetailAr: string;
+  conflictDetailEn: string;
+}
+
+export interface PreExplosionEngineResult {
+  preExplosionScore: number;
+  rawComponentScores: PreExplosionWeights;
+  weightedContributions: PreExplosionWeights;
+  penalties: ScorePenalty[];
+  penaltiesTotal: number;
+  accumulation: AccumulationAnalysis;
+  squeeze: VolatilitySqueezeAnalysis;
+  orderFlow: OrderFlowIntelligence;
+  liquiditySweep: LiquiditySweepAnalysis;
+  divergence: MomentumDivergenceDetail;
+  lifecycle: BreakoutLifecycleResult;
+  categories: OpportunityCategory[];
+  primaryCategory: OpportunityCategory;
+  earlyOpportunityPriorityScore: number;
+  mtfMatrix: MtfRoleMatrix;
+  closedCandlesOnly: boolean;
+  dataQuality: 'complete' | 'partial' | 'insufficient';
+}
+
 export interface UnifiedScanResult {
   symbol: string;
   baseAsset: string;
@@ -392,6 +567,7 @@ export interface UnifiedScanResult {
   ignition: IgnitionConfluenceResult;
   pumpCandidate?: PumpCandidateResult;
   investmentOutlook?: InvestmentOutlookResult;
+  preExplosion?: PreExplosionEngineResult;
   earlyDetection: EarlyDetectionResult;
   explosion: StrategyEvaluation;
   preBreakout: StrategyEvaluation;
@@ -443,6 +619,10 @@ export interface ScannerSettings {
   theme: 'dark' | 'light';
   excludedAssets: string[];
   minScoreFilter: number;
+  primaryTimeframe?: Timeframe;
+  earlyOpportunityPriority?: boolean;
+  btcGuardEnabled?: boolean;
+  preExplosionWeights?: PreExplosionWeights;
   enabledStrategies: Record<StrategyId, boolean>;
   timeframes: {
     earlyDetection: Timeframe;
@@ -471,11 +651,25 @@ export type TelegramCardTheme =
   | 'emerald_pro'
   | 'terminal_slate';
 
+export type TelegramTpDisplayMode = 'all_3' | 'tp1_tp2' | 'tp1_only';
+
+export interface TelegramRecipient {
+  id: string;
+  chatId: string;
+  label: string;
+  enabled: boolean;
+  addedAt: number;
+}
+
 export interface TelegramMessageFormatSettings {
   deliveryMode: TelegramDeliveryMode;
   messageLanguage: TelegramMessageLanguage;
   cardTheme: TelegramCardTheme;
   includeEntryExitMatrix: boolean;
+  includeWatchZone?: boolean;
+  includeRiskRewardRatio?: boolean;
+  includeOutcomeReplies?: boolean;
+  tpDisplayMode?: TelegramTpDisplayMode;
   includeIndicators: boolean;
   includeStrategyConfluence: boolean;
   includeRiskAndReasons: boolean;
@@ -487,10 +681,13 @@ export interface TelegramMessageFormatSettings {
 export interface TelegramUserSettings {
   enabled: boolean;
   chatId: string;
+  recipients?: TelegramRecipient[];
   minScore: number;
   cooldownMinutes: number;
   maxAlertsPerHour: number;
   highReliabilityOnly?: boolean;
+  preBreakoutOnlyMode?: boolean;
+  alertOnPreBreakout?: boolean;
   alertOnNewStrong: boolean;
   alertOnStateChange: boolean;
   alertOnFailure: boolean;
@@ -632,6 +829,7 @@ export interface AlertLogEntry {
   currentStatus: string;
   telegramSent: boolean;
   telegramMessageId?: number;
+  telegramMessageIdsByChat?: Record<string, number>;
   deduplicated: boolean;
   rateLimited: boolean;
   errorMessage?: string;
@@ -671,6 +869,7 @@ export interface TrackedSignalRecord {
   maxGainPct: number;
   status: TrackedSignalStatus;
   telegramMessageId?: number;
+  telegramMessageIdsByChat?: Record<string, number>;
   createdAt: number;
   updatedAt: number;
   tp1HitAt?: number;
@@ -736,6 +935,13 @@ export interface OrderBookWallsAnalysis {
   wallBias: 'bid_dominant' | 'ask_dominant' | 'balanced';
   wallBiasLabelAr: string;
   wallBiasLabelEn: string;
+  multiLevelDepth?: {
+    band05Pct: MultiLevelDepthBand;
+    band1Pct: MultiLevelDepthBand;
+    band2Pct: MultiLevelDepthBand;
+    band5Pct: MultiLevelDepthBand;
+  };
+  wallTracking?: WallPersistenceTracking;
 }
 
 export interface WhaleOverviewItem {
@@ -779,15 +985,22 @@ export interface SignalHistoryEntry {
   timeframe: Timeframe;
 }
 
+export type BacktestStrategyId = Exclude<StrategyId, 'mtf'> | 'preExplosion';
+
 export interface BacktestConfig {
   symbol: string;
-  strategy: Exclude<StrategyId, 'mtf'>;
+  strategy: BacktestStrategyId;
   timeframe: Timeframe;
   lookbackBars: number;
   holdingBars: number;
   feePct: number;
   slippagePct: number;
   minScore: number;
+  stopLossPct?: number;
+  takeProfitPct?: number;
+  useAtrStops?: boolean;
+  slAtrMult?: number;
+  tpAtrMult?: number;
 }
 
 export interface BacktestSignalTrade {
@@ -795,12 +1008,77 @@ export interface BacktestSignalTrade {
   time: number;
   entryPrice: number;
   exitPrice: number;
+  stopLossPrice?: number;
+  takeProfitPrice?: number;
+  exitReason?: 'tp' | 'sl' | 'horizon';
+  intrabarAmbiguousConservativeSl?: boolean;
   maxFavorablePct: number;
   maxAdversePct: number;
+  maePct?: number;
+  mfePct?: number;
   netReturnPct: number;
   score: number;
   classification: string;
   conditionMet: boolean;
+  marketRegime?: 'bullish' | 'bearish' | 'ranging';
+}
+
+export interface BacktestSplitStats {
+  label: string;
+  barsCount: number;
+  signalCount: number;
+  winRatePct: number;
+  netProfitPct: number;
+  profitFactor: number;
+  expectancyPct: number;
+  maxDrawdownPct: number;
+  sharpeRatio: number | null;
+}
+
+export interface BacktestSensitivityCell {
+  feePct: number;
+  slippagePct: number;
+  roundTripCostPct: number;
+  winRatePct: number;
+  netProfitPct: number;
+  profitFactor: number;
+  expectancyPct: number;
+}
+
+export interface BacktestRegimeStats {
+  regime: 'bullish' | 'bearish' | 'ranging';
+  trades: number;
+  winRatePct: number;
+  netProfitPct: number;
+  profitFactor: number;
+}
+
+export interface ScoreBucketCalibration {
+  bucket: '0-49' | '50-64' | '65-77' | '78-100';
+  minScore: number;
+  maxScore: number;
+  tradesCount: number;
+  winCount: number;
+  empiricalWinRatePct: number;
+  avgNetReturnPct: number;
+  ciLow95Pct: number;
+  ciHigh95Pct: number;
+  smallSampleWarning: boolean;
+  inSampleWinRatePct?: number | null;
+  outOfSampleWinRatePct?: number | null;
+}
+
+export interface ReliabilityCalibrationReport {
+  generatedAt: number;
+  source: 'historical_backtest' | 'live_outcomes' | 'combined';
+  periodLabel: string;
+  totalTrades: number;
+  outOfSampleTrades: number;
+  inSampleWinRatePct: number;
+  outOfSampleWinRatePct: number;
+  buckets: ScoreBucketCalibration[];
+  noteAr: string;
+  noteEn: string;
 }
 
 export interface BacktestSummary {
@@ -813,6 +1091,24 @@ export interface BacktestSummary {
   avgMaxFavorablePct: number;
   maxDrawdownPct: number;
   winRateAfterFeesPct: number;
+  netProfitPct?: number;
+  profitFactor?: number;
+  expectancyPct?: number;
+  avgWinPct?: number;
+  avgLossPct?: number;
+  sharpeRatio?: number | null;
+  avgMaePct?: number;
+  avgMfePct?: number;
+  slHitCount?: number;
+  tpHitCount?: number;
+  horizonExitCount?: number;
+  conservativeTieBreakCount?: number;
+  inSample?: BacktestSplitStats;
+  outOfSample?: BacktestSplitStats;
+  walkForwardFolds?: BacktestSplitStats[];
+  regimeBreakdown?: BacktestRegimeStats[];
+  sensitivityMatrix?: BacktestSensitivityCell[];
+  calibration?: ReliabilityCalibrationReport;
   trades: BacktestSignalTrade[];
 }
 
@@ -824,6 +1120,9 @@ export interface ConnectionDiagnostics {
   lastTickerUpdateAt: number | null;
   lastScanCompletedAt: number | null;
   lastScanDurationMs: number | null;
+  dataLatencyMs?: number | null;
+  dataFresh?: boolean;
+  staleWarning?: string | null;
   scannedPairsCount: number;
   rateLimitUsedWeight: number | null;
   lastApiError: string | null;
@@ -831,6 +1130,9 @@ export interface ConnectionDiagnostics {
   schedulerPaused: boolean;
   nextScheduledScanAt: number | null;
   telegramTokenConfigured: boolean;
+  telegramTokenSource?: 'custom' | 'env' | 'none';
+  telegramTokenMasked?: string | null;
+  telegramRecipientsCount?: number;
   telegramLastSuccessAt: number | null;
   telegramLastError: string | null;
   telegramTodayCount: number;
@@ -842,4 +1144,102 @@ export interface ConnectionDiagnostics {
     rejectedReliabilityGate: number;
     failureWarningsEligible: number;
   };
+  btcRegime?: BtcRegimeSnapshot | null;
 }
+
+export type BtcRegimeState = 'risk_on' | 'caution' | 'risk_off';
+
+export interface BtcRegimeSnapshot {
+  regime: BtcRegimeState;
+  labelAr: string;
+  labelEn: string;
+  reasonAr: string;
+  reasonEn: string;
+  btcPrice: number;
+  change1hPct: number;
+  change4hPct: number;
+  change24hPct: number;
+  atrPct: number;
+  rsi: number;
+  aboveEma21: boolean;
+  aboveEma50: boolean;
+  altcoinScoreAdjustment: number;
+  blockNewAltcoinAlerts: boolean;
+  updatedAt: number;
+}
+
+export type PaperPositionStatus =
+  | 'open'
+  | 'tp1_partial'
+  | 'tp2_partial'
+  | 'closed_tp3'
+  | 'closed_sl'
+  | 'closed_breakeven'
+  | 'closed_manual';
+
+export interface PaperTradePosition {
+  id: string;
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  stageAtEntry: string;
+  scoreAtEntry: number;
+  entryPrice: number;
+  initialQty: number;
+  remainingQty: number;
+  initialNotionalUsd: number;
+  stopLoss: number;
+  currentStopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  tp1Hit: boolean;
+  tp2Hit: boolean;
+  tp3Hit: boolean;
+  currentPrice: number;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  netPnlUsd: number;
+  netPnlPct: number;
+  feesPaidUsd: number;
+  status: PaperPositionStatus;
+  openedAt: number;
+  updatedAt: number;
+  closedAt?: number;
+}
+
+export interface PaperPortfolioConfig {
+  startingBalanceUsd: number;
+  positionSizePct: number;
+  feePct: number;
+  maxOpenPositions: number;
+  autoEnterPreBreakout: boolean;
+}
+
+export interface PaperPortfolioState {
+  config: PaperPortfolioConfig;
+  cashBalanceUsd: number;
+  positions: PaperTradePosition[];
+  equityHistory: Array<{ ts: number; equityUsd: number }>;
+  updatedAt: number;
+}
+
+export interface PaperPortfolioStats {
+  startingBalanceUsd: number;
+  cashBalanceUsd: number;
+  openExposureUsd: number;
+  totalEquityUsd: number;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  totalPnlUsd: number;
+  totalPnlPct: number;
+  openPositionsCount: number;
+  closedTradesCount: number;
+  winsCount: number;
+  lossesCount: number;
+  winRatePct: number;
+  profitFactor: number;
+  maxDrawdownPct: number;
+  totalFeesPaidUsd: number;
+}
+

@@ -4,14 +4,20 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
+  KeyRound,
   MessageSquareText,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
+  Shield,
   Sparkles,
   Trash2,
+  UserPlus,
+  Users,
   Volume2,
   XCircle,
 } from 'lucide-react';
@@ -29,12 +35,16 @@ import type {
   TelegramDeliveryMode,
   TelegramMessageFormatSettings,
   TelegramMessageLanguage,
+  TelegramRecipient,
+  TelegramTpDisplayMode,
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
 
 interface BotDiscoveryInfo {
   ok: boolean;
   tokenConfigured: boolean;
+  tokenSource?: 'custom' | 'env' | 'none';
+  tokenMasked?: string | null;
   botUsername: string | null;
   botName: string | null;
   botUrl: string | null;
@@ -245,6 +255,24 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const [cooldownMinutes, setCooldownMinutes] = useState(tg.cooldownMinutes);
   const [maxAlertsPerHour, setMaxAlertsPerHour] = useState(tg.maxAlertsPerHour);
 
+  // Bot Token configuration (write-only input; server never sends back raw token)
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [showTokenDraft, setShowTokenDraft] = useState(false);
+  const [savingToken, setSavingToken] = useState(false);
+  const [tokenFeedback, setTokenFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Bot Members / Recipients
+  const [newMemberLabel, setNewMemberLabel] = useState('');
+  const [newMemberChatId, setNewMemberChatId] = useState('');
+  const [memberFeedback, setMemberFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [testingMemberId, setTestingMemberId] = useState<string | null>(null);
+
   const [headerTagDraft, setHeaderTagDraft] = useState(savedFormat.customHeaderTag || '');
   const [footerNoteDraft, setFooterNoteDraft] = useState(savedFormat.customFooterNote || '');
   const [textPreviewTab, setTextPreviewTab] = useState<'active' | 'caption' | 'full'>('active');
@@ -274,6 +302,30 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const [search, setSearch] = useState('');
   const [strategyFilter, setStrategyFilter] = useState<string>('all');
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'sent' | 'failed'>('all');
+
+  const recipients: TelegramRecipient[] = useMemo(
+    () => (Array.isArray(tg.recipients) ? tg.recipients : []),
+    [tg.recipients]
+  );
+
+  const activeTargetsCount = useMemo(() => {
+    const ids = new Set<string>();
+    const primary = chatId.trim();
+    if (/^-?\d{5,20}$/.test(primary)) ids.add(primary);
+    for (const r of recipients) {
+      if (r.enabled && /^-?\d{5,20}$/.test(r.chatId.trim())) {
+        ids.add(r.chatId.trim());
+      }
+    }
+    return ids.size;
+  }, [chatId, recipients]);
+
+  const tokenConfigured =
+    botInfo?.tokenConfigured ?? diagnostics?.telegramTokenConfigured ?? false;
+  const tokenSource =
+    botInfo?.tokenSource ?? diagnostics?.telegramTokenSource ?? (tokenConfigured ? 'env' : 'none');
+  const tokenMasked =
+    botInfo?.tokenMasked ?? diagnostics?.telegramTokenMasked ?? null;
 
   const fetchBotInfo = useCallback(async () => {
     setLoadingBotInfo(true);
@@ -352,6 +404,259 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     setNotifPerm(perm);
   };
 
+  const handleSaveBotToken = async () => {
+    const clean = tokenDraft.trim();
+    if (!/^\d{6,15}:[A-Za-z0-9_-]{25,70}$/.test(clean)) {
+      setTokenFeedback({
+        ok: false,
+        message: isAr
+          ? 'صيغة التوكن غير صحيحة — مثال: 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxx'
+          : 'Invalid Bot Token format — expected format like 123456789:AAH...',
+      });
+      return;
+    }
+
+    setSavingToken(true);
+    setTokenFeedback(null);
+    try {
+      const res = await safeFetchJson<{
+        ok: boolean;
+        tokenConfigured?: boolean;
+        tokenSource?: 'custom' | 'env' | 'none';
+        tokenMasked?: string | null;
+        botUsername?: string | null;
+        botName?: string | null;
+        botUrl?: string | null;
+        detectedChats?: Array<{ chatId: string; label: string; type: string }>;
+        error?: string;
+      }>(
+        '/api/telegram/bot-token',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: clean }),
+        },
+        8000
+      );
+
+      if (res.ok && res.data?.ok) {
+        setTokenDraft('');
+        setShowTokenDraft(false);
+        setBotInfo({
+          ok: true,
+          tokenConfigured: true,
+          tokenSource: res.data.tokenSource || 'custom',
+          tokenMasked: res.data.tokenMasked || null,
+          botUsername: res.data.botUsername || null,
+          botName: res.data.botName || null,
+          botUrl: res.data.botUrl || null,
+          detectedChats: res.data.detectedChats || [],
+        });
+        setTokenFeedback({
+          ok: true,
+          message: isAr
+            ? `تم التحقق وحفظ توكن البوت بأمان على الخادم${res.data.botUsername ? ` (@${res.data.botUsername})` : ''}.`
+            : `Bot Token verified & saved securely on server${res.data.botUsername ? ` (@${res.data.botUsername})` : ''}.`,
+        });
+        await onRefreshAlerts();
+      } else {
+        setTokenFeedback({
+          ok: false,
+          message:
+            res.data?.error ||
+            res.error ||
+            (isAr
+              ? 'رفض Telegram هذا التوكن — تأكد من نسخه كاملاً من BotFather.'
+              : 'Telegram rejected this Bot Token — check BotFather.'),
+        });
+      }
+    } finally {
+      setSavingToken(false);
+    }
+  };
+
+  const handleClearCustomToken = async () => {
+    setSavingToken(true);
+    setTokenFeedback(null);
+    try {
+      const res = await safeFetchJson<{
+        ok: boolean;
+        tokenConfigured?: boolean;
+        tokenSource?: 'custom' | 'env' | 'none';
+        tokenMasked?: string | null;
+      }>('/api/telegram/bot-token', { method: 'DELETE' }, 5000);
+
+      if (res.ok && res.data?.ok) {
+        setTokenFeedback({
+          ok: true,
+          message: res.data.tokenConfigured
+            ? isAr
+              ? 'تمت إزالة التوكن المخصص والعودة لتوكن الخادم.'
+              : 'Custom token removed; reverted to server environment token.'
+            : isAr
+              ? 'تمت إزالة توكن البوت المخصص.'
+              : 'Custom Bot Token removed.',
+        });
+        await fetchBotInfo();
+        await onRefreshAlerts();
+      }
+    } finally {
+      setSavingToken(false);
+    }
+  };
+
+  const handleAddMember = async (
+    chatIdInput?: string,
+    labelInput?: string
+  ) => {
+    const cid = (chatIdInput ?? newMemberChatId).trim();
+    const lbl = (labelInput ?? newMemberLabel).trim() || cid;
+    setMemberFeedback(null);
+
+    if (!/^-?\d{5,20}$/.test(cid)) {
+      setMemberFeedback({
+        ok: false,
+        message: isAr
+          ? 'معرّف Chat ID غير صالح (يجب أن يكون أرقاماً مثل 123456789 أو -100123456789).'
+          : 'Invalid Chat ID format (numeric ID such as 123456789 or -100...).',
+      });
+      return;
+    }
+
+    if (recipients.some((r) => r.chatId.trim() === cid)) {
+      setMemberFeedback({
+        ok: false,
+        message: isAr
+          ? `المعرّف ${cid} مضاف بالفعل في قائمة الأعضاء.`
+          : `Chat ID ${cid} is already in the members list.`,
+      });
+      return;
+    }
+
+    const nextMember: TelegramRecipient = {
+      id: `rcp-${cid}-${Date.now()}`,
+      chatId: cid,
+      label: lbl.slice(0, 48),
+      enabled: true,
+      addedAt: Date.now(),
+    };
+    const nextRecipients = [...recipients, nextMember];
+
+    await onUpdateSettings({
+      telegram: {
+        ...tg,
+        recipients: nextRecipients,
+      },
+    });
+    if (!chatIdInput) {
+      setNewMemberChatId('');
+      setNewMemberLabel('');
+    }
+    setMemberFeedback({
+      ok: true,
+      message: isAr
+        ? `تمت إضافة العضو «${nextMember.label}» (${cid}) بنجاح.`
+        : `Added member "${nextMember.label}" (${cid}).`,
+    });
+    await onRefreshAlerts();
+  };
+
+  const handleAddAllDetectedMembers = async () => {
+    const detected = botInfo?.detectedChats || [];
+    const existingIds = new Set([
+      chatId.trim(),
+      ...recipients.map((r) => r.chatId.trim()),
+    ]);
+    const toAdd = detected.filter((c) => !existingIds.has(c.chatId.trim()));
+    if (toAdd.length === 0) return;
+
+    const nextRecipients: TelegramRecipient[] = [
+      ...recipients,
+      ...toAdd.map((c, idx) => ({
+        id: `rcp-${c.chatId}-${Date.now() + idx}`,
+        chatId: c.chatId.trim(),
+        label: (c.label || c.chatId).slice(0, 48),
+        enabled: true,
+        addedAt: Date.now(),
+      })),
+    ];
+
+    await onUpdateSettings({
+      telegram: {
+        ...tg,
+        recipients: nextRecipients,
+      },
+    });
+    setMemberFeedback({
+      ok: true,
+      message: isAr
+        ? `تمت إضافة ${toAdd.length} أعضاء مكتشفين إلى قائمة الإرسال.`
+        : `Added ${toAdd.length} detected subscriber(s).`,
+    });
+    await onRefreshAlerts();
+  };
+
+  const handleToggleMember = async (memberId: string) => {
+    const nextRecipients = recipients.map((r) =>
+      r.id === memberId ? { ...r, enabled: !r.enabled } : r
+    );
+    await onUpdateSettings({
+      telegram: {
+        ...tg,
+        recipients: nextRecipients,
+      },
+    });
+    await onRefreshAlerts();
+  };
+
+  const handleRemoveMember = async (memberId: string) => {
+    const nextRecipients = recipients.filter((r) => r.id !== memberId);
+    await onUpdateSettings({
+      telegram: {
+        ...tg,
+        recipients: nextRecipients,
+      },
+    });
+    await onRefreshAlerts();
+  };
+
+  const handleTestMember = async (member: TelegramRecipient) => {
+    setTestingMemberId(member.id);
+    setMemberFeedback(null);
+    try {
+      const res = await safeFetchJson<{ ok: boolean; error?: string }>(
+        '/api/telegram/test',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chatId: member.chatId,
+            symbol: previewSymbol || undefined,
+          }),
+        },
+        8000
+      );
+      if (res.ok && res.data?.ok) {
+        setMemberFeedback({
+          ok: true,
+          message: isAr
+            ? `تم إرسال رسالة الاختبار إلى «${member.label}» بنجاح.`
+            : `Test message delivered to "${member.label}".`,
+        });
+        await onRefreshAlerts();
+      } else {
+        setMemberFeedback({
+          ok: false,
+          message:
+            res.data?.error ||
+            (isAr ? 'فشل الإرسال لهذا العضو.' : 'Failed sending to member.'),
+        });
+      }
+    } finally {
+      setTestingMemberId(null);
+    }
+  };
+
   const handleSelectDetectedChat = async (detectedId: string) => {
     setChatId(detectedId);
     setSaving(true);
@@ -369,8 +674,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
       });
       setSaveMsg(
         isAr
-          ? `تم ربط Chat ID (${detectedId}) وتفعيل تنبيهات Telegram.`
-          : `Linked Chat ID (${detectedId}) and enabled Telegram alerts.`
+          ? `تم ربط Chat ID الأساسي (${detectedId}) وتفعيل تنبيهات Telegram.`
+          : `Linked primary Chat ID (${detectedId}) and enabled Telegram alerts.`
       );
     } finally {
       setSaving(false);
@@ -397,6 +702,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           : 'Telegram controls & message format saved.'
       );
       setPreviewNonce(Date.now());
+      await onRefreshAlerts();
     } catch (err) {
       setSaveMsg(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -453,6 +759,10 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           messageLanguage: 'ar',
           cardTheme: 'emerald_pro',
           includeEntryExitMatrix: true,
+          includeWatchZone: true,
+          includeRiskRewardRatio: true,
+          includeOutcomeReplies: true,
+          tpDisplayMode: 'all_3',
           includeIndicators: true,
           includeStrategyConfluence: true,
           includeRiskAndReasons: true,
@@ -473,6 +783,10 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           messageLanguage: 'ar',
           cardTheme: 'terminal_slate',
           includeEntryExitMatrix: true,
+          includeWatchZone: true,
+          includeRiskRewardRatio: true,
+          includeOutcomeReplies: true,
+          tpDisplayMode: 'tp1_tp2',
           includeIndicators: true,
           includeStrategyConfluence: false,
           includeRiskAndReasons: false,
@@ -626,7 +940,10 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     if (previewSymbol) params.set('symbol', previewSymbol);
     params.set('theme', effectivePreviewFormat.cardTheme);
     params.set('lang', effectivePreviewFormat.messageLanguage);
+    params.set('tpMode', effectivePreviewFormat.tpDisplayMode || 'all_3');
     params.set('showLevels', String(effectivePreviewFormat.includeEntryExitMatrix));
+    params.set('showWatchZone', String(effectivePreviewFormat.includeWatchZone !== false));
+    params.set('showRR', String(effectivePreviewFormat.includeRiskRewardRatio !== false));
     params.set('showIndicators', String(effectivePreviewFormat.includeIndicators));
     params.set('showConfluence', String(effectivePreviewFormat.includeStrategyConfluence));
     if (headerTagDraft.trim()) params.set('headerTag', headerTagDraft.trim());
@@ -658,28 +975,35 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
       <section className="grid grid-cols-2 md:grid-cols-5 bg-[#0B1220] border border-[#1B2942] rounded-xl divide-y md:divide-y-0 md:divide-x divide-[#1B2942] rtl:md:divide-x-reverse overflow-hidden">
         <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'توكن البوت على الخادم' : 'Server Bot Token'}
+            {isAr ? 'حالة توكن البوت' : 'Bot Token Status'}
           </div>
           <div
             className={`text-sm font-bold mt-1 ${
-              diagnostics?.telegramTokenConfigured
-                ? 'text-[#10B981]'
-                : 'text-[#F0B90B]'
+              tokenConfigured ? 'text-[#10B981]' : 'text-[#F0B90B]'
             }`}
           >
-            {diagnostics?.telegramTokenConfigured
-              ? isAr
-                ? 'مُعدّ وآمن'
-                : 'Configured'
+            {tokenConfigured
+              ? tokenSource === 'custom'
+                ? isAr
+                  ? 'مُعدّ من التطبيق'
+                  : 'Custom Token'
+                : isAr
+                  ? 'مُعدّ من الخادم'
+                  : 'Server ENV'
               : isAr
                 ? 'غير مُعدّ'
                 : 'Not Configured'}
           </div>
+          {tokenMasked && (
+            <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate" dir="ltr">
+              {tokenMasked}
+            </div>
+          )}
         </div>
 
         <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'حالة الإرسال' : 'Delivery State'}
+            {isAr ? 'حالة الإرسال والأعضاء' : 'Delivery & Members'}
           </div>
           <div
             className={`text-sm font-bold mt-1 ${
@@ -693,6 +1017,11 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
               : isAr
                 ? 'متوقف مؤقتاً'
                 : 'Paused'}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            {isAr
+              ? `${activeTargetsCount} وجهة إرسال نشطة`
+              : `${activeTargetsCount} active target(s)`}
           </div>
         </div>
 
@@ -947,8 +1276,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
               </div>
             </div>
 
-            {/* Delivery Mode / Language / Card Theme */}
-            <div className="pt-3 border-t border-[#1E2D47] grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3 text-xs">
+            {/* Delivery Mode / Language / Card Theme / TP Display */}
+            <div className="pt-3 border-t border-[#1E2D47] grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block text-slate-400 mb-1">
                   {isAr ? 'طريقة التسليم' : 'Delivery Mode'}
@@ -974,46 +1303,69 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:col-span-2 xl:col-span-1">
-                <div>
-                  <label className="block text-slate-400 mb-1">
-                    {isAr ? 'لغة الرسالة' : 'Message Language'}
-                  </label>
-                  <select
-                    value={savedFormat.messageLanguage}
-                    onChange={(e) =>
-                      handleUpdateFormat({
-                        messageLanguage: e.target.value as TelegramMessageLanguage,
-                      })
-                    }
-                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="ar">{isAr ? 'العربية فقط' : 'Arabic Only'}</option>
-                    <option value="bilingual">
-                      {isAr ? 'عربي + إنجليزي' : 'Bilingual (AR / EN)'}
-                    </option>
-                    <option value="en">{isAr ? 'الإنجليزية فقط' : 'English Only'}</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'عرض الأهداف (TP)' : 'Targets Display'}
+                </label>
+                <select
+                  value={savedFormat.tpDisplayMode || 'all_3'}
+                  onChange={(e) =>
+                    handleUpdateFormat({
+                      tpDisplayMode: e.target.value as TelegramTpDisplayMode,
+                    })
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="all_3">
+                    {isAr ? 'كل الأهداف (TP1 + TP2 + TP3)' : 'All Targets (TP1–TP3)'}
+                  </option>
+                  <option value="tp1_tp2">
+                    {isAr ? 'هدفان (TP1 + TP2 فقط)' : 'TP1 + TP2 Only'}
+                  </option>
+                  <option value="tp1_only">
+                    {isAr ? 'الهدف الأول فقط (TP1)' : 'TP1 Only'}
+                  </option>
+                </select>
+              </div>
 
-                <div>
-                  <label className="block text-slate-400 mb-1">
-                    {isAr ? 'سمة البطاقة' : 'Card Theme'}
-                  </label>
-                  <select
-                    value={savedFormat.cardTheme}
-                    onChange={(e) =>
-                      handleUpdateFormat({
-                        cardTheme: e.target.value as TelegramCardTheme,
-                      })
-                    }
-                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="obsidian_gold">Obsidian Gold</option>
-                    <option value="emerald_pro">Emerald Pro</option>
-                    <option value="terminal_slate">Terminal Slate</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'لغة الرسالة' : 'Message Language'}
+                </label>
+                <select
+                  value={savedFormat.messageLanguage}
+                  onChange={(e) =>
+                    handleUpdateFormat({
+                      messageLanguage: e.target.value as TelegramMessageLanguage,
+                    })
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="ar">{isAr ? 'العربية فقط' : 'Arabic Only'}</option>
+                  <option value="bilingual">
+                    {isAr ? 'عربي + إنجليزي' : 'Bilingual (AR / EN)'}
+                  </option>
+                  <option value="en">{isAr ? 'الإنجليزية فقط' : 'English Only'}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'سمة البطاقة' : 'Card Theme'}
+                </label>
+                <select
+                  value={savedFormat.cardTheme}
+                  onChange={(e) =>
+                    handleUpdateFormat({
+                      cardTheme: e.target.value as TelegramCardTheme,
+                    })
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="obsidian_gold">Obsidian Gold</option>
+                  <option value="emerald_pro">Emerald Pro</option>
+                  <option value="terminal_slate">Terminal Slate</option>
+                </select>
               </div>
             </div>
 
@@ -1074,15 +1426,27 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             {/* Component Visibility Switches */}
             <div className="pt-3 border-t border-[#1E2D47] space-y-2 text-xs">
               <div className="font-bold text-slate-200 mb-1">
-                {isAr ? 'العناصر الظاهرة في الرسالة' : 'Visible Message Elements'}
+                {isAr ? 'تفضيلات ظهور الصفقة في الرسالة والبطاقة' : 'Trade Display Elements'}
               </div>
               {(
                 [
                   [
                     'includeEntryExitMatrix',
                     isAr
-                      ? 'مصفوفة الدخول والوقف والأهداف (TP1 / TP2 / TP3)'
-                      : 'Entry / Stop Loss / TP1–TP3 Matrix',
+                      ? 'مصفوفة الدخول والوقف والأهداف (Entry · SL · TP)'
+                      : 'Entry / Stop Loss / TP Matrix',
+                  ],
+                  [
+                    'includeWatchZone',
+                    isAr
+                      ? 'نطاق الدخول الذكي والقرب من الاختراق (Watch Zone)'
+                      : 'Smart Watch Zone & Proximity Tag',
+                  ],
+                  [
+                    'includeRiskRewardRatio',
+                    isAr
+                      ? 'نسبة العائد للمخاطرة (R:R Ratio)'
+                      : 'Risk / Reward Ratio (R:R)',
                   ],
                   [
                     'includeIndicators',
@@ -1101,6 +1465,12 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                     isAr
                       ? 'سبب الظهور وعوامل المخاطر الفنية'
                       : 'Signal Reason & Technical Risks',
+                  ],
+                  [
+                    'includeOutcomeReplies',
+                    isAr
+                      ? 'ردود تلقائية عند تحقق الأهداف أو الوقف (TP1–TP3 / SL)'
+                      : 'Auto-Reply Updates When TP1–TP3 / SL Hits',
                   ],
                   [
                     'includeBinanceButton',
@@ -1126,21 +1496,21 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
         </div>
       </section>
 
-      {/* 3. Telegram Connection Controls + Bot Discovery & Browser Notifications */}
+      {/* 3. Telegram Connection Controls + Bot Token + Bot Members + Bot Discovery */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Integration & Dispatch Controls */}
+        {/* Integration, Bot Token, Primary Chat ID & Bot Members */}
         <section className="lg:col-span-7 bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-white">
                 {isAr
-                  ? 'ضوابط الإرسال التلقائي والربط الآمن'
-                  : 'Telegram Dispatch Rules & Security Control'}
+                  ? 'ربط البوت، التوكن، الشات آي دي والأعضاء'
+                  : 'Bot Token, Chat ID, Members & Dispatch Rules'}
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 {isAr
-                  ? 'إدارة معرّف المحادثة، حدود الجودة والسرعة، وإعادة الضبط للوضع العالمي.'
-                  : 'Configure Chat ID, minimum quality thresholds, cooldowns, and global defaults.'}
+                  ? 'أدخل توكن البوت والشات آي دي الأساسي وأضف أعضاء أو قنوات البوت مع ضبط قواعد الإرسال.'
+                  : 'Configure your Bot Token, primary Chat ID, bot members/channels, and dispatch rules.'}
               </p>
             </div>
 
@@ -1169,13 +1539,120 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             </div>
           </div>
 
+          {/* Secure Write-Only Bot Token Panel */}
+          <div className="rounded-xl bg-[#070D19] border border-[#1E2D47] p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-white">
+                <KeyRound className="w-4 h-4 text-[#F0B90B] shrink-0" />
+                <span>
+                  {isAr ? 'توكن بوت تيليجرام (Bot Token)' : 'Telegram Bot Token'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {tokenConfigured ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] font-mono text-[11px]" dir="ltr">
+                    <Shield className="w-3 h-3" />
+                    {tokenMasked || 'Configured'}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded bg-[#F0B90B]/15 border border-[#F0B90B]/40 text-[#F0B90B] text-[11px]">
+                    {isAr ? 'بانتظار التوكن' : 'Token Required'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={showTokenDraft ? 'text' : 'password'}
+                  value={tokenDraft}
+                  onChange={(e) => setTokenDraft(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  dir="ltr"
+                  placeholder={
+                    tokenConfigured
+                      ? isAr
+                        ? 'أدخل توكناً جديداً للاستبدال (مثال: 123456789:AAH...)'
+                        : 'Paste a new Bot Token to replace current one...'
+                      : '123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg ps-3 pe-9 py-2 text-white font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTokenDraft((v) => !v)}
+                  className="absolute inset-y-0 end-2 flex items-center text-slate-400 hover:text-white"
+                  aria-label={showTokenDraft ? 'Hide token' : 'Show token'}
+                >
+                  {showTokenDraft ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveBotToken}
+                disabled={savingToken || !tokenDraft.trim()}
+                className="px-3.5 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] disabled:opacity-50 text-[#060A13] font-bold whitespace-nowrap shrink-0"
+              >
+                {savingToken
+                  ? isAr
+                    ? 'جارٍ التحقق...'
+                    : 'Verifying...'
+                  : isAr
+                    ? 'حفظ والتحقق من التوكن'
+                    : 'Verify & Save Token'}
+              </button>
+
+              {tokenSource === 'custom' && (
+                <button
+                  type="button"
+                  onClick={handleClearCustomToken}
+                  disabled={savingToken}
+                  className="px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E] whitespace-nowrap shrink-0"
+                >
+                  {isAr ? 'حذف التوكن' : 'Clear Token'}
+                </button>
+              )}
+            </div>
+
+            {tokenFeedback && (
+              <div
+                className={`p-2.5 rounded-lg border flex items-center gap-2 ${
+                  tokenFeedback.ok
+                    ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
+                    : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]'
+                }`}
+              >
+                {tokenFeedback.ok ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <XCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{tokenFeedback.message}</span>
+              </div>
+            )}
+
+            <div className="text-[11px] text-slate-400">
+              {isAr
+                ? 'أمان الخادم: يُختبر التوكن مباشرة مع Telegram ويُحفظ على الخادم فقط ولا يُعاد إرساله للمتصفح أو تخزينه في المتصفح.'
+                : 'Server-Only Security: Bot Token is verified live via Telegram /getMe and stored strictly on the server—never returned to browsers or saved in localStorage.'}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div className="sm:col-span-2">
               <label className="block text-slate-400 mb-1">
-                {isAr ? 'معرّف المحادثة (Chat ID)' : 'Authorized Chat ID'}
+                {isAr ? 'الشات آي دي الأساسي (Primary Chat ID)' : 'Primary Authorized Chat ID'}
               </label>
               <input
                 type="text"
+                dir="ltr"
                 value={chatId}
                 onChange={(e) => setChatId(e.target.value)}
                 placeholder="e.g. 123456789 or -1001234567890"
@@ -1251,6 +1728,210 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 </span>
               </label>
             </div>
+          </div>
+
+          {/* Bot Members & Channels Broadcasting List */}
+          <div className="rounded-xl bg-[#070D19] border border-[#1E2D47] p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-white">
+                <Users className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <span>
+                  {isAr
+                    ? 'أعضاء البوت والقنوات المستلمة (Broadcast Members)'
+                    : 'Bot Members & Broadcast Channels'}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                {isAr
+                  ? `${recipients.filter((r) => r.enabled).length} نشط / ${recipients.length} إجمالي`
+                  : `${recipients.filter((r) => r.enabled).length} active / ${recipients.length} total`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                type="text"
+                maxLength={48}
+                value={newMemberLabel}
+                onChange={(e) => setNewMemberLabel(e.target.value)}
+                placeholder={isAr ? 'الاسم أو القناة (مثال: قناة VIP)' : 'Member name / Channel'}
+                className="sm:col-span-5 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={newMemberChatId}
+                onChange={(e) => setNewMemberChatId(e.target.value)}
+                placeholder="Chat ID (e.g. 987654321)"
+                className="sm:col-span-4 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() => handleAddMember()}
+                disabled={!newMemberChatId.trim()}
+                className="sm:col-span-3 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#38BDF8] hover:bg-[#0ea5e9] disabled:opacity-50 text-[#060A13] font-bold whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isAr ? 'إضافة عضو' : 'Add Member'}</span>
+              </button>
+            </div>
+
+            {memberFeedback && (
+              <div
+                className={`p-2 rounded-lg border text-[11px] ${
+                  memberFeedback.ok
+                    ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
+                    : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]'
+                }`}
+              >
+                {memberFeedback.message}
+              </div>
+            )}
+
+            {recipients.length > 0 ? (
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pe-1">
+                {recipients.map((member) => (
+                  <div
+                    key={member.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border ${
+                      member.enabled
+                        ? 'bg-[#060A13] border-[#1E2D47]'
+                        : 'bg-[#05080F] border-[#151F33] opacity-65'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{member.label}</div>
+                      <div className="text-[11px] font-mono text-slate-400" dir="ltr">
+                        {member.chatId}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleMember(member.id)}
+                        className={`px-2 py-1 rounded text-[11px] font-semibold border whitespace-nowrap ${
+                          member.enabled
+                            ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+                            : 'bg-[#162238] border-[#283B5E] text-slate-400'
+                        }`}
+                      >
+                        {member.enabled
+                          ? isAr
+                            ? 'نشط'
+                            : 'Active'
+                          : isAr
+                            ? 'موقوف'
+                            : 'Paused'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTestMember(member)}
+                        disabled={testingMemberId === member.id || !tokenConfigured}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#162238] hover:bg-[#1E2E4A] disabled:opacity-50 text-slate-200 border border-[#283B5E] text-[11px] whitespace-nowrap"
+                      >
+                        <Send className="w-3 h-3 text-[#F0B90B]" />
+                        <span>
+                          {testingMemberId === member.id
+                            ? '...'
+                            : isAr
+                              ? 'اختبار'
+                              : 'Test'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMember(member.id)}
+                        className="p-1 rounded bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#EF4444] border border-[#EF4444]/30"
+                        aria-label="Remove member"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[11px] text-slate-400">
+                {isAr
+                  ? 'يمكنك إضافة أعضاء أو قنوات إضافية هنا أو بنقرة واحدة من قائمة المحادثات المكتشفة (/start) ليصل التنبيه للجميع تلقائياً.'
+                  : 'Add team members, subscribers, or Telegram channels here—or click “Add Member” from Detected Chats—to broadcast signals automatically.'}
+              </div>
+            )}
+          </div>
+
+          {/* Dedicated Pre-Explosion / Pre-Breakout Telegram Alert Controls */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label
+              className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                tg.preBreakoutOnlyMode
+                  ? 'bg-[#F0B90B]/10 border-[#F0B90B]/60'
+                  : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(tg.preBreakoutOnlyMode)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    telegram: {
+                      ...tg,
+                      preBreakoutOnlyMode: e.target.checked,
+                      alertOnPreBreakout: e.target.checked
+                        ? true
+                        : tg.alertOnPreBreakout,
+                    },
+                  })
+                }
+                className="accent-[#F0B90B] mt-0.5 shrink-0"
+              />
+              <div>
+                <div className="font-bold text-[#F0B90B]">
+                  {isAr
+                    ? '🔥 وضع تنبيهات ما قبل الانفجار فقط (Pre-Breakout Only)'
+                    : '🔥 Pre-Breakout Only Alert Mode'}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  {isAr
+                    ? 'يُرسل فقط العملات في مرحلة «على وشك الانفجار» أو «زخم صاعد» قبل الانطلاق الفعلي لتقليل الضوضاء.'
+                    : 'Dispatches Telegram alerts exclusively for Imminent Pre-Breakout & Building Momentum radar stages.'}
+                </div>
+              </div>
+            </label>
+
+            <label
+              className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                tg.alertOnPreBreakout !== false
+                  ? 'bg-[#10B981]/[0.06] border-[#10B981]/40'
+                  : 'bg-[#060A13] border-[#1E2D47]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={tg.alertOnPreBreakout !== false}
+                disabled={Boolean(tg.preBreakoutOnlyMode)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    telegram: { ...tg, alertOnPreBreakout: e.target.checked },
+                  })
+                }
+                className="accent-[#10B981] mt-0.5 shrink-0"
+              />
+              <div>
+                <div className="font-bold text-white">
+                  {isAr
+                    ? 'تنبيه عند دخول مرحلة Pre-Breakout'
+                    : 'Alert on Pre-Breakout Radar Entry'}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  {isAr
+                    ? 'يرسل بطاقة تيليجرام فورية فور دخول العملة نطاق ما قبل الانفجار مع مراعاة حارس البيتكوين.'
+                    : 'Sends instant Telegram card as soon as a coin enters Pre-Breakout while respecting BTC Guard.'}
+                </div>
+              </div>
+            </label>
           </div>
 
           {/* Event Trigger Checkboxes */}
@@ -1517,34 +2198,102 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             )}
 
             {botInfo?.detectedChats && botInfo.detectedChats.length > 0 ? (
-              <div className="space-y-1.5">
-                <div className="text-slate-400">
-                  {isAr
-                    ? 'المحادثات المكتشفة (اضغط للاختيار الفوري):'
-                    : 'Detected chats (click to apply):'}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {botInfo.detectedChats.map((c) => (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-slate-400">
+                    {isAr
+                      ? 'المحادثات المكتشفة (/start):'
+                      : 'Detected /start chats:'}
+                  </div>
+                  {botInfo.detectedChats.some(
+                    (c) =>
+                      chatId.trim() !== c.chatId &&
+                      !recipients.some((r) => r.chatId.trim() === c.chatId)
+                  ) && (
                     <button
-                      key={c.chatId}
                       type="button"
-                      onClick={() => handleSelectDetectedChat(c.chatId)}
-                      className={`px-3 py-1.5 rounded-lg border font-mono text-xs transition-colors ${
-                        chatId.trim() === c.chatId
-                          ? 'bg-[#10B981]/15 border-[#10B981] text-[#10B981]'
-                          : 'bg-[#060A13] border-[#283B5E] text-white hover:border-[#F0B90B]'
-                      }`}
+                      onClick={handleAddAllDetectedMembers}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 text-[#38BDF8] border border-[#38BDF8]/40 text-[11px] font-semibold whitespace-nowrap"
                     >
-                      {c.label} · {c.chatId}
+                      <UserPlus className="w-3 h-3" />
+                      <span>{isAr ? 'إضافة الجميع كأعضاء' : 'Add All as Members'}</span>
                     </button>
-                  ))}
+                  )}
+                </div>
+
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pe-1">
+                  {botInfo.detectedChats.map((c) => {
+                    const isPrimary = chatId.trim() === c.chatId;
+                    const isMember = recipients.some((r) => r.chatId.trim() === c.chatId);
+                    return (
+                      <div
+                        key={c.chatId}
+                        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+                          isPrimary || isMember
+                            ? 'bg-[#10B981]/10 border-[#10B981]/50'
+                            : 'bg-[#060A13] border-[#283B5E]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {c.label}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400" dir="ltr">
+                            {c.chatId} · {c.type}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectDetectedChat(c.chatId)}
+                            className={`px-2 py-1 rounded text-[11px] font-semibold border whitespace-nowrap ${
+                              isPrimary
+                                ? 'bg-[#10B981] text-[#060A13] border-[#10B981]'
+                                : 'bg-[#162238] hover:bg-[#1E2E4A] text-white border-[#283B5E]'
+                            }`}
+                          >
+                            {isPrimary
+                              ? isAr
+                                ? 'أساسي ✓'
+                                : 'Primary ✓'
+                              : isAr
+                                ? 'تعيين كأساسي'
+                                : 'Set Primary'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isMember}
+                            onClick={() => handleAddMember(c.chatId, c.label)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border whitespace-nowrap ${
+                              isMember
+                                ? 'bg-[#38BDF8]/15 border-[#38BDF8]/40 text-[#38BDF8]'
+                                : 'bg-[#0D1A2D] hover:bg-[#162B49] text-[#38BDF8] border-[#2A4975]'
+                            }`}
+                          >
+                            <UserPlus className="w-3 h-3" />
+                            <span>
+                              {isMember
+                                ? isAr
+                                  ? 'عضو مضاف ✓'
+                                  : 'Added ✓'
+                                : isAr
+                                  ? 'إضافة كعضو'
+                                  : 'Add Member'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
               <div className="text-slate-400">
                 {isAr
-                  ? 'أرسل /start للبوت في تيليجرام ثم اضغط «فحص البوت» ليظهر Chat ID هنا.'
-                  : 'Send /start to the bot on Telegram then click Scan Bot to detect your Chat ID.'}
+                  ? 'أرسل /start للبوت في تيليجرام (لك أو لأي عضو) ثم اضغط «فحص البوت» ليظهر المعرف وتضيفه بنقرة واحدة.'
+                  : 'Have yourself or any member send /start to your bot, then click Scan Bot to detect and add them in one click.'}
               </div>
             )}
           </div>
@@ -1609,8 +2358,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             </div>
             <div className="pt-2 border-t border-[#1E2D47] text-[11px] text-slate-400 leading-relaxed">
               {isAr
-                ? 'أمان الخادم: يُحفظ TELEGRAM_BOT_TOKEN في متغيرات البيئة على الخادم فقط ولا يُمرّر إلى المتصفح مطلقاً.'
-                : 'Server Security: TELEGRAM_BOT_TOKEN stays strictly in server environment variables and is never exposed to browsers.'}
+                ? 'أمان التوكن والخصوصية: توكن البوت يُخزّن حصرياً على الخادم ولا يُعاد إرساله للواجهة الأمامية (يظهر قناع مختصر فقط)، ويدعم الإرسال المتعدد لعدة أعضاء وقنوات بأمان.'
+                : 'Security & Privacy: Bot Tokens stay strictly on the server (only masked previews are shown in UI), and broadcast delivery validates every Chat ID server-side.'}
             </div>
           </div>
         </section>

@@ -2,20 +2,28 @@ import {
   Activity,
   BarChart3,
   Bell,
+  BookOpen,
   Compass,
+  Database,
   ExternalLink,
+  FileClock,
   Flame,
+  FlaskConical,
   Globe,
   Layers,
   LayoutDashboard,
+  LayoutTemplate,
   LineChart,
+  LogOut,
   Menu,
   Pause,
   Play,
+  Radar,
   Radio,
   Rocket,
   Search,
   Settings,
+  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -23,36 +31,66 @@ import {
   Table2,
   Target,
   TrendingUp,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertsAndTelegramView } from './components/AlertsAndTelegramView.tsx';
 import { AnalystModeView } from './components/AnalystModeView.tsx';
 import { BacktestView } from './components/BacktestView.tsx';
+import { BtcRegimeBanner } from './components/BtcRegimeBanner.tsx';
 import { CandlestickWorkspace } from './components/CandlestickWorkspace.tsx';
 import { CoinCard } from './components/CoinCard.tsx';
 import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
+import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
+import { PaperPortfolioView } from './components/PaperPortfolioView.tsx';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import {
   PumpAndInvestView,
   type PumpInvestTab,
 } from './components/PumpAndInvestView.tsx';
+import { PreExplosionRadarView } from './components/PreExplosionRadarView.tsx';
 import { RankingTable } from './components/RankingTable.tsx';
 import { SettingsAndHealthView } from './components/SettingsAndHealthView.tsx';
 import { ImportanceLegend, SetupImportanceIcon } from './components/SetupImportanceIcon.tsx';
 import { SignalDetailDrawer } from './components/SignalDetailDrawer.tsx';
 import { SignalLadderBar } from './components/SignalLadderBar.tsx';
 import { WhaleWallsView } from './components/WhaleWallsView.tsx';
-import { runClientScan, safeFetchJson } from './engine/binanceClient.ts';
+import { AdminMarketsAndSignalsView } from './components/platform/AdminMarketsAndSignalsView.tsx';
+import { AdminMemberPageEditorView } from './components/platform/AdminMemberPageEditorView.tsx';
+import { AdminPlatformOpsView } from './components/platform/AdminPlatformOpsView.tsx';
+import { AdminStrategyIntelligenceView } from './components/platform/AdminStrategyIntelligenceView.tsx';
+import { AdminUsersView } from './components/platform/AdminUsersView.tsx';
+import { LoginView } from './components/platform/LoginView.tsx';
+import { MemberPortalView } from './components/platform/MemberPortalView.tsx';
+import {
+  getLastClientBtcRegime,
+  runClientScan,
+  safeFetchJson,
+} from './engine/binanceClient.ts';
+import { platformApi, type AuthSessionState } from './engine/platformClient.ts';
+import type { PlatformUser } from './engine/platformTypes.ts';
 import { createDefaultSettings } from './engine/defaultSettings.ts';
 import { computeTrackedOutcomeStats } from './engine/outcomes.ts';
+import {
+  closePaperPositionManually,
+  computePaperPortfolioStats,
+  createInitialPaperPortfolio,
+  isPaperPositionOpen,
+  openPaperPosition,
+} from './engine/paperTrading.ts';
 import { compareSignalsDescending, getSetupGlowTier } from './engine/scoring.ts';
 import type {
   AlertLogEntry,
+  BtcRegimeSnapshot,
   ConnectionDiagnostics,
   Language,
+  PaperPortfolioConfig,
+  PaperPortfolioState,
+  PaperPortfolioStats,
   ScannerSettings,
   SignalHistoryEntry,
   StrategyId,
@@ -71,6 +109,8 @@ import {
 
 type PageId =
   | 'dashboard'
+  | 'preExplosionRadar'
+  | 'paperPortfolio'
   | 'pumpInvest'
   | 'explodingScalps'
   | 'outcomes'
@@ -81,8 +121,44 @@ type PageId =
   | 'chart'
   | 'backtest'
   | 'alerts'
+  | 'guide'
   | 'settings'
-  | 'analyst';
+  | 'analyst'
+  | 'adminUsers'
+  | 'adminMarkets'
+  | 'adminSignals'
+  | 'adminMemberPage'
+  | 'adminStrategyIntel'
+  | 'adminDemo'
+  | 'adminAudit'
+  | 'adminData'
+  | 'adminPlatSettings';
+
+const ADMIN_ROUTE_BY_PAGE: Partial<Record<PageId, string>> = {
+  dashboard: '/admin',
+  adminUsers: '/admin/users',
+  adminMarkets: '/admin/markets',
+  adminSignals: '/admin/signals',
+  adminMemberPage: '/admin/member-page',
+  adminStrategyIntel: '/admin/strategy-intelligence',
+  adminDemo: '/admin/demo',
+  adminAudit: '/admin/audit',
+  adminData: '/admin/data',
+  adminPlatSettings: '/admin/settings',
+};
+
+function pageFromPathname(pathname: string): PageId | null {
+  if (pathname === '/admin/users') return 'adminUsers';
+  if (pathname === '/admin/markets') return 'adminMarkets';
+  if (pathname === '/admin/signals') return 'adminSignals';
+  if (pathname === '/admin/member-page') return 'adminMemberPage';
+  if (pathname === '/admin/strategy-intelligence') return 'adminStrategyIntel';
+  if (pathname === '/admin/demo') return 'adminDemo';
+  if (pathname === '/admin/audit') return 'adminAudit';
+  if (pathname === '/admin/data') return 'adminData';
+  if (pathname === '/admin/settings') return 'adminPlatSettings';
+  return null;
+}
 
 interface ProgressSnapshot {
   running: boolean;
@@ -93,7 +169,15 @@ interface ProgressSnapshot {
 }
 
 export default function App() {
-  const [page, setPage] = useState<PageId>('dashboard');
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname || '/' : '/'
+  );
+  const [authSession, setAuthSession] = useState<AuthSessionState | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [page, setPage] = useState<PageId>(() => {
+    const initialPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    return pageFromPathname(initialPath) || 'dashboard';
+  });
   const [pumpInvestTab, setPumpInvestTab] = useState<PumpInvestTab>('pump');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settings, setSettings] = useState<ScannerSettings>(() => {
@@ -137,6 +221,13 @@ export default function App() {
   const [outcomes, setOutcomes] = useState<TrackedSignalRecord[]>([]);
   const [outcomeStats, setOutcomeStats] = useState<TrackedOutcomeStats>(() =>
     computeTrackedOutcomeStats([])
+  );
+  const [btcRegime, setBtcRegime] = useState<BtcRegimeSnapshot | null>(null);
+  const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioState>(() =>
+    createInitialPaperPortfolio()
+  );
+  const [paperStats, setPaperStats] = useState<PaperPortfolioStats>(() =>
+    computePaperPortfolioStats(createInitialPaperPortfolio())
   );
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(
     null
@@ -184,6 +275,126 @@ export default function App() {
   const lang: Language = settings?.language || 'ar';
   const dict = t(lang);
   const isAr = lang === 'ar';
+
+  const navigatePath = useCallback((nextPath: string) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+    setPathname(nextPath);
+    const mapped = pageFromPathname(nextPath);
+    if (mapped) setPage(mapped);
+  }, []);
+
+  const selectAdminPage = useCallback(
+    (nextPage: PageId) => {
+      setPage(nextPage);
+      const targetPath = ADMIN_ROUTE_BY_PAGE[nextPage];
+      if (targetPath && typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+        setPathname(targetPath);
+      } else if (
+        !targetPath &&
+        typeof window !== 'undefined' &&
+        !window.location.pathname.startsWith('/admin')
+      ) {
+        window.history.pushState(null, '', '/admin');
+        setPathname('/admin');
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      const p = window.location.pathname || '/';
+      setPathname(p);
+      const mapped = pageFromPathname(p);
+      if (mapped) setPage(mapped);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    platformApi.getSession().then((res) => {
+      if (!mounted) return;
+      if (res.ok && res.data) {
+        setAuthSession(res.data);
+        const role = res.data.user?.role;
+        const curPath = window.location.pathname || '/';
+        if (!res.data.authenticated) {
+          if (curPath !== '/login') {
+            window.history.replaceState(null, '', '/login');
+            setPathname('/login');
+          }
+        } else if (role === 'demo') {
+          if (curPath !== '/demo') {
+            window.history.replaceState(null, '', '/demo');
+            setPathname('/demo');
+          }
+        } else if (role === 'member') {
+          if (!curPath.startsWith('/members')) {
+            window.history.replaceState(null, '', '/members');
+            setPathname('/members');
+          }
+        } else if (role === 'admin' && (curPath === '/' || curPath === '/login')) {
+          window.history.replaceState(null, '', '/admin');
+          setPathname('/admin');
+        }
+      } else {
+        setAuthSession({
+          ok: false,
+          authenticated: false,
+          user: null,
+          needsAdminSetup: false,
+          demoEnabled: false,
+        });
+      }
+      setAuthLoading(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const isAdminActive = Boolean(
+    authSession?.authenticated && authSession.user?.role === 'admin'
+  );
+
+  const handleAuthenticated = useCallback(
+    (user: PlatformUser, isDemoUser = false) => {
+      setAuthSession((prev) => ({
+        ok: true,
+        authenticated: true,
+        user,
+        needsAdminSetup: false,
+        demoEnabled: prev?.demoEnabled ?? true,
+        isDemo: isDemoUser || user.role === 'demo',
+      }));
+      if (user.role === 'demo' || isDemoUser) {
+        navigatePath('/demo');
+      } else if (user.role === 'member') {
+        navigatePath('/members');
+      } else {
+        setPage('dashboard');
+        navigatePath('/admin');
+      }
+    },
+    [navigatePath]
+  );
+
+  const handleLogout = useCallback(async () => {
+    await platformApi.logout();
+    setAuthSession((prev) => ({
+      ok: true,
+      authenticated: false,
+      user: null,
+      needsAdminSetup: false,
+      demoEnabled: prev?.demoEnabled ?? true,
+    }));
+    navigatePath('/login');
+  }, [navigatePath]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -252,13 +463,14 @@ export default function App() {
 
   const fetchAllData = useCallback(async () => {
     try {
-      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes] =
+      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes] =
         await Promise.all([
           safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
           safeFetchJson<{
             results: UnifiedScanResult[];
             progress: ProgressSnapshot;
             watchlist: string[];
+            btcRegime?: BtcRegimeSnapshot | null;
           }>('/api/scan/results', undefined, 4000),
           safeFetchJson<{
             diagnostics: ConnectionDiagnostics;
@@ -272,6 +484,11 @@ export default function App() {
             outcomes: TrackedSignalRecord[];
             stats: TrackedOutcomeStats;
           }>('/api/outcomes', undefined, 4000),
+          safeFetchJson<{
+            ok: boolean;
+            portfolio: PaperPortfolioState;
+            stats: PaperPortfolioStats;
+          }>('/api/paper-portfolio', undefined, 4000),
         ]);
 
       if (settingsRes.ok && settingsRes.data?.settings) {
@@ -304,6 +521,9 @@ export default function App() {
         if (Array.isArray(scanRes.data.watchlist)) {
           setWatchlist(scanRes.data.watchlist);
         }
+        if (scanRes.data.btcRegime) {
+          setBtcRegime(scanRes.data.btcRegime);
+        }
         if (
           scanRes.data.results?.length &&
           !scanRes.data.results.some((x: UnifiedScanResult) => x.symbol === selectedSymbol)
@@ -313,7 +533,12 @@ export default function App() {
       }
 
       if (diagRes.ok && diagRes.data) {
-        if (diagRes.data.diagnostics) setDiagnostics(diagRes.data.diagnostics);
+        if (diagRes.data.diagnostics) {
+          setDiagnostics(diagRes.data.diagnostics);
+          if (diagRes.data.diagnostics.btcRegime) {
+            setBtcRegime(diagRes.data.diagnostics.btcRegime);
+          }
+        }
         if (diagRes.data.progress) setProgress(diagRes.data.progress);
       }
 
@@ -335,21 +560,30 @@ export default function App() {
           );
         }
       }
+
+      if (paperRes.ok && paperRes.data?.portfolio) {
+        setPaperPortfolio(paperRes.data.portfolio);
+        setPaperStats(
+          paperRes.data.stats ||
+            computePaperPortfolioStats(paperRes.data.portfolio)
+        );
+      }
     } catch {
       // Handled by diagnostics display
     }
   }, [selectedSymbol, processIncomingAlerts]);
 
   useEffect(() => {
+    if (!isAdminActive) return;
     fetchAllData();
     const poll = setInterval(fetchAllData, 10_000);
     return () => clearInterval(poll);
-  }, [fetchAllData]);
+  }, [fetchAllData, isAdminActive]);
 
-  // Real-time Server-Sent Events subscription for instant live price & ladder updates
+  // Real-time Server-Sent Events subscription for instant live price & ladder updates (Admin only)
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
-    const es = new EventSource('/api/stream');
+    if (!isAdminActive || typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/stream', { withCredentials: true });
 
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
@@ -422,10 +656,12 @@ export default function App() {
           results?: UnifiedScanResult[];
           progress?: ProgressSnapshot;
           alerts?: AlertLogEntry[];
+          btcRegime?: BtcRegimeSnapshot | null;
         };
         if (Array.isArray(data.results)) setResults(data.results);
         if (data.progress) setProgress(data.progress);
         if (Array.isArray(data.alerts)) processIncomingAlerts(data.alerts);
+        if (data.btcRegime) setBtcRegime(data.btcRegime);
       } catch {
         // Ignore malformed SSE scan update
       }
@@ -448,11 +684,28 @@ export default function App() {
       }
     });
 
+    es.addEventListener('paper_update', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          portfolio?: PaperPortfolioState;
+          stats?: PaperPortfolioStats;
+        };
+        if (data.portfolio) {
+          setPaperPortfolio(data.portfolio);
+          setPaperStats(
+            data.stats || computePaperPortfolioStats(data.portfolio)
+          );
+        }
+      } catch {
+        // Ignore malformed SSE paper update
+      }
+    });
+
     return () => {
       es.close();
       setSseConnected(false);
     };
-  }, [processIncomingAlerts]);
+  }, [isAdminActive, processIncomingAlerts]);
 
   // 1-second clock for accurate auto-scan countdown
   useEffect(() => {
@@ -506,6 +759,8 @@ export default function App() {
       );
 
       setResults(clientResults);
+      const clientBtc = getLastClientBtcRegime();
+      if (clientBtc) setBtcRegime(clientBtc);
       setProgress({
         running: false,
         scanned: clientResults.length,
@@ -535,9 +790,10 @@ export default function App() {
     }
   };
 
-  // If running on static host / GitHub Pages and no results are cached, auto-start first scan after 1.2s
+  // Auto-trigger first scan ONLY when active Admin console has no cached results
   const initialClientScanTriggeredRef = useRef(false);
   useEffect(() => {
+    if (!isAdminActive) return;
     const timer = setTimeout(() => {
       if (!initialClientScanTriggeredRef.current && results.length === 0 && !progress.running) {
         initialClientScanTriggeredRef.current = true;
@@ -545,7 +801,7 @@ export default function App() {
       }
     }, 1200);
     return () => clearTimeout(timer);
-  }, [results.length, progress.running]);
+  }, [isAdminActive, results.length, progress.running]);
 
   const handleStopScan = async () => {
     setProgress((p) => ({ ...p, running: false }));
@@ -689,6 +945,129 @@ export default function App() {
     setOutcomeStats(computeTrackedOutcomeStats([]));
     await safeFetchJson('/api/outcomes', { method: 'DELETE' }, 3000);
     await fetchAllData();
+  };
+
+  const handleOpenPaperTrade = async (coin: UnifiedScanResult) => {
+    const refs = coin.referenceLevels;
+    const pe = coin.preExplosion;
+    const payload = {
+      symbol: coin.symbol,
+      timeframe: settings?.primaryTimeframe || coin.earlyDetection.timeframe,
+      stageAtEntry: pe?.lifecycle.stage || coin.gradeEn,
+      scoreAtEntry: pe?.preExplosionScore ?? coin.totalScore,
+      entryPrice: coin.price,
+      stopLoss:
+        pe && pe.lifecycle.invalidationLevel > 0 && pe.lifecycle.invalidationLevel < coin.price
+          ? pe.lifecycle.invalidationLevel
+          : refs.stopLoss,
+      tp1: refs.tp1,
+      tp2: refs.tp2,
+      tp3: refs.tp3,
+    };
+
+    const res = await safeFetchJson<{
+      ok: boolean;
+      portfolio?: PaperPortfolioState;
+      stats?: PaperPortfolioStats;
+    }>(
+      '/api/paper-portfolio/open',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      4000
+    );
+
+    if (res.ok && res.data?.portfolio) {
+      setPaperPortfolio(res.data.portfolio);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      return;
+    }
+
+    // Client fallback for static builds
+    const local = openPaperPosition(paperPortfolio, payload);
+    if (local.ok) {
+      setPaperPortfolio(local.portfolio);
+      setPaperStats(computePaperPortfolioStats(local.portfolio));
+    }
+  };
+
+  const handleClosePaperPosition = async (id: string) => {
+    const res = await safeFetchJson<{
+      ok: boolean;
+      portfolio?: PaperPortfolioState;
+      stats?: PaperPortfolioStats;
+    }>(
+      '/api/paper-portfolio/close',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      },
+      4000
+    );
+    if (res.ok && res.data?.portfolio) {
+      setPaperPortfolio(res.data.portfolio);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      return;
+    }
+    const local = closePaperPositionManually(paperPortfolio, id);
+    if (local.ok) {
+      setPaperPortfolio(local.portfolio);
+      setPaperStats(computePaperPortfolioStats(local.portfolio));
+    }
+  };
+
+  const handleUpdatePaperConfig = async (patch: Partial<PaperPortfolioConfig>) => {
+    const res = await safeFetchJson<{
+      ok: boolean;
+      portfolio?: PaperPortfolioState;
+      stats?: PaperPortfolioStats;
+    }>(
+      '/api/paper-portfolio/config',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      },
+      4000
+    );
+    if (res.ok && res.data?.portfolio) {
+      setPaperPortfolio(res.data.portfolio);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      return;
+    }
+    const next = { ...paperPortfolio, config: { ...paperPortfolio.config, ...patch } };
+    setPaperPortfolio(next);
+    setPaperStats(computePaperPortfolioStats(next));
+  };
+
+  const handleResetPaperPortfolio = async (startingBalanceUsd?: number) => {
+    const res = await safeFetchJson<{
+      ok: boolean;
+      portfolio?: PaperPortfolioState;
+      stats?: PaperPortfolioStats;
+    }>(
+      '/api/paper-portfolio/reset',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startingBalanceUsd }),
+      },
+      4000
+    );
+    if (res.ok && res.data?.portfolio) {
+      setPaperPortfolio(res.data.portfolio);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      return;
+    }
+    const fresh = createInitialPaperPortfolio({
+      ...paperPortfolio.config,
+      ...(startingBalanceUsd ? { startingBalanceUsd } : {}),
+    });
+    setPaperPortfolio(fresh);
+    setPaperStats(computePaperPortfolioStats(fresh));
   };
 
   // Dashboard Metrics
@@ -853,6 +1232,48 @@ export default function App() {
     return topReliableSetups.slice(0, 6);
   }, [topReliableSetups]);
 
+  const openPaperSymbols = useMemo(() => {
+    return new Set(
+      paperPortfolio.positions
+        .filter((p) => isPaperPositionOpen(p.status))
+        .map((p) => p.symbol)
+    );
+  }, [paperPortfolio.positions]);
+
+  const top3ImminentCoins = useMemo(() => {
+    const getTier = (r: UnifiedScanResult): number => {
+      const pe = r.preExplosion;
+      if (!pe) return 99;
+      if (pe.squeeze.illiquidDeadMarket || pe.accumulation.regime === 'distribution') return 8;
+      switch (pe.lifecycle.stage) {
+        case 'Pre-Breakout':
+          return 1;
+        case 'Building Momentum':
+          return 2;
+        case 'Compression':
+          return 3;
+        case 'Accumulation':
+          return 4;
+        case 'Breakout Confirmation':
+        case 'Retest':
+          return 5;
+        default:
+          return 7;
+      }
+    };
+    return results
+      .filter((r) => Boolean(r.preExplosion))
+      .sort((a, b) => {
+        const tDiff = getTier(a) - getTier(b);
+        if (tDiff !== 0) return tDiff;
+        return (
+          (b.preExplosion?.earlyOpportunityPriorityScore ?? 0) -
+          (a.preExplosion?.earlyOpportunityPriorityScore ?? 0)
+        );
+      })
+      .slice(0, 3);
+  }, [results]);
+
   // Filtered Cards for Cards View (virtualized via visibleCardsCount)
   const filteredCards = useMemo(() => {
     const q = cardSearch.trim().toUpperCase();
@@ -968,6 +1389,8 @@ export default function App() {
       groupLabel: isAr ? 'الباب الأول · الفرص والنتائج' : '01. Opportunities & Outcomes',
       items: [
         { id: 'dashboard', label: dict.navDashboard, icon: LayoutDashboard },
+        { id: 'preExplosionRadar', label: dict.navPreExplosionRadar, icon: Radar },
+        { id: 'paperPortfolio', label: dict.navPaperPortfolio, icon: Wallet },
         { id: 'cards', label: dict.navCards, icon: Compass },
         { id: 'ranking', label: dict.navRanking, icon: Table2 },
         { id: 'explodingScalps', label: dict.navExplodingScalps, icon: Flame },
@@ -988,8 +1411,23 @@ export default function App() {
     {
       groupLabel: isAr ? 'الباب الثالث · التنبيهات والنظام' : '03. Alerts & System',
       items: [
+        { id: 'guide', label: dict.navGuide, icon: BookOpen },
         { id: 'alerts', label: dict.navAlerts, icon: Bell },
         { id: 'settings', label: dict.navSettings, icon: Settings },
+      ],
+    },
+    {
+      groupLabel: isAr ? 'الباب الرابع · المنصة والأعضاء' : '04. Platform & Members',
+      items: [
+        { id: 'adminUsers', label: dict.navAdminUsers, icon: Users },
+        { id: 'adminMarkets', label: dict.navAdminMarkets, icon: TrendingUp },
+        { id: 'adminSignals', label: dict.navAdminSignals, icon: Layers },
+        { id: 'adminMemberPage', label: dict.navAdminMemberPage, icon: LayoutTemplate },
+        { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel, icon: BarChart3 },
+        { id: 'adminDemo', label: dict.navAdminDemo, icon: FlaskConical },
+        { id: 'adminAudit', label: dict.navAdminAudit, icon: FileClock },
+        { id: 'adminData', label: dict.navAdminData, icon: Database },
+        { id: 'adminPlatSettings', label: dict.navAdminPlatSettings, icon: Settings2 },
       ],
     },
   ];
@@ -998,16 +1436,69 @@ export default function App() {
 
   const topNavItems: Array<{ id: PageId; label: string }> = [
     { id: 'dashboard', label: dict.navDashboard },
-    { id: 'outcomes', label: dict.navOutcomes },
-    { id: 'whales', label: dict.navWhales },
-    { id: 'explodingScalps', label: dict.navExplodingScalps },
-    { id: 'analyst', label: dict.navAnalyst },
+    { id: 'preExplosionRadar', label: dict.navPreExplosionRadar },
+    { id: 'adminUsers', label: dict.navAdminUsers },
+    { id: 'adminSignals', label: dict.navAdminSignals },
+    { id: 'adminMemberPage', label: dict.navAdminMemberPage },
+    { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel },
   ];
 
   const progressPct =
     progress.total > 0
       ? Math.min(100, Math.round((progress.scanned / progress.total) * 100))
       : 0;
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#060A13] text-slate-200 flex items-center justify-center p-8 text-xs">
+        {isAr ? 'جاري التحقق من الجلسة...' : 'Verifying platform session...'}
+      </div>
+    );
+  }
+
+  if (!authSession?.authenticated || !authSession.user) {
+    return (
+      <LoginView
+        lang={lang}
+        onToggleLang={() =>
+          setSettings((prev) => ({ ...prev, language: lang === 'ar' ? 'en' : 'ar' }))
+        }
+        needsAdminSetup={Boolean(authSession?.needsAdminSetup)}
+        demoEnabled={Boolean(authSession?.demoEnabled)}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
+  const currentUser = authSession.user;
+  const memberSignalMatch = pathname.match(/^\/members\/signals\/([^/]+)/);
+  const memberSignalId = memberSignalMatch ? decodeURIComponent(memberSignalMatch[1]) : null;
+
+  if (
+    currentUser.role === 'demo' ||
+    currentUser.role === 'member' ||
+    pathname === '/members' ||
+    pathname.startsWith('/members/') ||
+    pathname === '/demo'
+  ) {
+    return (
+      <MemberPortalView
+        lang={lang}
+        onToggleLang={() =>
+          setSettings((prev) => ({ ...prev, language: lang === 'ar' ? 'en' : 'ar' }))
+        }
+        user={currentUser}
+        onLogout={handleLogout}
+        onNavigate={(nextPath) => {
+          if (currentUser.role === 'admin' && nextPath === '/admin') {
+            setPage('dashboard');
+          }
+          navigatePath(nextPath);
+        }}
+        selectedSignalId={memberSignalId}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#060A13] text-[#E6EDF7] flex flex-col">
@@ -1043,7 +1534,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setPage(item.id)}
+              onClick={() => selectAdminPage(item.id)}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
                 page === item.id
                   ? 'text-[#F0B90B] underline underline-offset-8 decoration-[#F0B90B]'
@@ -1056,6 +1547,14 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigatePath('/members')}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#1B2942] bg-[#0B1220] text-xs font-medium text-slate-200 hover:border-[#F0B90B]/50 whitespace-nowrap shrink-0"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#F0B90B]" />
+            <span>{dict.navMemberPortalPreview}</span>
+          </button>
           <PWAInstallButton lang={lang} />
           {progress.running ? (
             <button
@@ -1076,6 +1575,14 @@ export default function App() {
               <span>{dict.scanNow}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            title={isAr ? 'تسجيل الخروج' : 'Sign Out'}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1B2942] text-slate-300 hover:text-rose-300 hover:border-rose-500/40 text-xs shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
         </div>
       </header>
 
@@ -1086,7 +1593,7 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
-        {/* Sidebar Navigation (3 Organized Doors) */}
+        {/* Sidebar Navigation (4 Organized Doors) */}
         <aside
           className={`${
             mobileMenuOpen
@@ -1108,7 +1615,7 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        setPage(item.id);
+                        selectAdminPage(item.id);
                         if (item.id === 'alerts') setUnreadAlerts(0);
                         setMobileMenuOpen(false);
                       }}
@@ -1231,7 +1738,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    setPage(item.id);
+                    selectAdminPage(item.id);
                     if (item.id === 'alerts') setUnreadAlerts(0);
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
@@ -1362,6 +1869,129 @@ export default function App() {
           {/* PAGE 1: DASHBOARD */}
           {page === 'dashboard' && (
             <div className="space-y-5">
+              {/* BTC Regime Guard Banner */}
+              <BtcRegimeBanner
+                btcRegime={btcRegime}
+                enabled={settings?.btcGuardEnabled !== false}
+                lang={lang}
+                onToggleEnabled={(next) => handleUpdateSettings({ btcGuardEnabled: next })}
+              />
+
+              {/* Top 3 Imminent Pre-Explosion Spotlight */}
+              {top3ImminentCoins.length > 0 && (
+                <section className="bg-[#0B1220] border border-[#F0B90B]/35 rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Radar className="w-5 h-5 text-[#F0B90B] shrink-0" />
+                      <div>
+                        <h2 className="text-sm font-bold text-white">
+                          {isAr
+                            ? '🔥 أقوى 3 عملات قريبة من الانفجار الآن'
+                            : '🔥 Top 3 Coins Closest to Breakout Now'}
+                        </h2>
+                        <p className="text-[11px] text-slate-400">
+                          {isAr
+                            ? 'مختارة تلقائياً من رادار ما قبل الانفجار مع إمكانية المحاكاة الفورية.'
+                            : 'Top imminent Pre-Explosion Radar picks ready for instant simulation.'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setPage('paperPortfolio')}
+                        className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[#10B981] font-semibold"
+                      >
+                        {isAr
+                          ? `المحفظة التجريبية ($${paperStats.totalEquityUsd.toFixed(0)})`
+                          : `Paper ($${paperStats.totalEquityUsd.toFixed(0)})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPage('preExplosionRadar')}
+                        className="px-3 py-1 rounded-lg bg-[#F0B90B] text-[#060A13] font-bold"
+                      >
+                        {isAr ? 'فتح الرادار الكامل' : 'Full Radar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {top3ImminentCoins.map((coin, idx) => {
+                      const pe = coin.preExplosion!;
+                      const lc = pe.lifecycle;
+                      const refs = coin.referenceLevels;
+                      const inPaper = openPaperSymbols.has(coin.symbol);
+                      return (
+                        <div
+                          key={coin.symbol}
+                          onClick={() => setInspectedSymbol(coin.symbol)}
+                          className="bg-[#060A13] border border-[#1E2D47] hover:border-[#F0B90B]/60 rounded-xl p-3.5 space-y-2.5 cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#F0B90B] text-[#060A13]">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-mono font-bold text-sm text-white">
+                                {coin.symbol}
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs font-bold text-[#F0B90B]">
+                              {pe.preExplosionScore}/100
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-mono font-bold text-slate-200 tabular-nums">
+                              ${formatPrice(coin.price)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[#10B981]">
+                              {isAr ? lc.stageAr : lc.stageEn} ·{' '}
+                              {lc.distanceToBreakoutPct >= 0 ? '+' : ''}
+                              {lc.distanceToBreakoutPct}%
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums pt-1 border-t border-[#152036]">
+                            <div>
+                              <span className="text-slate-500">TP1 </span>
+                              <span className="text-[#10B981] font-bold">
+                                ${formatPrice(refs.tp1)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500">SL </span>
+                              <span className="text-[#EF4444] font-bold">
+                                ${formatPrice(lc.invalidationLevel)}
+                              </span>
+                            </div>
+                            <div
+                              className="text-end"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {inPaper ? (
+                                <span className="text-[#10B981] font-sans font-bold">
+                                  {isAr ? 'مفتوحة ✓' : 'In Paper ✓'}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPaperTrade(coin)}
+                                  className="text-[#F0B90B] hover:underline font-sans font-bold"
+                                >
+                                  {isAr ? '+ محاكاة شراء' : '+ Paper Buy'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {/* Institutional Market Regime & Breadth Strip */}
               {results.length > 0 && (
                 <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center text-xs">
@@ -2456,6 +3086,50 @@ export default function App() {
             </div>
           )}
 
+          {/* PAGE: PRE-EXPLOSION RADAR */}
+          {page === 'preExplosionRadar' && settings && (
+            <PreExplosionRadarView
+              results={results}
+              settings={settings}
+              btcRegime={btcRegime}
+              openPaperSymbols={openPaperSymbols}
+              lang={lang}
+              onUpdateSettings={handleUpdateSettings}
+              onRunScan={handleRunScan}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              onOpenAnalyst={(sym, tf) => {
+                setAnalystSymbol(sym);
+                if (tf) setChartTimeframe(tf);
+                setPage('analyst');
+              }}
+              onOpenGuide={() => setPage('guide')}
+              onPaperBuy={handleOpenPaperTrade}
+            />
+          )}
+
+          {/* PAGE: LIVE PAPER PORTFOLIO SIMULATOR */}
+          {page === 'paperPortfolio' && (
+            <PaperPortfolioView
+              portfolio={paperPortfolio}
+              stats={paperStats}
+              lang={lang}
+              onUpdateConfig={handleUpdatePaperConfig}
+              onClosePosition={handleClosePaperPosition}
+              onResetPortfolio={handleResetPaperPortfolio}
+              onOpenChart={handleOpenChart}
+              onGoToRadar={() => setPage('preExplosionRadar')}
+            />
+          )}
+
+          {/* PAGE: SITE GUIDE & WINNING SETUPS */}
+          {page === 'guide' && (
+            <HowToTradeGuideView
+              lang={lang}
+              onNavigate={(target) => setPage(target)}
+            />
+          )}
+
           {/* PAGE 3: RANKING TABLE */}
           {page === 'ranking' && (
             <RankingTable
@@ -2545,6 +3219,44 @@ export default function App() {
               onToggleScheduler={handleToggleScheduler}
               onRefreshDiagnostics={fetchAllData}
             />
+          )}
+
+          {/* DOOR 04: PLATFORM & MEMBER CONSOLE */}
+          {page === 'adminUsers' && (
+            <AdminUsersView lang={lang} currentUserId={currentUser.id} />
+          )}
+          {page === 'adminMarkets' && (
+            <AdminMarketsAndSignalsView lang={lang} initialTab="markets" />
+          )}
+          {page === 'adminSignals' && (
+            <AdminMarketsAndSignalsView lang={lang} initialTab="signals" />
+          )}
+          {page === 'adminMemberPage' && (
+            <AdminMemberPageEditorView
+              lang={lang}
+              onToggleLang={() =>
+                settings &&
+                handleUpdateSettings({
+                  language: lang === 'ar' ? 'en' : 'ar',
+                })
+              }
+              user={currentUser}
+            />
+          )}
+          {page === 'adminStrategyIntel' && (
+            <AdminStrategyIntelligenceView lang={lang} />
+          )}
+          {page === 'adminDemo' && (
+            <AdminPlatformOpsView lang={lang} initialTab="demo" />
+          )}
+          {page === 'adminAudit' && (
+            <AdminPlatformOpsView lang={lang} initialTab="audit" />
+          )}
+          {page === 'adminData' && (
+            <AdminPlatformOpsView lang={lang} initialTab="data" />
+          )}
+          {page === 'adminPlatSettings' && (
+            <AdminPlatformOpsView lang={lang} initialTab="settings" />
           )}
         </main>
       </div>

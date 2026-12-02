@@ -1,10 +1,37 @@
 import type {
+  BookTickerSnapshot,
   Candle,
   CvdBarPoint,
   CvdMetricsSnapshot,
+  MultiLevelDepthBand,
   OrderBookWallLevel,
   OrderBookWallsAnalysis,
+  OrderFlowIntelligence,
+  WallPersistenceTracking,
 } from './types.ts';
+
+interface StoredWallSnapshot {
+  ts: number;
+  topBidPrices: number[];
+  topAskPrices: number[];
+  topBidUsd: number;
+  topAskUsd: number;
+}
+
+const MAX_SNAPSHOTS_PER_SYMBOL = 12;
+const wallSnapshotHistory = new Map<string, StoredWallSnapshot[]>();
+
+export function clearOrderBookSnapshotHistory(symbol?: string): void {
+  if (symbol) {
+    wallSnapshotHistory.delete(symbol.toUpperCase());
+  } else {
+    wallSnapshotHistory.clear();
+  }
+}
+
+export function getOrderBookSnapshotCount(symbol: string): number {
+  return wallSnapshotHistory.get(symbol.toUpperCase())?.length ?? 0;
+}
 
 function estimateCandleBuySellVolumes(c: Candle): {
   buyVol: number;
@@ -137,15 +164,25 @@ function aggregateWalls(
   levels: Array<[number, number]>,
   spotPrice: number,
   side: 'bid' | 'ask'
-): { walls: OrderBookWallLevel[]; totalNear10PctUsd: number; totalNear2PctUsd: number } {
+): {
+  walls: OrderBookWallLevel[];
+  totalNear05PctUsd: number;
+  totalNear1PctUsd: number;
+  totalNear2PctUsd: number;
+  totalNear5PctUsd: number;
+  totalNear10PctUsd: number;
+} {
   const bucketStep = Math.max(1e-8, spotPrice * 0.0015);
   const buckets = new Map<
     number,
     { weightedPriceSum: number; qty: number; usdValue: number }
   >();
 
-  let totalNear10PctUsd = 0;
+  let totalNear05PctUsd = 0;
+  let totalNear1PctUsd = 0;
   let totalNear2PctUsd = 0;
+  let totalNear5PctUsd = 0;
+  let totalNear10PctUsd = 0;
 
   for (const [price, qty] of levels) {
     if (!Number.isFinite(price) || !Number.isFinite(qty) || price <= 0 || qty <= 0) {
@@ -158,9 +195,10 @@ function aggregateWalls(
 
     const usd = price * qty;
     totalNear10PctUsd += usd;
-    if (relDist <= 0.02) {
-      totalNear2PctUsd += usd;
-    }
+    if (relDist <= 0.05) totalNear5PctUsd += usd;
+    if (relDist <= 0.02) totalNear2PctUsd += usd;
+    if (relDist <= 0.01) totalNear1PctUsd += usd;
+    if (relDist <= 0.005) totalNear05PctUsd += usd;
 
     const bucketIdx = Math.round(price / bucketStep);
     const cur = buckets.get(bucketIdx);
@@ -196,20 +234,154 @@ function aggregateWalls(
 
   return {
     walls,
-    totalNear10PctUsd,
+    totalNear05PctUsd: Number(totalNear05PctUsd.toFixed(2)),
+    totalNear1PctUsd: Number(totalNear1PctUsd.toFixed(2)),
     totalNear2PctUsd: Number(totalNear2PctUsd.toFixed(2)),
+    totalNear5PctUsd: Number(totalNear5PctUsd.toFixed(2)),
+    totalNear10PctUsd,
+  };
+}
+
+function buildDepthBand(bidUsd: number, askUsd: number): MultiLevelDepthBand {
+  const denom = bidUsd + askUsd;
+  const imbalancePct =
+    denom > 0 ? Number((((bidUsd - askUsd) / denom) * 100).toFixed(1)) : 0;
+  return {
+    bidUsd: Number(bidUsd.toFixed(2)),
+    askUsd: Number(askUsd.toFixed(2)),
+    imbalancePct,
+  };
+}
+
+/**
+ * Records sequential L2 order-book snapshots so appearing/disappearing walls
+ * can be measured rather than trusting a single unverified depth snapshot.
+ */
+export function recordOrderBookSnapshot(
+  symbol: string,
+  spotPrice: number,
+  bidWalls: OrderBookWallLevel[],
+  askWalls: OrderBookWallLevel[],
+  ts = Date.now()
+): WallPersistenceTracking {
+  const upper = symbol.toUpperCase();
+  const list = wallSnapshotHistory.get(upper) || [];
+
+  const curBidPrices = bidWalls.slice(0, 3).map((w) => w.price);
+  const curAskPrices = askWalls.slice(0, 3).map((w) => w.price);
+  const topBidUsd = bidWalls[0]?.usdValue ?? 0;
+  const topAskUsd = askWalls[0]?.usdValue ?? 0;
+
+  // Deduplicate rapid repeated calls within 2s unless price walls actually shifted
+  const prev = list[list.length - 1];
+  if (!prev || ts - prev.ts >= 2000) {
+    list.push({
+      ts,
+      topBidPrices: curBidPrices,
+      topAskPrices: curAskPrices,
+      topBidUsd,
+      topAskUsd,
+    });
+    if (list.length > MAX_SNAPSHOTS_PER_SYMBOL) {
+      list.shift();
+    }
+    wallSnapshotHistory.set(upper, list);
+  }
+
+  return computeWallTrackingFromHistory(list, spotPrice);
+}
+
+export function getWallPersistenceTracking(
+  symbol: string,
+  spotPrice: number
+): WallPersistenceTracking {
+  const list = wallSnapshotHistory.get(symbol.toUpperCase()) || [];
+  return computeWallTrackingFromHistory(list, spotPrice);
+}
+
+function computeWallTrackingFromHistory(
+  list: StoredWallSnapshot[],
+  spotPrice: number
+): WallPersistenceTracking {
+  const snapshotsObserved = list.length;
+  if (snapshotsObserved <= 1 || spotPrice <= 0) {
+    return {
+      snapshotsObserved,
+      bidWallPersistencePct: snapshotsObserved === 1 ? 50 : 0,
+      askWallPersistencePct: snapshotsObserved === 1 ? 50 : 0,
+      spoofRiskDetected: false,
+      singleSnapshotWarning: snapshotsObserved <= 1,
+    };
+  }
+
+  const latest = list[list.length - 1];
+  const priors = list.slice(0, -1);
+  const tol = spotPrice * 0.004; // ±0.4% band tolerance
+
+  const matchRate = (
+    targetPrices: number[],
+    historicalSets: number[][]
+  ): number => {
+    if (!targetPrices.length || !historicalSets.length) return 0;
+    const anchor = targetPrices[0];
+    let hits = 0;
+    for (const hist of historicalSets) {
+      if (hist.some((p) => Math.abs(p - anchor) <= tol)) {
+        hits++;
+      }
+    }
+    return Math.round((hits / historicalSets.length) * 100);
+  };
+
+  const bidWallPersistencePct = matchRate(
+    latest.topBidPrices,
+    priors.map((s) => s.topBidPrices)
+  );
+  const askWallPersistencePct = matchRate(
+    latest.topAskPrices,
+    priors.map((s) => s.topAskPrices)
+  );
+
+  // Detect vanishing large walls across snapshots (classic spoofing / pulled liquidity signature)
+  let vanishedHugeWall = false;
+  if (priors.length >= 1) {
+    const prev = priors[priors.length - 1];
+    if (
+      prev.topBidUsd > 0 &&
+      (latest.topBidUsd < prev.topBidUsd * 0.3 ||
+        (latest.topBidUsd < prev.topBidUsd * 0.45 && bidWallPersistencePct < 45))
+    ) {
+      vanishedHugeWall = true;
+    }
+    if (
+      prev.topAskUsd > 0 &&
+      (latest.topAskUsd < prev.topAskUsd * 0.3 ||
+        (latest.topAskUsd < prev.topAskUsd * 0.45 && askWallPersistencePct < 45))
+    ) {
+      vanishedHugeWall = true;
+    }
+  }
+
+  return {
+    snapshotsObserved,
+    bidWallPersistencePct,
+    askWallPersistencePct,
+    spoofRiskDetected: vanishedHugeWall,
+    singleSnapshotWarning: false,
   };
 }
 
 /**
  * Analyzes Binance Spot L2 depth bids & asks around current spot price
- * to extract standalone ±2% depth totals, imbalance %, and Top 5 Bid/Ask Whale Walls.
+ * to extract multi-level nominal USDT depth (±0.5%, ±1%, ±2%, ±5%), imbalance %,
+ * Top 5 Bid/Ask Whale Walls, and multi-snapshot persistence tracking.
  */
 export function analyzeOrderBookDepth(
   symbol: string,
   spotPrice: number,
   bids: Array<[number, number]>,
-  asks: Array<[number, number]>
+  asks: Array<[number, number]>,
+  options?: { trackSnapshot?: boolean; timestamp?: number }
 ): OrderBookWallsAnalysis {
   if (!Number.isFinite(spotPrice) || spotPrice <= 0) {
     return {
@@ -231,16 +403,25 @@ export function analyzeOrderBookDepth(
   const bidAgg = aggregateWalls(bids, spotPrice, 'bid');
   const askAgg = aggregateWalls(asks, spotPrice, 'ask');
 
-  const denom = bidAgg.totalNear2PctUsd + askAgg.totalNear2PctUsd;
-  const imbalancePct =
-    denom > 0
-      ? Number(
-          (
-            ((bidAgg.totalNear2PctUsd - askAgg.totalNear2PctUsd) / denom) *
-            100
-          ).toFixed(1)
+  const multiLevelDepth = {
+    band05Pct: buildDepthBand(bidAgg.totalNear05PctUsd, askAgg.totalNear05PctUsd),
+    band1Pct: buildDepthBand(bidAgg.totalNear1PctUsd, askAgg.totalNear1PctUsd),
+    band2Pct: buildDepthBand(bidAgg.totalNear2PctUsd, askAgg.totalNear2PctUsd),
+    band5Pct: buildDepthBand(bidAgg.totalNear5PctUsd, askAgg.totalNear5PctUsd),
+  };
+
+  const imbalancePct = multiLevelDepth.band2Pct.imbalancePct;
+
+  const wallTracking =
+    options?.trackSnapshot !== false
+      ? recordOrderBookSnapshot(
+          symbol,
+          spotPrice,
+          bidAgg.walls,
+          askAgg.walls,
+          options?.timestamp
         )
-      : 0;
+      : getWallPersistenceTracking(symbol, spotPrice);
 
   let wallBias: OrderBookWallsAnalysis['wallBias'] = 'balanced';
   let wallBiasLabelAr = 'توازن جدران السيولة (±2%)';
@@ -269,5 +450,146 @@ export function analyzeOrderBookDepth(
     wallBias,
     wallBiasLabelAr,
     wallBiasLabelEn,
+    multiLevelDepth,
+    wallTracking,
+  };
+}
+
+/**
+ * Full Order Flow Intelligence engine combining:
+ * - Cumulative Volume Delta (20 & 50 bars)
+ * - Taker Buy/Sell Ratio & Average Trade Size shifts
+ * - Price vs CVD divergence (absorption vs exhaustion)
+ * - Nominal USDT multi-level Order Book Imbalance + Multi-snapshot wall persistence
+ */
+export function computeOrderFlowIntelligence(
+  candles: Candle[],
+  orderBook?: OrderBookWallsAnalysis | null,
+  bookTicker?: BookTickerSnapshot | null
+): OrderFlowIntelligence {
+  const cvd = computeCvdMetrics(candles);
+  const takerBuyPct = cvd.takerBuyPct;
+  const sellPct = Math.max(0.5, 100 - takerBuyPct);
+  const takerBuySellRatio = Number((takerBuyPct / sellPct).toFixed(3));
+
+  // Trade count & average trade size surge
+  const recent5 = candles.slice(-5);
+  const prior20 = candles.slice(-25, -5);
+  const sumTradesRecent = recent5.reduce((s, c) => s + (c.tradesCount || 0), 0);
+  const avgTradesRecent = recent5.length ? sumTradesRecent / recent5.length : 0;
+  const sumTradesPrior = prior20.reduce((s, c) => s + (c.tradesCount || 0), 0);
+  const avgTradesPrior = prior20.length ? sumTradesPrior / prior20.length : 0;
+
+  const tradesSurgeRatio =
+    avgTradesPrior > 0 ? Number((avgTradesRecent / avgTradesPrior).toFixed(2)) : 1;
+
+  const avgSizeRecent =
+    sumTradesRecent > 0
+      ? recent5.reduce((s, c) => s + (c.quoteVol ?? c.v * c.c), 0) / sumTradesRecent
+      : 0;
+  const avgSizePrior =
+    sumTradesPrior > 0
+      ? prior20.reduce((s, c) => s + (c.quoteVol ?? c.v * c.c), 0) / sumTradesPrior
+      : 0;
+
+  const avgTradeSizeChangeRatio =
+    avgSizePrior > 0 ? Number((avgSizeRecent / avgSizePrior).toFixed(2)) : 1;
+
+  // Price vs CVD divergence over recent 10 bars vs preceding 10 bars
+  let priceCvdDivergence: OrderFlowIntelligence['priceCvdDivergence'] = 'none';
+  if (candles.length >= 20) {
+    const firstClose = candles[candles.length - 10].c;
+    const lastClose = candles[candles.length - 1].c;
+    const priceChangePct =
+      firstClose > 0 ? ((lastClose - firstClose) / firstClose) * 100 : 0;
+
+    // Bullish absorption: price flat or slightly negative (-2.5%..+1.5%) while CVD20 and recent delta positive
+    if (
+      priceChangePct >= -2.8 &&
+      priceChangePct <= 1.8 &&
+      cvd.cvd20Usd > 0 &&
+      cvd.recentDeltaUsd > 0 &&
+      takerBuyPct >= 52.5
+    ) {
+      priceCvdDivergence = 'bullish_absorption';
+    } else if (
+      priceChangePct >= 4.0 &&
+      (cvd.recentDeltaUsd < 0 || takerBuyPct <= 46.5)
+    ) {
+      priceCvdDivergence = 'bearish_exhaustion';
+    }
+  }
+
+  let orderBookImbalancePct: number | null = null;
+  if (orderBook) {
+    orderBookImbalancePct = orderBook.imbalancePct;
+  } else if (bookTicker) {
+    // Convert 0..100 bid percentage into -100..+100 nominal imbalance
+    orderBookImbalancePct = Number(((bookTicker.orderbookBuyPct - 50) * 2).toFixed(1));
+  }
+
+  let score = cvd.pressureScore * 0.55;
+  if (takerBuySellRatio >= 1.2) score += 14;
+  else if (takerBuySellRatio >= 1.06) score += 9;
+  else if (takerBuySellRatio < 0.92) score -= 8;
+
+  if (tradesSurgeRatio >= 1.4 || avgTradeSizeChangeRatio >= 1.25) score += 10;
+  if (priceCvdDivergence === 'bullish_absorption') score += 14;
+  else if (priceCvdDivergence === 'bearish_exhaustion') score -= 14;
+
+  // Weight orderbook imbalance carefully: discount if only 1 snapshot or spoof risk detected
+  if (orderBookImbalancePct !== null) {
+    const wt = orderBook?.wallTracking;
+    const reliabilityFactor = !wt || wt.singleSnapshotWarning ? 0.45 : wt.spoofRiskDetected ? 0.25 : 1.0;
+    if (orderBookImbalancePct >= 12) {
+      score += 10 * reliabilityFactor;
+    } else if (orderBookImbalancePct <= -15) {
+      score -= 8 * reliabilityFactor;
+    }
+    if (wt?.spoofRiskDetected) score -= 6;
+  }
+
+  const orderFlowScore = Math.max(0, Math.min(100, Math.round(score)));
+  const reasonsAr: string[] = [];
+  const reasonsEn: string[] = [];
+
+  if (takerBuyPct >= 54) {
+    reasonsAr.push(`سيطرة شرائية التزامنية Taker Buy ${takerBuyPct.toFixed(1)}% (نسبة ${takerBuySellRatio}x)`);
+    reasonsEn.push(`Taker Buy dominance ${takerBuyPct.toFixed(1)}% (ratio ${takerBuySellRatio}x)`);
+  }
+  if (priceCvdDivergence === 'bullish_absorption') {
+    reasonsAr.push('امتصاص شرائي: تدفق CVD صاعد رغم استقرار السعر');
+    reasonsEn.push('Bullish absorption: positive CVD divergence into flat price');
+  } else if (priceCvdDivergence === 'bearish_exhaustion') {
+    reasonsAr.push('تحذير: صعود سعري مع ضعف التدفق الشرائي');
+    reasonsEn.push('Warning: price rally outpacing negative order flow');
+  }
+  if (avgTradeSizeChangeRatio >= 1.25) {
+    reasonsAr.push(`ارتفاع متوسط حجم الصفقة ${avgTradeSizeChangeRatio}x`);
+    reasonsEn.push(`Average trade size expansion ${avgTradeSizeChangeRatio}x`);
+  }
+  if (orderBook?.wallTracking?.singleSnapshotWarning) {
+    reasonsAr.push('ملاحظة: عمق الدفتر يعتمد على لقطة واحدة ولم يُؤكد تاريخياً بعد');
+    reasonsEn.push('Note: single order-book snapshot only — wall persistence unconfirmed');
+  } else if (orderBook?.wallTracking?.spoofRiskDetected) {
+    reasonsAr.push('تحذير: تذبذب/اختفاء جدران سيولة كبيرة (احتمال وهمي)');
+    reasonsEn.push('Warning: vanishing large walls across snapshots (spoof risk)');
+  }
+
+  return {
+    cvd20Usd: cvd.cvd20Usd,
+    cvd50Usd: cvd.cvd50Usd,
+    recentDeltaUsd: cvd.recentDeltaUsd,
+    takerBuyPct,
+    takerBuySellRatio,
+    tradesSurgeRatio,
+    avgTradeSizeChangeRatio,
+    priceCvdDivergence,
+    orderBookImbalancePct,
+    multiLevelDepth: orderBook?.multiLevelDepth,
+    wallTracking: orderBook?.wallTracking,
+    orderFlowScore,
+    reasonsAr,
+    reasonsEn,
   };
 }

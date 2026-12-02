@@ -9,10 +9,12 @@ import {
   X,
 } from 'lucide-react';
 import React, { useState } from 'react';
+import { DEFAULT_PRE_EXPLOSION_WEIGHTS } from '../engine/defaultSettings.ts';
 import {
   ALL_TIMEFRAMES,
   type ConnectionDiagnostics,
   type Language,
+  type PreExplosionWeights,
   type ScannerSettings,
   type StrategyId,
   type Timeframe,
@@ -274,10 +276,32 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             <div className="text-slate-400 mt-1 font-mono tabular-nums">
               {diagnostics?.lastScanDurationMs
                 ? `${(diagnostics.lastScanDurationMs / 1000).toFixed(1)}s`
-                : '—'}
+                : '—'}{' '}
+              {diagnostics?.dataLatencyMs !== null && diagnostics?.dataLatencyMs !== undefined && (
+                <span className="text-slate-500">· {diagnostics.dataLatencyMs}ms</span>
+              )}
+            </div>
+            <div
+              className={`mt-0.5 text-[11px] font-semibold ${
+                diagnostics?.dataFresh === false ? 'text-[#F97316]' : 'text-[#10B981]'
+              }`}
+            >
+              {diagnostics?.dataFresh === false
+                ? isAr
+                  ? 'تحذير: تأخر تحديث البيانات'
+                  : 'Stale Feed Warning'
+                : isAr
+                  ? 'بيانات حية محدثة'
+                  : 'Feed Fresh'}
             </div>
           </div>
         </div>
+
+        {diagnostics?.staleWarning && diagnostics?.dataFresh === false && (
+          <div className="p-3 rounded-lg bg-[#F97316]/10 border border-[#F97316]/30 text-xs text-[#FB923C]">
+            {isAr ? 'ملاحظة الحداثة:' : 'Freshness Guard:'} {diagnostics.staleWarning}
+          </div>
+        )}
 
         {diagnostics?.lastApiError && (
           <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/30 text-xs text-[#EF4444]">
@@ -670,6 +694,128 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
+          </div>
+        </div>
+
+        {/* Pre-Explosion Engine Weights & Primary Timeframe Calibration */}
+        <div className="pt-4 border-t border-[#1E2D47] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">
+                {isAr
+                  ? 'أوزان تقييم محرك ما قبل الانفجار (Pre-Explosion Score 0–100)'
+                  : 'Pre-Explosion Score Pillar Weights (Normalized to 100 pts)'}
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                {isAr
+                  ? 'عدّل أوزان المكونات السبعة المستقلة أو الإطار الزمني الرئيسي وأولوية الفرص المبكرة.'
+                  : 'Configure the 7 orthogonal weights, primary timeframe, and early-opportunity priority mode.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() =>
+                savePatch({
+                  primaryTimeframe: '1h',
+                  earlyOpportunityPriority: true,
+                  preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
+                })
+              }
+              className="px-2.5 py-1 rounded bg-[#162238] border border-[#283B5E] text-[11px] text-[#F0B90B] hover:bg-[#1E2E4A]"
+            >
+              {isAr ? 'استعادة الأوزان الافتراضية' : 'Reset Weights'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-3 text-xs">
+            <div>
+              <label className="block text-slate-400 mb-1 truncate">
+                {isAr ? 'الإطار الرئيسي' : 'Primary TF'}
+              </label>
+              <select
+                value={settings.primaryTimeframe || settings.timeframes.earlyDetection}
+                onChange={(e) =>
+                  savePatch({ primaryTimeframe: e.target.value as Timeframe })
+                }
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2 py-1.5 text-[#F0B90B] font-mono"
+              >
+                {(['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'] as Timeframe[]).map(
+                  (tf) => (
+                    <option key={tf} value={tf}>
+                      {tf}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-400 mb-1 truncate">
+                {isAr ? 'أولوية المبكر' : 'Early Priority'}
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  savePatch({
+                    earlyOpportunityPriority:
+                      settings.earlyOpportunityPriority === false,
+                  })
+                }
+                className={`w-full py-1.5 rounded-lg border font-semibold text-xs ${
+                  settings.earlyOpportunityPriority !== false
+                    ? 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]'
+                    : 'bg-[#060A13] border-[#1E2D47] text-slate-400'
+                }`}
+              >
+                {settings.earlyOpportunityPriority !== false
+                  ? isAr
+                    ? 'مفعّل'
+                    : 'ON'
+                  : isAr
+                    ? 'متوقف'
+                    : 'OFF'}
+              </button>
+            </div>
+
+            {(
+              [
+                ['accumulation', isAr ? 'التجميع' : 'Accumulation'],
+                ['squeeze', isAr ? 'الانضغاط' : 'Squeeze'],
+                ['orderFlow', isAr ? 'التدفق' : 'Order Flow'],
+                ['structure', isAr ? 'الهيكل' : 'Structure'],
+                ['momentum', isAr ? 'الزخم' : 'Momentum'],
+                ['mtf', isAr ? 'توافق الأطر' : 'MTF'],
+                ['liquidity', isAr ? 'السيولة' : 'Liquidity'],
+              ] as Array<[keyof PreExplosionWeights, string]>
+            ).map(([wKey, wLabel]) => {
+              const weights = {
+                ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+                ...(settings.preExplosionWeights || {}),
+              };
+              return (
+                <div key={wKey}>
+                  <label className="block text-slate-400 mb-1 truncate">
+                    {wLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={weights[wKey]}
+                    onChange={(e) =>
+                      savePatch({
+                        preExplosionWeights: {
+                          ...weights,
+                          [wKey]: Math.max(0, Math.min(60, Number(e.target.value) || 0)),
+                        },
+                      })
+                    }
+                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2 py-1.5 text-white font-mono tabular-nums"
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>

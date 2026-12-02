@@ -1,8 +1,10 @@
 import type {
   BollingerResult,
   Candle,
+  DivergenceDirection,
   IndicatorSnapshot,
   MacdResult,
+  MomentumDivergenceDetail,
 } from './types.ts';
 
 export interface IndicatorOptions {
@@ -362,5 +364,350 @@ export function calcIndicators(
     lastOpen: last.o,
     prevClose: prev.c,
     lastCloseTime: last.closeTime,
+  };
+}
+
+export interface KeltnerPoint {
+  mid: number;
+  upper: number;
+  lower: number;
+  widthPct: number;
+}
+
+/**
+ * Filters candles strictly to valid, closed historical bars.
+ * Rejects NaN/zero price bars and any candle whose closeTime > nowMs.
+ */
+export function filterClosedCandles(
+  candles: Candle[],
+  nowMs = Date.now()
+): Candle[] {
+  if (!Array.isArray(candles)) return [];
+  return candles.filter(
+    (c) =>
+      c &&
+      Number.isFinite(c.openTime) &&
+      Number.isFinite(c.closeTime) &&
+      Number.isFinite(c.o) &&
+      Number.isFinite(c.h) &&
+      Number.isFinite(c.l) &&
+      Number.isFinite(c.c) &&
+      Number.isFinite(c.v) &&
+      c.o > 0 &&
+      c.h > 0 &&
+      c.l > 0 &&
+      c.c > 0 &&
+      c.v >= 0 &&
+      c.h >= c.l &&
+      c.closeTime <= nowMs
+  );
+}
+
+export function calculatePercentileRank(
+  history: number[],
+  currentVal: number
+): number {
+  const valid = history.filter((v) => Number.isFinite(v));
+  if (valid.length === 0 || !Number.isFinite(currentVal)) return 50;
+  const le = valid.filter((v) => v <= currentVal).length;
+  return Number(((le / valid.length) * 100).toFixed(1));
+}
+
+export function calculateKeltnerSeries(
+  candles: Candle[],
+  emaPeriod = 20,
+  atrPeriod = 14,
+  atrMult = 1.5
+): KeltnerPoint[] {
+  if (!candles.length) return [];
+  const closes = candles.map((c) => c.c);
+  const emaMid = emaSeries(closes, emaPeriod);
+  const atrArr = calculateAtrSeries(candles, atrPeriod);
+
+  return candles.map((c, idx) => {
+    const mid = emaMid[idx] ?? c.c;
+    const atrVal = Number.isFinite(atrArr[idx])
+      ? atrArr[idx]
+      : Math.max(c.h - c.l, c.c * 0.005);
+    const upper = mid + atrMult * atrVal;
+    const lower = Math.max(0, mid - atrMult * atrVal);
+    const widthPct = mid > 0 ? ((upper - lower) / mid) * 100 : 0;
+    return { mid, upper, lower, widthPct };
+  });
+}
+
+export function calculateAtrPctPercentile(
+  candles: Candle[],
+  period = 14,
+  lookback = 100
+): { currentAtrPct: number; atrPercentile: number; expandingFromLow: boolean } {
+  if (candles.length < period + 2) {
+    return { currentAtrPct: 0, atrPercentile: 50, expandingFromLow: false };
+  }
+  const atrArr = calculateAtrSeries(candles, period);
+  const atrPcts: number[] = [];
+  for (let i = 0; i < candles.length; i++) {
+    if (Number.isFinite(atrArr[i]) && candles[i].c > 0) {
+      atrPcts.push((atrArr[i] / candles[i].c) * 100);
+    }
+  }
+  if (!atrPcts.length) {
+    return { currentAtrPct: 0, atrPercentile: 50, expandingFromLow: false };
+  }
+  const history = atrPcts.slice(-lookback);
+  const currentAtrPct = history[history.length - 1];
+  const prevAtrPct = history[Math.max(0, history.length - 4)] ?? currentAtrPct;
+  const atrPercentile = calculatePercentileRank(history, currentAtrPct);
+  const recentMinPercentile =
+    history.length >= 6
+      ? calculatePercentileRank(
+          history,
+          Math.min(...history.slice(-6, -1))
+        )
+      : atrPercentile;
+
+  const expandingFromLow =
+    recentMinPercentile <= 30 && currentAtrPct > prevAtrPct * 1.08;
+
+  return {
+    currentAtrPct: Number(currentAtrPct.toFixed(3)),
+    atrPercentile,
+    expandingFromLow,
+  };
+}
+
+export function calculateVolumeRatios(candles: Candle[]): {
+  volumeRatio20: number;
+  volumeRatio50: number;
+  volumeRatio100: number;
+} {
+  if (candles.length < 2) {
+    return { volumeRatio20: 1, volumeRatio50: 1, volumeRatio100: 1 };
+  }
+  const last = candles[candles.length - 1];
+  const prior = candles.slice(0, -1).map((c) => c.v);
+  const avg20 = sma(prior, Math.min(20, prior.length));
+  const avg50 = sma(prior, Math.min(50, prior.length));
+  const avg100 = sma(prior, Math.min(100, prior.length));
+  return {
+    volumeRatio20: avg20 > 0 ? last.v / avg20 : 1,
+    volumeRatio50: avg50 > 0 ? last.v / avg50 : 1,
+    volumeRatio100: avg100 > 0 ? last.v / avg100 : 1,
+  };
+}
+
+function findSwingIndices(
+  values: number[],
+  kind: 'low' | 'high',
+  leftRight = 2,
+  maxLookback = 45
+): number[] {
+  const start = Math.max(leftRight, values.length - maxLookback);
+  const end = values.length - 1;
+  const pivots: number[] = [];
+
+  for (let i = start; i <= end - 1; i++) {
+    let isPivot = true;
+    for (let offset = 1; offset <= leftRight; offset++) {
+      const lIdx = i - offset;
+      const rIdx = Math.min(end, i + offset);
+      if (lIdx < 0) {
+        isPivot = false;
+        break;
+      }
+      if (kind === 'low') {
+        if (values[i] > values[lIdx] || (i + offset <= end && values[i] > values[rIdx])) {
+          isPivot = false;
+          break;
+        }
+      } else {
+        if (values[i] < values[lIdx] || (i + offset <= end && values[i] < values[rIdx])) {
+          isPivot = false;
+          break;
+        }
+      }
+    }
+    if (isPivot) pivots.push(i);
+  }
+  return pivots;
+}
+
+function evaluateOscillatorDivergence(
+  lows: number[],
+  highs: number[],
+  closes: number[],
+  osc: number[]
+): DivergenceDirection {
+  const len = closes.length;
+  if (len < 20 || osc.length !== len) return 'none';
+
+  // Confirm strictly on last closed bar & nearby closed swing pivots
+  const lastIdx = len - 1;
+  const bullConfirmation = closes[lastIdx] >= closes[lastIdx - 1];
+  const bearConfirmation = closes[lastIdx] <= closes[lastIdx - 1];
+
+  const swingLows = findSwingIndices(lows, 'low', 2, 42);
+  if (swingLows.length >= 2 && bullConfirmation) {
+    const p1 = swingLows[swingLows.length - 2];
+    const p2 = swingLows[swingLows.length - 1];
+    if (
+      lastIdx - p2 <= 6 &&
+      p2 - p1 >= 4 &&
+      Number.isFinite(osc[p1]) &&
+      Number.isFinite(osc[p2])
+    ) {
+      // Regular Bullish: Price Lower Low, Oscillator Higher Low
+      if (lows[p2] < lows[p1] * 0.999 && osc[p2] > osc[p1] + 1e-9) {
+        return 'regular_bullish';
+      }
+      // Hidden Bullish: Price Higher Low, Oscillator Lower Low
+      if (lows[p2] > lows[p1] * 1.001 && osc[p2] < osc[p1] - 1e-9) {
+        return 'hidden_bullish';
+      }
+    }
+  }
+
+  const swingHighs = findSwingIndices(highs, 'high', 2, 42);
+  if (swingHighs.length >= 2 && bearConfirmation) {
+    const p1 = swingHighs[swingHighs.length - 2];
+    const p2 = swingHighs[swingHighs.length - 1];
+    if (
+      lastIdx - p2 <= 6 &&
+      p2 - p1 >= 4 &&
+      Number.isFinite(osc[p1]) &&
+      Number.isFinite(osc[p2])
+    ) {
+      // Regular Bearish: Price Higher High, Oscillator Lower High
+      if (highs[p2] > highs[p1] * 1.001 && osc[p2] < osc[p1] - 1e-9) {
+        return 'regular_bearish';
+      }
+      // Hidden Bearish: Price Lower High, Oscillator Higher High
+      if (highs[p2] < highs[p1] * 0.999 && osc[p2] > osc[p1] + 1e-9) {
+        return 'hidden_bearish';
+      }
+    }
+  }
+
+  return 'none';
+}
+
+/**
+ * Detects Regular and Hidden Bullish/Bearish divergences on RSI, MACD histogram, and Volume
+ * strictly across confirmed closed candles.
+ */
+export function calculateMomentumDivergences(
+  candles: Candle[],
+  rsiArrInput?: number[],
+  macdArrInput?: MacdResult[]
+): MomentumDivergenceDetail {
+  const closed = filterClosedCandles(candles, Number.MAX_SAFE_INTEGER);
+  if (closed.length < 28) {
+    return {
+      rsiDivergence: 'none',
+      macdDivergence: 'none',
+      volumeDivergence: 'none',
+      confirmedOnClosedCandle: false,
+      bullishCount: 0,
+      bearishCount: 0,
+      labelsAr: [],
+      labelsEn: [],
+    };
+  }
+
+  const closes = closed.map((c) => c.c);
+  const lows = closed.map((c) => c.l);
+  const highs = closed.map((c) => c.h);
+  const rsiArr = rsiArrInput ?? rsiSeries(closes, 14);
+  const macdArr = macdArrInput ?? calculateMacdSeries(closes);
+  const macdHist = macdArr.map((m) => m.histogram);
+
+  const rsiDivergence = evaluateOscillatorDivergence(lows, highs, closes, rsiArr);
+  const macdDivergence = evaluateOscillatorDivergence(lows, highs, closes, macdHist);
+
+  // Volume divergence: rising 5-bar accumulation volume into flat/higher low price vs declining volume into higher high
+  let volumeDivergence: MomentumDivergenceDetail['volumeDivergence'] = 'none';
+  const recent6 = closed.slice(-6);
+  const prev12 = closed.slice(-18, -6);
+  const avgVolRecent = sma(recent6.map((c) => c.v), recent6.length);
+  const avgVolPrev = sma(prev12.map((c) => c.v), prev12.length);
+  const recentPriceReturn =
+    closed[closed.length - 6].c > 0
+      ? ((closed[closed.length - 1].c - closed[closed.length - 6].c) /
+          closed[closed.length - 6].c) *
+        100
+      : 0;
+
+  if (avgVolPrev > 0) {
+    const takerRatioRecent =
+      recent6.reduce((s, c) => s + (c.takerBuyVol ?? c.v * 0.5), 0) /
+      Math.max(1e-9, recent6.reduce((s, c) => s + c.v, 0));
+
+    if (
+      avgVolRecent >= avgVolPrev * 1.18 &&
+      recentPriceReturn <= 1.8 &&
+      recentPriceReturn >= -2.8 &&
+      takerRatioRecent >= 0.52 &&
+      closed[closed.length - 1].c >= closed[closed.length - 2].c
+    ) {
+      volumeDivergence = 'bullish_accumulation';
+    } else if (
+      recentPriceReturn >= 4.0 &&
+      avgVolRecent < avgVolPrev * 0.78 &&
+      closed[closed.length - 1].c <= closed[closed.length - 2].c
+    ) {
+      volumeDivergence = 'bearish_exhaustion';
+    }
+  }
+
+  let bullishCount = 0;
+  let bearishCount = 0;
+  const labelsAr: string[] = [];
+  const labelsEn: string[] = [];
+
+  const describeDir = (
+    name: string,
+    dir: DivergenceDirection
+  ) => {
+    if (dir === 'regular_bullish') {
+      bullishCount++;
+      labelsAr.push(`انحراف ${name} إيجابي عادي (مؤكد بالإغلاق)`);
+      labelsEn.push(`${name} Regular Bullish Divergence (Closed-Candle Confirmed)`);
+    } else if (dir === 'hidden_bullish') {
+      bullishCount++;
+      labelsAr.push(`انحراف ${name} إيجابي مخفي (استمرارية)`);
+      labelsEn.push(`${name} Hidden Bullish Divergence`);
+    } else if (dir === 'regular_bearish') {
+      bearishCount++;
+      labelsAr.push(`انحراف ${name} سلبي عادي`);
+      labelsEn.push(`${name} Regular Bearish Divergence`);
+    } else if (dir === 'hidden_bearish') {
+      bearishCount++;
+      labelsAr.push(`انحراف ${name} سلبي مخفي`);
+      labelsEn.push(`${name} Hidden Bearish Divergence`);
+    }
+  };
+
+  describeDir('RSI', rsiDivergence);
+  describeDir('MACD', macdDivergence);
+
+  if (volumeDivergence === 'bullish_accumulation') {
+    bullishCount++;
+    labelsAr.push('انحراف حجم إيجابي (تصاعد سيولة الشراء مع ثبات السعر)');
+    labelsEn.push('Bullish Volume Divergence (Rising buy volume on flat price)');
+  } else if (volumeDivergence === 'bearish_exhaustion') {
+    bearishCount++;
+    labelsAr.push('انحراف حجم سلبي (صعود السعر على تراجع السيولة)');
+    labelsEn.push('Bearish Volume Divergence (Rising price on fading volume)');
+  }
+
+  return {
+    rsiDivergence,
+    macdDivergence,
+    volumeDivergence,
+    confirmedOnClosedCandle: bullishCount > 0 || bearishCount > 0,
+    bullishCount,
+    bearishCount,
+    labelsAr,
+    labelsEn,
   };
 }

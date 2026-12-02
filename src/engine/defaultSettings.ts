@@ -1,8 +1,19 @@
 import type {
+  PreExplosionWeights,
   ScannerSettings,
   StrategyId,
   TelegramMessageFormatSettings,
 } from './types.ts';
+
+export const DEFAULT_PRE_EXPLOSION_WEIGHTS: PreExplosionWeights = {
+  accumulation: 20,
+  squeeze: 15,
+  orderFlow: 20,
+  structure: 15,
+  momentum: 10,
+  mtf: 10,
+  liquidity: 10,
+};
 
 export const DEFAULT_EXCLUDED_ASSETS = [
   'USDT',
@@ -54,6 +65,10 @@ export const DEFAULT_TELEGRAM_FORMAT: TelegramMessageFormatSettings = {
   messageLanguage: 'ar',
   cardTheme: 'obsidian_gold',
   includeEntryExitMatrix: true,
+  includeWatchZone: true,
+  includeRiskRewardRatio: true,
+  includeOutcomeReplies: true,
+  tpDisplayMode: 'all_3',
   includeIndicators: true,
   includeStrategyConfluence: true,
   includeRiskAndReasons: true,
@@ -71,6 +86,10 @@ export function createDefaultSettings(): ScannerSettings {
     theme: 'dark',
     excludedAssets: [...DEFAULT_EXCLUDED_ASSETS],
     minScoreFilter: 0,
+    primaryTimeframe: '1h',
+    earlyOpportunityPriority: true,
+    btcGuardEnabled: true,
+    preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
     enabledStrategies: { ...DEFAULT_ENABLED_STRATEGIES },
     timeframes: {
       earlyDetection: '1h',
@@ -94,10 +113,13 @@ export function createDefaultSettings(): ScannerSettings {
     telegram: {
       enabled: false,
       chatId: '',
+      recipients: [],
       minScore: 70,
       cooldownMinutes: 30,
       maxAlertsPerHour: 25,
       highReliabilityOnly: true,
+      preBreakoutOnlyMode: false,
+      alertOnPreBreakout: true,
       alertOnNewStrong: true,
       alertOnStateChange: true,
       alertOnFailure: false,

@@ -1,10 +1,13 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { buildAnalystReport } from './src/engine/analyst.ts';
 import { runBacktest } from './src/engine/backtest.ts';
+import { buildCalibrationFromTrackedOutcomes } from './src/engine/calibration.ts';
 import { computeTrackedOutcomeStats } from './src/engine/outcomes.ts';
+import { computePaperPortfolioStats } from './src/engine/paperTrading.ts';
 import { ALL_TIMEFRAMES } from './src/engine/types.ts';
 import type {
   BacktestConfig,
@@ -14,12 +17,17 @@ import type {
   TelegramCardTheme,
   TelegramMessageFormatSettings,
   TelegramMessageLanguage,
+  TelegramTpDisplayMode,
   Timeframe,
   WhaleInspectionReport,
   WhaleOverviewItem,
 } from './src/engine/types.ts';
 import { analyzeOrderBookDepth, computeCvdMetrics } from './src/engine/whales.ts';
+import { authMiddleware, verifyCsrfOrigin } from './server/authMiddleware.ts';
+import { createAuthRouter } from './server/authRoutes.ts';
 import { binanceService } from './server/binanceService.ts';
+import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
+import { platformStore } from './server/platformStore.ts';
 import { scannerRunner } from './server/scannerRunner.ts';
 import { scheduler } from './server/scheduler.ts';
 import { DEFAULT_TELEGRAM_FORMAT, storage } from './server/storage.ts';
@@ -28,6 +36,8 @@ import {
   formatTelegramAlertText,
   formatTelegramCaptionHtml,
   isValidChatId,
+  isValidTelegramBotToken,
+  resolveActiveChatTargets,
   telegramService,
   type TelegramAlertPayload,
 } from './server/telegramService.ts';
@@ -35,7 +45,35 @@ import {
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '512kb' }));
+app.use('/api', authMiddleware.attachAuthContext);
+app.use('/api', verifyCsrfOrigin);
+app.use('/api/auth', createAuthRouter(platformStore));
+app.use('/api/member', createMemberRouter(platformStore));
+app.use('/api/admin', createAdminPlatformRouter(platformStore));
+
+// Any unknown /api/auth/*, /api/member/*, /api/admin/* returns JSON 404; all remaining legacy /api/* endpoints require an active non-demo Admin session.
+app.use('/api', (req, res, next) => {
+  if (
+    req.path === '/auth' ||
+    req.path.startsWith('/auth/') ||
+    req.path === '/member' ||
+    req.path.startsWith('/member/') ||
+    req.path === '/admin' ||
+    req.path.startsWith('/admin/')
+  ) {
+    res.status(404).json({ ok: false, error: 'API route not found' });
+    return;
+  }
+  authMiddleware.requireAuth(req, res, () => {
+    authMiddleware.requireActiveAccount(req, res, () => {
+      authMiddleware.requireAdmin(req, res, () => {
+        authMiddleware.requireNonDemo(req, res, next);
+      });
+    });
+  });
+});
 
 function isValidSymbol(symbol: string): boolean {
   return /^[A-Z0-9]{2,20}USDT$/.test(symbol.trim().toUpperCase());
@@ -58,12 +96,20 @@ app.get('/api/diagnostics', (_req, res) => {
     (l) => l.timestamp >= startOfDay.getTime() && l.telegramSent
   ).length;
 
+  const tokenMeta = storage.getTelegramTokenMeta();
+  const activeRecipientsCount = resolveActiveChatTargets(
+    storage.getSettings().telegram
+  ).length;
+
   const diagnostics: ConnectionDiagnostics = {
     binanceRestConnected: conn.binanceRestConnected,
     binanceEndpoint: conn.binanceEndpoint,
     binanceWsConnected: conn.binanceWsConnected,
     wsMode: conn.wsMode,
     lastTickerUpdateAt: conn.lastTickerUpdateAt,
+    dataLatencyMs: conn.dataLatencyMs,
+    dataFresh: conn.dataFresh,
+    staleWarning: conn.staleWarning,
     lastScanCompletedAt: prog.lastCompletedAt,
     lastScanDurationMs: prog.lastDurationMs,
     scannedPairsCount: scannerRunner.getResults().length,
@@ -72,12 +118,16 @@ app.get('/api/diagnostics', (_req, res) => {
     schedulerRunning: sched.schedulerRunning,
     schedulerPaused: sched.schedulerPaused,
     nextScheduledScanAt: sched.nextScheduledScanAt,
-    telegramTokenConfigured: telegramService.isTokenConfigured(),
+    telegramTokenConfigured: tokenMeta.configured,
+    telegramTokenSource: tokenMeta.source,
+    telegramTokenMasked: tokenMeta.masked,
+    telegramRecipientsCount: activeRecipientsCount,
     telegramLastSuccessAt: tgStats.lastSuccessAt,
     telegramLastError: tgStats.lastError,
     telegramTodayCount: todayCount,
     telegramPendingQueue: telegramService.getPendingQueue(),
     alertPipeline: scannerRunner.getAlertPipelineDiagnostics(),
+    btcRegime: scannerRunner.getBtcRegime(),
   };
 
   res.json({ diagnostics, progress: prog });
@@ -90,6 +140,7 @@ app.get('/api/scan/results', (_req, res) => {
     progress: scannerRunner.getProgress(),
     watchlist: storage.getWatchlist(),
     signalHistory: storage.getSignalHistory().slice(0, 100),
+    btcRegime: scannerRunner.getBtcRegime(),
   });
 });
 
@@ -131,6 +182,7 @@ app.get('/api/stream', (req, res) => {
       results: scannerRunner.getResults(),
       progress: scannerRunner.getProgress(),
       alerts: storage.getAlertLogs(),
+      btcRegime: scannerRunner.getBtcRegime(),
     });
   });
 
@@ -140,6 +192,15 @@ app.get('/api/stream', (req, res) => {
       ts: Date.now(),
       outcomes,
       stats: computeTrackedOutcomeStats(outcomes),
+    });
+  });
+
+  const unsubPaper = scannerRunner.onPaperUpdate(() => {
+    const portfolio = storage.getPaperPortfolio();
+    sendEvent('paper_update', {
+      ts: Date.now(),
+      portfolio,
+      stats: computePaperPortfolioStats(portfolio),
     });
   });
 
@@ -153,6 +214,7 @@ app.get('/api/stream', (req, res) => {
     unsubTicker();
     unsubScan();
     unsubOutcomes();
+    unsubPaper();
   });
 });
 
@@ -306,11 +368,14 @@ app.post('/api/analyst/inspect', async (req, res) => {
   }
 });
 
-// Settings (never exposes or accepts TELEGRAM_BOT_TOKEN)
+// Settings (never exposes plaintext Bot Token — returns only masked token metadata)
 app.get('/api/settings', (_req, res) => {
+  const tokenMeta = storage.getTelegramTokenMeta();
   res.json({
     settings: storage.getSettings(),
-    telegramTokenConfigured: telegramService.isTokenConfigured(),
+    telegramTokenConfigured: tokenMeta.configured,
+    telegramTokenSource: tokenMeta.source,
+    telegramTokenMasked: tokenMeta.masked,
   });
 });
 
@@ -321,7 +386,7 @@ app.put('/api/settings', (req, res) => {
     return;
   }
 
-  // Validate Chat ID if supplied
+  // Validate primary Chat ID if supplied
   if (body.telegram?.chatId !== undefined) {
     const cid = String(body.telegram.chatId).trim();
     if (cid !== '' && !isValidChatId(cid)) {
@@ -332,11 +397,31 @@ app.put('/api/settings', (req, res) => {
     }
   }
 
+  // Validate recipient members list if supplied
+  if (body.telegram?.recipients !== undefined) {
+    if (!Array.isArray(body.telegram.recipients)) {
+      res.status(400).json({ error: 'Invalid Telegram recipients list' });
+      return;
+    }
+    for (const r of body.telegram.recipients) {
+      const rCid = String(r?.chatId || '').trim();
+      if (!rCid || !isValidChatId(rCid)) {
+        res.status(400).json({
+          error: `Invalid member Chat ID (${rCid || 'empty'}). Expected numeric ID such as 123456789 or -100123456789`,
+        });
+        return;
+      }
+    }
+  }
+
   const prev = storage.getSettings();
   const updated = storage.updateSettings(body);
+  const prevTargets = resolveActiveChatTargets(prev.telegram).length;
+  const nextTargets = resolveActiveChatTargets(updated.telegram).length;
   const telegramRelaxedOrActivated =
     (body.telegram?.chatId !== undefined &&
       body.telegram.chatId.trim() !== prev.telegram.chatId.trim()) ||
+    nextTargets > prevTargets ||
     (!prev.telegram.enabled && updated.telegram.enabled) ||
     updated.telegram.minScore < prev.telegram.minScore ||
     (prev.telegram.highReliabilityOnly && !updated.telegram.highReliabilityOnly) ||
@@ -351,17 +436,72 @@ app.put('/api/settings', (req, res) => {
   if (
     telegramRelaxedOrActivated &&
     updated.telegram.enabled &&
-    updated.telegram.chatId.trim() &&
+    nextTargets > 0 &&
     telegramService.isTokenConfigured() &&
     scannerRunner.getResults().length > 0
   ) {
     scannerRunner.recheckCurrentAlerts(updated).catch(() => {});
   }
 
+  const tokenMeta = storage.getTelegramTokenMeta();
   res.json({
     ok: true,
     settings: updated,
-    telegramTokenConfigured: telegramService.isTokenConfigured(),
+    telegramTokenConfigured: tokenMeta.configured,
+    telegramTokenSource: tokenMeta.source,
+    telegramTokenMasked: tokenMeta.masked,
+  });
+});
+
+// Secure write-only Bot Token configuration & verification (never returns raw token)
+app.post('/api/telegram/bot-token', async (req, res) => {
+  const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (!isValidTelegramBotToken(rawToken)) {
+    res.status(400).json({
+      ok: false,
+      error: 'Invalid Telegram Bot Token format (expected e.g. 123456789:AAH...)',
+    });
+    return;
+  }
+
+  const verified = await telegramService.verifyBotToken(rawToken);
+  if (!verified.ok) {
+    res.status(400).json({
+      ok: false,
+      error: verified.error || 'Telegram rejected this Bot Token',
+    });
+    return;
+  }
+
+  storage.setCustomTelegramToken(rawToken);
+  telegramService.clearCachedBotMeta();
+  telegramService.clearLocalDedup();
+  storage.clearDedupMap();
+
+  const discovery = await telegramService.getBotDiscovery();
+  const meta = storage.getTelegramTokenMeta();
+
+  res.json({
+    ok: true,
+    tokenConfigured: meta.configured,
+    tokenSource: meta.source,
+    tokenMasked: meta.masked,
+    botUsername: discovery.botUsername ?? verified.botUsername,
+    botName: discovery.botName ?? verified.botName,
+    botUrl: discovery.botUrl,
+    detectedChats: discovery.detectedChats,
+  });
+});
+
+app.delete('/api/telegram/bot-token', async (_req, res) => {
+  storage.setCustomTelegramToken(null);
+  telegramService.clearCachedBotMeta();
+  const meta = storage.getTelegramTokenMeta();
+  res.json({
+    ok: true,
+    tokenConfigured: meta.configured,
+    tokenSource: meta.source,
+    tokenMasked: meta.masked,
   });
 });
 
@@ -372,11 +512,14 @@ app.post('/api/settings/reset', (req, res) => {
   const reset = storage.resetSettings({ preserveTelegramConnection });
   telegramService.clearLocalDedup();
   scheduler.reschedule();
+  const tokenMeta = storage.getTelegramTokenMeta();
 
   res.json({
     ok: true,
     settings: reset,
-    telegramTokenConfigured: telegramService.isTokenConfigured(),
+    telegramTokenConfigured: tokenMeta.configured,
+    telegramTokenSource: tokenMeta.source,
+    telegramTokenMasked: tokenMeta.masked,
   });
 });
 
@@ -425,6 +568,222 @@ app.delete('/api/outcomes', (_req, res) => {
     ok: true,
     outcomes: [],
     stats: computeTrackedOutcomeStats([]),
+  });
+});
+
+// Virtual Paper Trading Simulator (100% virtual simulation — no live orders)
+app.get('/api/paper-portfolio', (_req, res) => {
+  const portfolio = storage.getPaperPortfolio();
+  res.json({
+    ok: true,
+    portfolio,
+    stats: computePaperPortfolioStats(portfolio),
+  });
+});
+
+app.post('/api/paper-portfolio/open', (req, res) => {
+  const symbol = String(req.body?.symbol || '')
+    .trim()
+    .toUpperCase();
+  if (!isValidSymbol(symbol)) {
+    res.status(400).json({ ok: false, error: 'Invalid USDT symbol' });
+    return;
+  }
+
+  const scanMatch = scannerRunner
+    .getResults()
+    .find((r) => r.symbol === symbol);
+  const liveTicker = binanceService
+    .getLiveTickersSnapshot()
+    .find((t) => t.symbol === symbol);
+
+  const rawPrice = Number(req.body?.entryPrice);
+  const entryPrice =
+    Number.isFinite(rawPrice) && rawPrice > 0
+      ? rawPrice
+      : liveTicker?.lastPrice || scanMatch?.price || 0;
+
+  if (!Number.isFinite(entryPrice) || entryPrice <= 0) {
+    res.status(400).json({
+      ok: false,
+      error: `Live price unavailable for ${symbol}`,
+    });
+    return;
+  }
+
+  const tfRaw = String(req.body?.timeframe || '1h').trim();
+  const timeframe: Timeframe = isValidTimeframe(tfRaw) ? tfRaw : '1h';
+
+  const refs = scanMatch?.referenceLevels;
+  const pe = scanMatch?.preExplosion;
+  const rawSl = Number(req.body?.stopLoss);
+  const rawTp1 = Number(req.body?.tp1);
+  const rawTp2 = Number(req.body?.tp2);
+  const rawTp3 = Number(req.body?.tp3);
+
+  const stopLoss =
+    Number.isFinite(rawSl) && rawSl > 0 && rawSl < entryPrice
+      ? rawSl
+      : pe && pe.lifecycle.invalidationLevel > 0 && pe.lifecycle.invalidationLevel < entryPrice
+        ? pe.lifecycle.invalidationLevel
+        : refs && refs.stopLoss > 0 && refs.stopLoss < entryPrice
+          ? refs.stopLoss
+          : entryPrice * 0.965;
+
+  const tp1 =
+    Number.isFinite(rawTp1) && rawTp1 > entryPrice
+      ? rawTp1
+      : refs && refs.tp1 > entryPrice
+        ? refs.tp1
+        : entryPrice * 1.03;
+
+  const tp2 =
+    Number.isFinite(rawTp2) && rawTp2 > tp1
+      ? rawTp2
+      : refs && refs.tp2 > tp1
+        ? refs.tp2
+        : tp1 * 1.025;
+
+  const tp3 =
+    Number.isFinite(rawTp3) && rawTp3 > tp2
+      ? rawTp3
+      : refs && refs.tp3 > tp2
+        ? refs.tp3
+        : tp2 * 1.035;
+
+  const result = storage.openPaperTrade({
+    symbol,
+    baseAsset: symbol.replace(/USDT$/, ''),
+    timeframe,
+    stageAtEntry:
+      typeof req.body?.stageAtEntry === 'string' && req.body.stageAtEntry.trim()
+        ? req.body.stageAtEntry.trim().slice(0, 40)
+        : pe?.lifecycle.stage || 'Manual Radar Entry',
+    scoreAtEntry: Number.isFinite(Number(req.body?.scoreAtEntry))
+      ? Math.max(0, Math.min(100, Number(req.body.scoreAtEntry)))
+      : pe?.preExplosionScore ?? scanMatch?.totalScore ?? 70,
+    entryPrice,
+    stopLoss,
+    tp1,
+    tp2,
+    tp3,
+  });
+
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.reason });
+    return;
+  }
+
+  scannerRunner.emitPaperUpdate();
+  res.json({
+    ok: true,
+    position: result.position,
+    portfolio: result.portfolio,
+    stats: computePaperPortfolioStats(result.portfolio),
+  });
+});
+
+app.post('/api/paper-portfolio/close', (req, res) => {
+  const id = String(req.body?.id || '').trim();
+  if (!id || id.length > 80) {
+    res.status(400).json({ ok: false, error: 'Invalid position id' });
+    return;
+  }
+
+  const cur = storage.getPaperPortfolio();
+  const pos = cur.positions.find((p) => p.id === id);
+  if (!pos) {
+    res.status(404).json({ ok: false, error: 'Position not found' });
+    return;
+  }
+
+  const liveTicker = binanceService
+    .getLiveTickersSnapshot()
+    .find((t) => t.symbol === pos.symbol);
+  const scanMatch = scannerRunner
+    .getResults()
+    .find((r) => r.symbol === pos.symbol);
+  const bodyExit = Number(req.body?.exitPrice);
+  const exitPrice =
+    Number.isFinite(bodyExit) && bodyExit > 0
+      ? bodyExit
+      : liveTicker?.lastPrice || scanMatch?.price || pos.currentPrice;
+
+  const result = storage.closePaperTrade(id, exitPrice);
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: 'Position is already closed' });
+    return;
+  }
+
+  scannerRunner.emitPaperUpdate();
+  res.json({
+    ok: true,
+    portfolio: result.portfolio,
+    stats: computePaperPortfolioStats(result.portfolio),
+  });
+});
+
+app.post('/api/paper-portfolio/config', (req, res) => {
+  const body = req.body || {};
+  const patch: Record<string, number | boolean> = {};
+
+  if (body.startingBalanceUsd !== undefined) {
+    const val = Number(body.startingBalanceUsd);
+    if (!Number.isFinite(val) || val < 100 || val > 1_000_000) {
+      res.status(400).json({ ok: false, error: 'startingBalanceUsd must be 100..1,000,000' });
+      return;
+    }
+    patch.startingBalanceUsd = val;
+  }
+  if (body.positionSizePct !== undefined) {
+    const val = Number(body.positionSizePct);
+    if (!Number.isFinite(val) || val < 1 || val > 100) {
+      res.status(400).json({ ok: false, error: 'positionSizePct must be 1..100' });
+      return;
+    }
+    patch.positionSizePct = val;
+  }
+  if (body.maxOpenPositions !== undefined) {
+    const val = Math.round(Number(body.maxOpenPositions));
+    if (!Number.isFinite(val) || val < 1 || val > 20) {
+      res.status(400).json({ ok: false, error: 'maxOpenPositions must be 1..20' });
+      return;
+    }
+    patch.maxOpenPositions = val;
+  }
+  if (body.feePct !== undefined) {
+    const val = Number(body.feePct);
+    if (!Number.isFinite(val) || val < 0 || val > 1) {
+      res.status(400).json({ ok: false, error: 'feePct must be 0..1' });
+      return;
+    }
+    patch.feePct = val;
+  }
+  if (typeof body.autoEnterPreBreakout === 'boolean') {
+    patch.autoEnterPreBreakout = body.autoEnterPreBreakout;
+  }
+
+  const portfolio = storage.updatePaperConfig(patch);
+  scannerRunner.emitPaperUpdate();
+  res.json({
+    ok: true,
+    portfolio,
+    stats: computePaperPortfolioStats(portfolio),
+  });
+});
+
+app.post('/api/paper-portfolio/reset', (req, res) => {
+  const starting = Number(req.body?.startingBalanceUsd);
+  const override =
+    Number.isFinite(starting) && starting >= 100 && starting <= 1_000_000
+      ? { startingBalanceUsd: starting }
+      : undefined;
+  const portfolio = storage.resetPaperPortfolio(override);
+  scannerRunner.emitPaperUpdate();
+  res.json({
+    ok: true,
+    portfolio,
+    stats: computePaperPortfolioStats(portfolio),
   });
 });
 
@@ -597,9 +956,11 @@ app.get('/api/telegram/preview-card', (req, res) => {
     'terminal_slate',
   ];
   const validLangs: TelegramMessageLanguage[] = ['ar', 'en', 'bilingual'];
+  const validTpModes: TelegramTpDisplayMode[] = ['all_3', 'tp1_tp2', 'tp1_only'];
 
   const themeQ = typeof req.query.theme === 'string' ? req.query.theme : '';
   const langQ = typeof req.query.lang === 'string' ? req.query.lang : '';
+  const tpModeQ = typeof req.query.tpMode === 'string' ? req.query.tpMode : '';
 
   const formatOverride: TelegramMessageFormatSettings = {
     ...savedFmt,
@@ -609,10 +970,21 @@ app.get('/api/telegram/preview-card', (req, res) => {
     messageLanguage: validLangs.includes(langQ as TelegramMessageLanguage)
       ? (langQ as TelegramMessageLanguage)
       : savedFmt.messageLanguage,
+    tpDisplayMode: validTpModes.includes(tpModeQ as TelegramTpDisplayMode)
+      ? (tpModeQ as TelegramTpDisplayMode)
+      : savedFmt.tpDisplayMode,
     includeEntryExitMatrix:
       req.query.showLevels !== undefined
         ? req.query.showLevels !== 'false'
         : savedFmt.includeEntryExitMatrix,
+    includeWatchZone:
+      req.query.showWatchZone !== undefined
+        ? req.query.showWatchZone !== 'false'
+        : savedFmt.includeWatchZone,
+    includeRiskRewardRatio:
+      req.query.showRR !== undefined
+        ? req.query.showRR !== 'false'
+        : savedFmt.includeRiskRewardRatio,
     includeIndicators:
       req.query.showIndicators !== undefined
         ? req.query.showIndicators !== 'false'
@@ -793,6 +1165,7 @@ app.post('/api/telegram/send-symbol', async (req, res) => {
         riskRewardRatio: payload.riskRewardRatio ?? 1.8,
         currentPrice: payload.price,
         telegramMessageId: result.messageId,
+        telegramMessageIdsByChat: result.messageIdsByChat,
       });
       scannerRunner.emitOutcomesUpdate();
     }
@@ -829,12 +1202,12 @@ app.post('/api/telegram/test', async (req, res) => {
 // Evaluate & Dispatch all currently qualifying scan signals to Telegram immediately
 app.post('/api/telegram/dispatch-now', async (req, res) => {
   const settings = storage.getSettings();
-  const chatId = settings.telegram.chatId.trim();
+  const activeTargets = resolveActiveChatTargets(settings.telegram);
 
   if (!telegramService.isTokenConfigured()) {
     res.status(400).json({
       ok: false,
-      error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+      error: 'Telegram Bot Token is not configured — add your Bot Token first',
     });
     return;
   }
@@ -845,10 +1218,10 @@ app.post('/api/telegram/dispatch-now', async (req, res) => {
     });
     return;
   }
-  if (!isValidChatId(chatId)) {
+  if (activeTargets.length === 0) {
     res.status(400).json({
       ok: false,
-      error: 'Valid Telegram Chat ID is required before dispatching alerts',
+      error: 'Valid Telegram Chat ID or enabled Bot Member is required before dispatching alerts',
     });
     return;
   }
@@ -884,6 +1257,13 @@ app.post('/api/telegram/dispatch-now', async (req, res) => {
   }
 });
 
+// Empirical Probability Calibration endpoint (live outcomes & optional historical check)
+app.get('/api/calibration', (_req, res) => {
+  const outcomes = storage.getTrackedSignals();
+  const report = buildCalibrationFromTrackedOutcomes(outcomes);
+  res.json({ ok: true, calibration: report });
+});
+
 // Historical Backtest endpoint (uses real closed Binance Klines)
 app.post('/api/backtest', async (req, res) => {
   const body = req.body as Partial<BacktestConfig> | undefined;
@@ -895,6 +1275,17 @@ app.post('/api/backtest', async (req, res) => {
   const feePct = Math.min(1, Math.max(0, Number(body?.feePct) ?? 0.1));
   const slippagePct = Math.min(1, Math.max(0, Number(body?.slippagePct) ?? 0.05));
   const minScore = Math.min(100, Math.max(20, Number(body?.minScore) || 65));
+  const stopLossPct =
+    body?.stopLossPct && Number(body.stopLossPct) > 0
+      ? Math.min(25, Number(body.stopLossPct))
+      : undefined;
+  const takeProfitPct =
+    body?.takeProfitPct && Number(body.takeProfitPct) > 0
+      ? Math.min(50, Number(body.takeProfitPct))
+      : undefined;
+  const useAtrStops = Boolean(body?.useAtrStops);
+  const slAtrMult = body?.slAtrMult ? Number(body.slAtrMult) : undefined;
+  const tpAtrMult = body?.tpAtrMult ? Number(body.tpAtrMult) : undefined;
 
   if (!isValidSymbol(symbol) || !isValidTimeframe(timeframe)) {
     res.status(400).json({ error: 'Invalid symbol or timeframe' });
@@ -926,6 +1317,11 @@ app.post('/api/backtest', async (req, res) => {
         feePct,
         slippagePct,
         minScore,
+        stopLossPct,
+        takeProfitPct,
+        useAtrStops,
+        slAtrMult,
+        tpAtrMult,
       },
       settings.explosionConfig
     );
@@ -939,14 +1335,28 @@ app.post('/api/backtest', async (req, res) => {
   }
 });
 
+// Fallback JSON 404 for unmatched /api routes so they never hit Vite/HTML SPA fallback
+app.use('/api', (_req, res) => {
+  res.status(404).json({ ok: false, error: 'API route not found' });
+});
+
 // Vite dev middleware or static production assets
 async function bootstrap() {
   const isProd = process.env.NODE_ENV === 'production';
+  const httpServer = http.createServer(app);
 
   if (!isProd && fs.existsSync(path.resolve(process.cwd(), 'vite.config.ts'))) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr:
+          process.env.DISABLE_HMR === 'true'
+            ? false
+            : { server: httpServer },
+        ws: { server: httpServer },
+        allowedHosts: true,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -964,7 +1374,7 @@ async function bootstrap() {
     });
   });
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`BINANCE SMART SCANNER AI server running on port ${PORT}`);
     scheduler.start();
   });
