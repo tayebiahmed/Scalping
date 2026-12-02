@@ -1,0 +1,1094 @@
+import type {
+  AlertLogEntry,
+  Candle,
+  IgnitionStrategyVote,
+  StrategyId,
+  TelegramMessageFormatSettings,
+  Timeframe,
+} from '../src/engine/types.ts';
+import { DEFAULT_TELEGRAM_FORMAT, storage } from './storage.ts';
+import { renderTelegramSignalCardPng } from './telegramCardRenderer.ts';
+
+export interface TelegramSendResult {
+  ok: boolean;
+  messageId?: number;
+  error?: string;
+}
+
+export interface DetectedTelegramChat {
+  chatId: string;
+  label: string;
+  type: string;
+}
+
+export interface TelegramBotDiscovery {
+  ok: boolean;
+  tokenConfigured: boolean;
+  botUsername: string | null;
+  botName: string | null;
+  botUrl: string | null;
+  detectedChats: DetectedTelegramChat[];
+  error?: string;
+}
+
+export interface TelegramAlertPayload {
+  symbol: string;
+  strategy: StrategyId;
+  alertType: string;
+  score: number;
+  price: number;
+  timeframe: Timeframe;
+  status: string;
+  indicatorsSummary: string;
+  reason: string;
+  riskFactors: string;
+  binanceUrl: string;
+  priceChangePercent?: number;
+  closedCandlePrice?: number;
+  entryPrice?: number;
+  stopLoss?: number;
+  tp1?: number;
+  tp2?: number;
+  tp3?: number;
+  riskRewardRatio?: number;
+  rsi?: number;
+  bbWidthPercentile?: number;
+  volumeRatio?: number;
+  takerBuyPct?: number;
+  tradesSurgeRatio?: number;
+  spreadPct?: number | null;
+  alignedStrategiesCount?: number;
+  totalStrategies?: number;
+  reliabilityScore?: number;
+  reliabilityLabel?: string;
+  strategySummary?: string;
+  entryProximity?: string;
+  candles?: Candle[];
+  strategyVotes?: IgnitionStrategyVote[];
+  ladderLabelAr?: string;
+  ladderLabelEn?: string;
+}
+
+type FetchLike = typeof fetch;
+
+export function isValidChatId(chatId: string): boolean {
+  return /^-?\d{5,20}$/.test(chatId.trim());
+}
+
+export function isChatIdAuthorized(
+  chatId: string,
+  allowedEnv = process.env.TELEGRAM_ALLOWED_CHAT_IDS
+): boolean {
+  if (!isValidChatId(chatId)) return false;
+  if (!allowedEnv || !allowedEnv.trim()) return true;
+  const allowlist = allowedEnv
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return allowlist.includes(chatId.trim());
+}
+
+export function sanitizeTelegramError(
+  rawError: string,
+  token?: string
+): string {
+  let clean = rawError;
+  if (token && token.length > 6) {
+    clean = clean.split(token).join('[REDACTED]');
+  }
+  return clean.replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot[REDACTED]');
+}
+
+export function escapeTelegramHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtTgPrice(v: number | undefined): string {
+  if (v === undefined || !Number.isFinite(v)) return '—';
+  if (v >= 1000) return `$${v.toFixed(2)}`;
+  if (v >= 1) return `$${v.toFixed(4)}`;
+  if (v >= 0.01) return `$${v.toFixed(5)}`;
+  return `$${v.toFixed(7)}`;
+}
+
+function fmtTgDiff(target: number | undefined, base: number | undefined): string {
+  if (
+    target === undefined ||
+    base === undefined ||
+    !Number.isFinite(target) ||
+    !Number.isFinite(base) ||
+    base <= 0
+  ) {
+    return '';
+  }
+  const diff = ((target - base) / base) * 100;
+  return ` (${diff >= 0 ? '+' : ''}${diff.toFixed(2)}%)`;
+}
+
+function getCardBadge(alertType: string, score: number): { emoji: string; label: string } {
+  const upper = alertType.toUpperCase();
+  if (upper.includes('FAILED') || upper.includes('OVEREXTENDED')) {
+    return { emoji: '🔴⚠️', label: alertType };
+  }
+  if (upper.includes('IGNITION ENTRY') || upper.includes('EXPLODING')) {
+    return { emoji: '🟢🔥', label: alertType };
+  }
+  if (upper.includes('BREAKOUT CONFIRMED')) {
+    return { emoji: '🟢🚀', label: alertType };
+  }
+  if (upper.includes('PRE-BREAKOUT') || upper.includes('PRE-IGNITION')) {
+    return { emoji: '🔵⚡', label: alertType };
+  }
+  if (score >= 80) return { emoji: '🟢📈', label: alertType };
+  return { emoji: '🟡📊', label: alertType };
+}
+
+export function formatTelegramAlertText(
+  payload: TelegramAlertPayload,
+  format?: Partial<TelegramMessageFormatSettings>
+): string {
+  const fmt = { ...DEFAULT_TELEGRAM_FORMAT, ...(format || {}) };
+  const langMode = fmt.messageLanguage;
+  const L = (ar: string, en: string) =>
+    langMode === 'en' ? en : langMode === 'bilingual' ? `${ar} / ${en}` : ar;
+
+  const timeStr = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const badge = getCardBadge(payload.alertType, payload.score);
+  const sym = escapeTelegramHtml(payload.symbol);
+  const tf = escapeTelegramHtml(payload.timeframe.toUpperCase());
+  const status = escapeTelegramHtml(payload.status);
+  const reason = escapeTelegramHtml(payload.reason || '—');
+  const risk = escapeTelegramHtml(
+    payload.riskFactors || (langMode === 'en' ? 'Standard market volatility' : 'تقلب السوق الاعتيادي')
+  );
+  const strat = escapeTelegramHtml(payload.strategy);
+
+  const lines: string[] = [];
+  if (fmt.customHeaderTag?.trim()) {
+    lines.push(`🏷 <b>${escapeTelegramHtml(fmt.customHeaderTag.trim())}</b>`);
+  }
+  lines.push(
+    `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
+    `🪙 <b>${sym}</b>  |  ⏱ <code>${tf}</code>  |  🏆 <b>${payload.score}/100</b>`,
+    `━━━━━━━━━━━━━━━━━━━━`
+  );
+
+  const changeStr =
+    payload.priceChangePercent !== undefined
+      ? ` (${payload.priceChangePercent >= 0 ? '🟢 +' : '🔴 '}${payload.priceChangePercent.toFixed(2)}%)`
+      : '';
+
+  lines.push(
+    `💵 <b>${L('السعر الحي', 'Live Price')}:</b> <code>${fmtTgPrice(payload.price)}</code>${changeStr}`
+  );
+  if (payload.closedCandlePrice !== undefined) {
+    lines.push(
+      `🕯 <b>${L('سعر الإغلاق', 'Closed Candle')}:</b> <code>${fmtTgPrice(payload.closedCandlePrice)}</code>`
+    );
+  }
+  lines.push(`📌 <b>${L('الحالة', 'Status')}:</b> ${status}`);
+
+  if (payload.alignedStrategiesCount !== undefined && payload.totalStrategies) {
+    lines.push(
+      `🧭 <b>${L('توافق الاستراتيجيات', 'Strategies')}:</b> <code>${payload.alignedStrategiesCount}/${payload.totalStrategies}</code>${
+        payload.reliabilityScore !== undefined
+          ? `  |  🛡 <b>${L('الاعتمادية', 'Reliability')}:</b> <code>${payload.reliabilityScore}%</code>`
+          : ''
+      }`
+    );
+  } else if (payload.reliabilityScore !== undefined) {
+    lines.push(
+      `🛡 <b>${L('الاعتمادية الفنية', 'Reliability')}:</b> <code>${payload.reliabilityScore}%</code>`
+    );
+  }
+
+  // Entry / SL / TP1 / TP2 / TP3 Card Box
+  if (
+    fmt.includeEntryExitMatrix &&
+    payload.entryPrice !== undefined &&
+    payload.stopLoss !== undefined &&
+    payload.tp1 !== undefined
+  ) {
+    lines.push('');
+    lines.push(`🎯 <b>${L('المستويات الفنية المرجعية (ATR)', 'Reference Levels (ATR)')}:</b>`);
+    const boxLines = [
+      `🎯 ${L('الدخول', 'Entry')} : ${fmtTgPrice(payload.entryPrice)}${payload.entryProximity ? ` · ${escapeTelegramHtml(payload.entryProximity)}` : ''}`,
+      `🛑 ${L('الستوب', 'Stop')}  : ${fmtTgPrice(payload.stopLoss)}${fmtTgDiff(payload.stopLoss, payload.entryPrice)}`,
+      `✅ TP1    : ${fmtTgPrice(payload.tp1)}${fmtTgDiff(payload.tp1, payload.entryPrice)}`,
+      ...(payload.tp2 !== undefined
+        ? [`✅ TP2    : ${fmtTgPrice(payload.tp2)}${fmtTgDiff(payload.tp2, payload.entryPrice)}`]
+        : []),
+      ...(payload.tp3 !== undefined
+        ? [`💎 TP3    : ${fmtTgPrice(payload.tp3)}${fmtTgDiff(payload.tp3, payload.entryPrice)}`]
+        : []),
+      ...(payload.riskRewardRatio !== undefined
+        ? [`⚖️ R:R    : ${payload.riskRewardRatio} : 1`]
+        : []),
+    ];
+    lines.push(`<pre>${boxLines.join('\n')}</pre>`);
+  }
+
+  // Indicators & Order Flow Card
+  if (fmt.includeIndicators) {
+    lines.push('');
+    lines.push(`📊 <b>${L('المؤشرات وتدفق الأوامر', 'Indicators & Order-Flow')}:</b>`);
+    const metricParts: string[] = [];
+    if (payload.rsi !== undefined) metricParts.push(`RSI: <code>${payload.rsi.toFixed(1)}</code>`);
+    if (payload.bbWidthPercentile !== undefined)
+      metricParts.push(`BB: <code>P${Math.round(payload.bbWidthPercentile)}</code>`);
+    if (payload.volumeRatio !== undefined)
+      metricParts.push(`Vol: <code>${payload.volumeRatio.toFixed(2)}x</code>`);
+    if (payload.takerBuyPct !== undefined)
+      metricParts.push(`TakerBuy: <code>${payload.takerBuyPct.toFixed(1)}%</code>`);
+    if (payload.tradesSurgeRatio !== undefined)
+      metricParts.push(`Trades: <code>${payload.tradesSurgeRatio.toFixed(2)}x</code>`);
+    if (payload.spreadPct !== undefined && payload.spreadPct !== null)
+      metricParts.push(`Spread: <code>${payload.spreadPct.toFixed(3)}%</code>`);
+
+    if (metricParts.length > 0) {
+      lines.push(`• ${metricParts.join('  |  ')}`);
+    } else {
+      lines.push(`• <code>${escapeTelegramHtml(payload.indicatorsSummary)}</code>`);
+    }
+  }
+
+  if (fmt.includeStrategyConfluence) {
+    if (payload.strategySummary) {
+      lines.push(
+        `• 🧩 <b>${L('الاستراتيجيات', 'Engines')}:</b> <code>${escapeTelegramHtml(payload.strategySummary)}</code>`
+      );
+    } else {
+      lines.push(`• 🏷 <b>${L('المحرك', 'Engine')}:</b> <code>${strat}</code>`);
+    }
+  }
+
+  if (fmt.includeRiskAndReasons) {
+    lines.push('');
+    lines.push(
+      `<blockquote>🔍 <b>${L('السبب', 'Reason')}:</b> ${reason}\n⚠️ <b>${L('المخاطر', 'Risk')}:</b> ${risk}</blockquote>`
+    );
+  }
+
+  lines.push(
+    `🕒 <code>${timeStr}</code> · <a href="${escapeTelegramHtml(payload.binanceUrl)}">${L(`فتح ${sym} في Binance`, `Open ${sym} on Binance`)}</a>`
+  );
+  if (fmt.customFooterNote?.trim()) {
+    lines.push(`📌 <i>${escapeTelegramHtml(fmt.customFooterNote.trim())}</i>`);
+  }
+  lines.push(
+    `ℹ️ <i>${L('إشارة مراقبة فنية فقط — ليست توصية تداول أو ربحاً مضموناً.', 'Technical monitoring signal only — not financial advice.')}</i>`
+  );
+
+  return lines.join('\n');
+}
+
+export function formatTelegramCaptionHtml(
+  payload: TelegramAlertPayload,
+  format?: Partial<TelegramMessageFormatSettings>
+): string {
+  const fmt = { ...DEFAULT_TELEGRAM_FORMAT, ...(format || {}) };
+  const langMode = fmt.messageLanguage;
+  const L = (ar: string, en: string) =>
+    langMode === 'en' ? en : langMode === 'bilingual' ? `${ar}/${en}` : ar;
+
+  const badge = getCardBadge(payload.alertType, payload.score);
+  const sym = escapeTelegramHtml(payload.symbol);
+  const tf = escapeTelegramHtml(payload.timeframe.toUpperCase());
+  const chg =
+    payload.priceChangePercent !== undefined
+      ? ` (${payload.priceChangePercent >= 0 ? '🟢+' : '🔴'}${payload.priceChangePercent.toFixed(2)}%)`
+      : '';
+
+  const headerLines: string[] = [];
+  if (fmt.customHeaderTag?.trim()) {
+    headerLines.push(`🏷 <b>${escapeTelegramHtml(fmt.customHeaderTag.trim())}</b>`);
+  }
+
+  headerLines.push(
+    `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
+    `🪙 <b>${sym}</b> | <code>${tf}</code> | 🏆 <b>${payload.score}/100</b>${
+      payload.reliabilityScore !== undefined
+        ? ` | 🛡 <b>${payload.reliabilityScore}%</b>`
+        : ''
+    }${
+      fmt.includeStrategyConfluence &&
+      payload.alignedStrategiesCount &&
+      payload.totalStrategies
+        ? ` | 🧭 <code>${payload.alignedStrategiesCount}/${payload.totalStrategies}</code>`
+        : ''
+    }`,
+    `💵 <b>${L('الحي', 'Live')}:</b> <code>${fmtTgPrice(payload.price)}</code>${chg}${
+      payload.closedCandlePrice !== undefined
+        ? ` | 🕯 <b>${L('إغلاق', 'Close')}:</b> <code>${fmtTgPrice(payload.closedCandlePrice)}</code>`
+        : ''
+    }`
+  );
+
+  if (
+    fmt.includeEntryExitMatrix &&
+    payload.entryPrice !== undefined &&
+    payload.stopLoss !== undefined &&
+    payload.tp1 !== undefined
+  ) {
+    const ladderLines = [
+      `🎯 ${L('الدخول', 'Entry')} : ${fmtTgPrice(payload.entryPrice)}${payload.entryProximity ? ` · ${escapeTelegramHtml(payload.entryProximity)}` : ''}`,
+      `🛑 ${L('الستوب', 'Stop')}  : ${fmtTgPrice(payload.stopLoss)}${fmtTgDiff(payload.stopLoss, payload.entryPrice)}`,
+      `✅ TP1    : ${fmtTgPrice(payload.tp1)}${fmtTgDiff(payload.tp1, payload.entryPrice)}`,
+      ...(payload.tp2 !== undefined
+        ? [`✅ TP2    : ${fmtTgPrice(payload.tp2)}${fmtTgDiff(payload.tp2, payload.entryPrice)}`]
+        : []),
+      ...(payload.tp3 !== undefined
+        ? [`💎 TP3    : ${fmtTgPrice(payload.tp3)}${fmtTgDiff(payload.tp3, payload.entryPrice)}`]
+        : []),
+      ...(payload.riskRewardRatio !== undefined
+        ? [`⚖️ R:R    : ${payload.riskRewardRatio} : 1`]
+        : []),
+    ];
+    headerLines.push(`<pre>${ladderLines.join('\n')}</pre>`);
+  }
+
+  if (fmt.includeIndicators) {
+    const metrics: string[] = [];
+    if (payload.rsi !== undefined) metrics.push(`RSI ${payload.rsi.toFixed(1)}`);
+    if (payload.bbWidthPercentile !== undefined)
+      metrics.push(`BB P${Math.round(payload.bbWidthPercentile)}`);
+    if (payload.volumeRatio !== undefined)
+      metrics.push(`Vol ${payload.volumeRatio.toFixed(2)}x`);
+    if (payload.takerBuyPct !== undefined)
+      metrics.push(`Buy ${payload.takerBuyPct.toFixed(1)}%`);
+    if (payload.tradesSurgeRatio !== undefined)
+      metrics.push(`Trades ${payload.tradesSurgeRatio.toFixed(2)}x`);
+    if (payload.spreadPct !== undefined && payload.spreadPct !== null)
+      metrics.push(`Spread ${payload.spreadPct.toFixed(3)}%`);
+
+    if (metrics.length > 0) {
+      headerLines.push(`📊 <code>${escapeTelegramHtml(metrics.join(' · '))}</code>`);
+    }
+  }
+
+  if (fmt.includeRiskAndReasons) {
+    const reasonClean = escapeTelegramHtml((payload.reason || payload.status).slice(0, 140));
+    const riskClean = escapeTelegramHtml(
+      (payload.riskFactors || (langMode === 'en' ? 'Market volatility' : 'تقلب السوق')).slice(0, 90)
+    );
+    headerLines.push(`📌 ${escapeTelegramHtml(payload.status)} — ${reasonClean}`);
+    headerLines.push(`⚠️ <i>${riskClean}</i>`);
+  }
+
+  if (fmt.customFooterNote?.trim()) {
+    headerLines.push(`📝 <i>${escapeTelegramHtml(fmt.customFooterNote.trim().slice(0, 90))}</i>`);
+  }
+
+  headerLines.push(
+    `🔗 <a href="${escapeTelegramHtml(payload.binanceUrl)}">Binance Spot</a> · <i>${L('تحليل فني فقط', 'Technical Analysis Only')}</i>`
+  );
+
+  let caption = headerLines.join('\n');
+  if (caption.length > 1000) {
+    const compact = headerLines.filter((_, idx) => idx !== headerLines.length - 2);
+    caption = compact.join('\n');
+    if (caption.length > 1000) {
+      caption = caption.replace(/<[^>]+>/g, '').slice(0, 995) + '...';
+    }
+  }
+  return caption;
+}
+
+export interface TelegramSendOptions {
+  parseMode?: 'HTML';
+  buttonUrl?: string;
+  buttonText?: string;
+}
+
+export async function sendTelegramMessageWithFetch(
+  token: string | undefined,
+  chatId: string,
+  text: string,
+  fetchFn: FetchLike = fetch,
+  options?: TelegramSendOptions
+): Promise<TelegramSendResult> {
+  if (!token || !token.trim()) {
+    return {
+      ok: false,
+      error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+    };
+  }
+  if (!isValidChatId(chatId)) {
+    return {
+      ok: false,
+      error: 'Invalid Telegram Chat ID format',
+    };
+  }
+  if (!isChatIdAuthorized(chatId)) {
+    return {
+      ok: false,
+      error: 'Chat ID is not in TELEGRAM_ALLOWED_CHAT_IDS allowlist',
+    };
+  }
+
+  const sendOnce = async (useHtml: boolean) => {
+    const bodyPayload: Record<string, unknown> = {
+      chat_id: chatId.trim(),
+      text: useHtml ? text : text.replace(/<[^>]+>/g, ''),
+      disable_web_page_preview: true,
+    };
+    if (useHtml) {
+      bodyPayload.parse_mode = 'HTML';
+    }
+    if (options?.buttonUrl) {
+      bodyPayload.reply_markup = {
+        inline_keyboard: [
+          [
+            {
+              text: options.buttonText || '📈 فتح الزوج على Binance Spot',
+              url: options.buttonUrl,
+            },
+          ],
+        ],
+      };
+    }
+
+    const res = await fetchFn(
+      `https://api.telegram.org/bot${token.trim()}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload),
+      }
+    );
+
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      result?: { message_id?: number };
+      description?: string;
+    } | null;
+
+    return { res, body };
+  };
+
+  try {
+    let { res, body } = await sendOnce(options?.parseMode === 'HTML');
+
+    // Fallback gracefully to plain text if Telegram rejects HTML entities
+    if (
+      options?.parseMode === 'HTML' &&
+      !res.ok &&
+      body?.description &&
+      /parse entities/i.test(body.description)
+    ) {
+      ({ res, body } = await sendOnce(false));
+    }
+
+    if (!res.ok || !body?.ok) {
+      const msg = sanitizeTelegramError(
+        body?.description || `Telegram HTTP ${res.status}`,
+        token
+      );
+      return { ok: false, error: msg };
+    }
+
+    return {
+      ok: true,
+      messageId: body.result?.message_id,
+    };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : 'Telegram network failure';
+    return {
+      ok: false,
+      error: sanitizeTelegramError(raw, token),
+    };
+  }
+}
+
+export async function sendTelegramPhotoWithFetch(
+  token: string | undefined,
+  chatId: string,
+  pngBuffer: Buffer,
+  caption: string,
+  fetchFn: FetchLike = fetch,
+  options?: TelegramSendOptions
+): Promise<TelegramSendResult> {
+  if (!token || !token.trim()) {
+    return {
+      ok: false,
+      error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+    };
+  }
+  if (!isValidChatId(chatId)) {
+    return {
+      ok: false,
+      error: 'Invalid Telegram Chat ID format',
+    };
+  }
+  if (!isChatIdAuthorized(chatId)) {
+    return {
+      ok: false,
+      error: 'Chat ID is not in TELEGRAM_ALLOWED_CHAT_IDS allowlist',
+    };
+  }
+
+  const sendOnce = async (useHtml: boolean) => {
+    const form = new FormData();
+    form.append('chat_id', chatId.trim());
+    const cleanCaption = useHtml
+      ? caption.slice(0, 1024)
+      : caption.replace(/<[^>]+>/g, '').slice(0, 1024);
+    form.append('caption', cleanCaption);
+    if (useHtml) {
+      form.append('parse_mode', 'HTML');
+    }
+    if (options?.buttonUrl) {
+      form.append(
+        'reply_markup',
+        JSON.stringify({
+          inline_keyboard: [
+            [
+              {
+                text: options.buttonText || '📈 فتح الزوج على Binance Spot',
+                url: options.buttonUrl,
+              },
+            ],
+          ],
+        })
+      );
+    }
+    const photoBlob = new Blob([new Uint8Array(pngBuffer)], {
+      type: 'image/png',
+    });
+    form.append('photo', photoBlob, 'signal-card.png');
+
+    const res = await fetchFn(
+      `https://api.telegram.org/bot${token.trim()}/sendPhoto`,
+      {
+        method: 'POST',
+        body: form,
+      }
+    );
+
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      result?: { message_id?: number };
+      description?: string;
+    } | null;
+
+    return { res, body };
+  };
+
+  try {
+    let { res, body } = await sendOnce(options?.parseMode === 'HTML');
+
+    if (
+      options?.parseMode === 'HTML' &&
+      !res.ok &&
+      body?.description &&
+      /parse entities/i.test(body.description)
+    ) {
+      ({ res, body } = await sendOnce(false));
+    }
+
+    if (!res.ok || !body?.ok) {
+      const msg = sanitizeTelegramError(
+        body?.description || `Telegram HTTP ${res.status}`,
+        token
+      );
+      return { ok: false, error: msg };
+    }
+
+    return {
+      ok: true,
+      messageId: body.result?.message_id,
+    };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : 'Telegram photo network failure';
+    return {
+      ok: false,
+      error: sanitizeTelegramError(raw, token),
+    };
+  }
+}
+
+export class TelegramService {
+  private pendingQueue = 0;
+  private localLogDedup = new Map<string, { status: string; at: number }>();
+  private cachedBotMeta: {
+    username: string | null;
+    name: string | null;
+    fetchedAt: number;
+  } | null = null;
+
+  isTokenConfigured(): boolean {
+    return Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
+  }
+
+  getPendingQueue(): number {
+    return this.pendingQueue;
+  }
+
+  async getBotDiscovery(): Promise<TelegramBotDiscovery> {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) {
+      return {
+        ok: false,
+        tokenConfigured: false,
+        botUsername: null,
+        botName: null,
+        botUrl: null,
+        detectedChats: [],
+        error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+      };
+    }
+
+    try {
+      const [meRes, updRes] = await Promise.all([
+        fetch(`https://api.telegram.org/bot${token}/getMe`),
+        fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=25`),
+      ]);
+
+      const meJson = (await meRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: { username?: string; first_name?: string };
+        description?: string;
+      } | null;
+
+      if (!meRes.ok || !meJson?.ok) {
+        return {
+          ok: false,
+          tokenConfigured: true,
+          botUsername: null,
+          botName: null,
+          botUrl: null,
+          detectedChats: [],
+          error: sanitizeTelegramError(
+            meJson?.description || `Telegram HTTP ${meRes.status}`,
+            token
+          ),
+        };
+      }
+
+      const botUsername = meJson.result?.username || null;
+      const botName = meJson.result?.first_name || null;
+      this.cachedBotMeta = {
+        username: botUsername,
+        name: botName,
+        fetchedAt: Date.now(),
+      };
+
+      const updJson = (await updRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: Array<{
+          message?: {
+            chat?: {
+              id?: number | string;
+              type?: string;
+              username?: string;
+              first_name?: string;
+              title?: string;
+            };
+          };
+          my_chat_member?: {
+            chat?: {
+              id?: number | string;
+              type?: string;
+              username?: string;
+              first_name?: string;
+              title?: string;
+            };
+          };
+        }>;
+      } | null;
+
+      const chatMap = new Map<string, DetectedTelegramChat>();
+      for (const upd of updJson?.result || []) {
+        const chat = upd.message?.chat || upd.my_chat_member?.chat;
+        if (!chat?.id) continue;
+        const idStr = String(chat.id);
+        if (!isChatIdAuthorized(idStr)) continue;
+        const label =
+          chat.title ||
+          (chat.username ? `@${chat.username}` : chat.first_name) ||
+          idStr;
+        chatMap.set(idStr, {
+          chatId: idStr,
+          label,
+          type: chat.type || 'private',
+        });
+      }
+
+      return {
+        ok: true,
+        tokenConfigured: true,
+        botUsername,
+        botName,
+        botUrl: botUsername ? `https://t.me/${botUsername}` : null,
+        detectedChats: Array.from(chatMap.values()),
+      };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Telegram lookup failed';
+      return {
+        ok: false,
+        tokenConfigured: true,
+        botUsername: null,
+        botName: null,
+        botUrl: null,
+        detectedChats: [],
+        error: sanitizeTelegramError(raw, token),
+      };
+    }
+  }
+
+  private enrichError(rawError: string): string {
+    if (/chat not found/i.test(rawError)) {
+      const botHint = this.cachedBotMeta?.username
+        ? ` (@${this.cachedBotMeta.username})`
+        : '';
+      return `Bad Request: chat not found — افتح البوت${botHint} في تيليجرام واضغط Start (/start) أو تحقق من Chat ID`;
+    }
+    return rawError;
+  }
+
+  private async deliverFormattedPayload(
+    token: string | undefined,
+    chatId: string,
+    payload: TelegramAlertPayload,
+    format: TelegramMessageFormatSettings
+  ): Promise<TelegramSendResult> {
+    const buttonOpts =
+      format.includeBinanceButton !== false
+        ? {
+            buttonUrl: payload.binanceUrl,
+            buttonText: `📈 ${
+              format.messageLanguage === 'en' ? 'Open' : 'فتح'
+            } ${payload.symbol} · Binance Spot`,
+          }
+        : {};
+
+    if (format.deliveryMode === 'text_only') {
+      const text = formatTelegramAlertText(payload, format);
+      return sendTelegramMessageWithFetch(token, chatId, text, fetch, {
+        parseMode: 'HTML',
+        ...buttonOpts,
+      });
+    }
+
+    let rawResult: TelegramSendResult;
+    try {
+      const pngBuffer = renderTelegramSignalCardPng(payload, format);
+      const caption = formatTelegramCaptionHtml(payload, format);
+      rawResult = await sendTelegramPhotoWithFetch(
+        token,
+        chatId,
+        pngBuffer,
+        caption,
+        fetch,
+        {
+          parseMode: 'HTML',
+          ...buttonOpts,
+        }
+      );
+    } catch {
+      rawResult = { ok: false, error: 'Image render failed' };
+    }
+
+    if (
+      !rawResult.ok &&
+      !/chat not found|invalid telegram chat|allowlist|not configured/i.test(
+        rawResult.error || ''
+      )
+    ) {
+      const text = formatTelegramAlertText(payload, format);
+      rawResult = await sendTelegramMessageWithFetch(token, chatId, text, fetch, {
+        parseMode: 'HTML',
+        ...buttonOpts,
+      });
+    } else if (rawResult.ok && format.deliveryMode === 'photo_then_full_text') {
+      const text = formatTelegramAlertText(payload, format);
+      await sendTelegramMessageWithFetch(token, chatId, text, fetch, {
+        parseMode: 'HTML',
+        ...buttonOpts,
+      });
+    }
+
+    return rawResult;
+  }
+
+  async sendCustomSignal(
+    payload: TelegramAlertPayload,
+    chatIdOverride?: string
+  ): Promise<TelegramSendResult> {
+    const settings = storage.getSettings();
+    const chatId = (chatIdOverride || settings.telegram.chatId || '').trim();
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const format: TelegramMessageFormatSettings = {
+      ...DEFAULT_TELEGRAM_FORMAT,
+      ...(settings.telegram.format || {}),
+    };
+
+    const rawResult = await this.deliverFormattedPayload(
+      token,
+      chatId,
+      payload,
+      format
+    );
+    const result: TelegramSendResult = rawResult.ok
+      ? rawResult
+      : {
+          ...rawResult,
+          error: rawResult.error ? this.enrichError(rawResult.error) : undefined,
+        };
+    if (result.ok) {
+      storage.setTelegramSuccess(Date.now());
+      storage.recordSentTimestamp(Date.now());
+    } else if (result.error) {
+      storage.setTelegramError(result.error);
+    }
+
+    storage.addAlertLog({
+      id: `manual-${payload.symbol}-${Date.now()}`,
+      timestamp: Date.now(),
+      symbol: payload.symbol,
+      strategy: payload.strategy,
+      alertType: payload.alertType,
+      score: payload.score,
+      price: payload.price,
+      timeframe: payload.timeframe,
+      statusAtAlert: payload.status,
+      currentStatus: payload.status,
+      telegramSent: result.ok,
+      deduplicated: false,
+      rateLimited: false,
+      errorMessage: result.error,
+      reasonSummary: payload.reason,
+    });
+
+    return result;
+  }
+
+  async sendTestMessage(
+    chatIdOverride?: string,
+    previewPayload?: TelegramAlertPayload
+  ): Promise<TelegramSendResult> {
+    const settings = storage.getSettings();
+    const chatId = (chatIdOverride || settings.telegram.chatId || '').trim();
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const format: TelegramMessageFormatSettings = {
+      ...DEFAULT_TELEGRAM_FORMAT,
+      ...(settings.telegram.format || {}),
+    };
+
+    const samplePayload: TelegramAlertPayload = previewPayload || {
+      symbol: 'SOLUSDT',
+      strategy: 'scalpingExplosion',
+      alertType: 'CONNECTION TEST · SIGNAL CARD',
+      score: 89,
+      price: 185.4,
+      priceChangePercent: 5.84,
+      closedCandlePrice: 185.15,
+      entryPrice: 184.95,
+      stopLoss: 181.8,
+      tp1: 188.6,
+      tp2: 192.2,
+      tp3: 196.8,
+      riskRewardRatio: 2.3,
+      rsi: 61.4,
+      bbWidthPercentile: 16,
+      volumeRatio: 2.42,
+      takerBuyPct: 63.8,
+      tradesSurgeRatio: 2.75,
+      spreadPct: 0.032,
+      alignedStrategiesCount: 6,
+      totalStrategies: 8,
+      reliabilityScore: 86,
+      reliabilityLabel: 'Elite High-Reliability',
+      entryProximity: 'جاهز ضمن نطاق الدخول (+0.24%)',
+      timeframe: '5m',
+      status: 'Ignition Entry Ready (Test)',
+      indicatorsSummary: 'RSI 61.4 | BB P16 | Vol 2.42x | TakerBuy 63.8%',
+      reason: 'BB squeeze release + 2.4x volume surge + 6/8 strategy confluence',
+      riskFactors: 'Test signal preview — analytical monitoring only',
+      binanceUrl: 'https://www.binance.com/en/trade/SOL_USDT?type=spot',
+    };
+
+    const rawResult = await this.deliverFormattedPayload(
+      token,
+      chatId,
+      samplePayload,
+      format
+    );
+    const result: TelegramSendResult = rawResult.ok
+      ? rawResult
+      : {
+          ...rawResult,
+          error: rawResult.error ? this.enrichError(rawResult.error) : undefined,
+        };
+    if (result.ok) {
+      storage.setTelegramSuccess(Date.now());
+      storage.clearDedupMap();
+    } else if (result.error) {
+      if (!this.cachedBotMeta && this.isTokenConfigured()) {
+        await this.getBotDiscovery().catch(() => null);
+        if (result.error) {
+          result.error = this.enrichError(rawResult.error || result.error);
+        }
+      }
+      storage.setTelegramError(result.error);
+    }
+
+    storage.addAlertLog({
+      id: `test-${Date.now()}`,
+      timestamp: Date.now(),
+      symbol: 'SYSTEM',
+      strategy: 'earlyDetection',
+      alertType: 'TELEGRAM TEST',
+      score: 100,
+      price: 0,
+      timeframe: '1h',
+      statusAtAlert: result.ok ? 'Connected' : 'Failed',
+      currentStatus: result.ok ? 'Connected' : 'Failed',
+      telegramSent: result.ok,
+      deduplicated: false,
+      rateLimited: false,
+      errorMessage: result.error,
+      reasonSummary: 'Manual connection test message',
+    });
+
+    return result;
+  }
+
+  /**
+   * Dispatches an alert with strict deduplication, state-change gating,
+   * configurable cooldown, and hourly rate limits.
+   */
+  async dispatchAlert(
+    payload: TelegramAlertPayload,
+    options?: { forceOnStateChange?: boolean }
+  ): Promise<AlertLogEntry | null> {
+    const settings = storage.getSettings();
+    const tg = settings.telegram;
+    const now = Date.now();
+
+    const dedupKey = `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
+    const cooldownMs = Math.max(1, tg.cooldownMinutes) * 60_000;
+
+    // 1. Check in-app alert log dedup separately from Telegram delivery dedup
+    const prevLog = this.localLogDedup.get(dedupKey);
+    const logSameStatus = prevLog && prevLog.status === payload.status;
+    const logWithinCooldown = prevLog && now - prevLog.at < cooldownMs;
+    const logStateChanged = Boolean(prevLog && prevLog.status !== payload.status);
+
+    // 2. Check persisted Telegram delivery dedup (only blocks when a message WAS sent or intentionally disabled)
+    const prevTg = storage.getDedupRecord(dedupKey);
+    const tgSameStatus = prevTg && prevTg.lastStatus === payload.status;
+    const tgWithinCooldown = prevTg && now - prevTg.lastSentAt < cooldownMs;
+    const tgStateChanged = Boolean(prevTg && prevTg.lastStatus !== payload.status);
+
+    const canSendTelegram =
+      tg.enabled &&
+      this.isTokenConfigured() &&
+      Boolean(tg.chatId?.trim());
+
+    if (canSendTelegram) {
+      if (tgSameStatus && tgWithinCooldown) {
+        return null;
+      }
+      if (
+        prevTg &&
+        !tgStateChanged &&
+        tgWithinCooldown &&
+        !options?.forceOnStateChange
+      ) {
+        return null;
+      }
+    } else {
+      if (logSameStatus && logWithinCooldown) {
+        return null;
+      }
+      if (
+        prevLog &&
+        !logStateChanged &&
+        logWithinCooldown &&
+        !options?.forceOnStateChange
+      ) {
+        return null;
+      }
+    }
+
+    // Check hourly rate limit
+    const sentThisHour = storage.getHourlySentTimestamps(now);
+    const rateLimited = sentThisHour.length >= Math.max(1, tg.maxAlertsPerHour);
+
+    let telegramSent = false;
+    let errorMessage: string | undefined;
+
+    if (canSendTelegram && !rateLimited) {
+      this.pendingQueue++;
+      try {
+        const format: TelegramMessageFormatSettings = {
+          ...DEFAULT_TELEGRAM_FORMAT,
+          ...(tg.format || {}),
+        };
+        const res = await this.deliverFormattedPayload(
+          process.env.TELEGRAM_BOT_TOKEN,
+          tg.chatId,
+          payload,
+          format
+        );
+        telegramSent = res.ok;
+        errorMessage = res.error ? this.enrichError(res.error) : undefined;
+        if (res.ok) {
+          storage.setTelegramSuccess(now);
+          storage.recordSentTimestamp(now);
+          storage.setDedupRecord(dedupKey, {
+            lastStatus: payload.status,
+            lastSentAt: now,
+            lastScore: payload.score,
+          });
+        } else if (errorMessage) {
+          storage.setTelegramError(errorMessage);
+        }
+      } finally {
+        this.pendingQueue = Math.max(0, this.pendingQueue - 1);
+      }
+    } else if (tg.enabled && rateLimited) {
+      errorMessage = 'Hourly alert cap reached';
+    } else if (tg.enabled && !this.isTokenConfigured()) {
+      errorMessage = 'TELEGRAM_BOT_TOKEN not configured on server';
+    } else if (tg.enabled && !tg.chatId?.trim()) {
+      errorMessage = 'Telegram Chat ID is empty';
+    }
+
+    // Always record in-memory UI log dedup so in-app toast & log stay clean
+    this.localLogDedup.set(dedupKey, { status: payload.status, at: now });
+
+    // Avoid duplicating identical failed-delivery log spam within cooldown in the log table
+    if (logSameStatus && logWithinCooldown && !telegramSent) {
+      return null;
+    }
+
+    const entry: AlertLogEntry = {
+      id: `${payload.symbol}-${payload.strategy}-${now}`,
+      timestamp: now,
+      symbol: payload.symbol,
+      strategy: payload.strategy,
+      alertType: payload.alertType,
+      score: payload.score,
+      price: payload.price,
+      timeframe: payload.timeframe,
+      statusAtAlert: payload.status,
+      currentStatus: payload.status,
+      telegramSent,
+      deduplicated: false,
+      rateLimited,
+      errorMessage,
+      reasonSummary: payload.reason,
+    };
+
+    storage.addAlertLog(entry);
+    return entry;
+  }
+}
+
+export const telegramService = new TelegramService();

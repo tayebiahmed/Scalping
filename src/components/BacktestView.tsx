@@ -1,0 +1,539 @@
+import {
+  CandlestickSeries,
+  ColorType,
+  createChart,
+  createSeriesMarkers,
+  type SeriesMarker,
+  type Time,
+} from 'lightweight-charts';
+import { Play } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { runClientBacktest, safeFetchJson } from '../engine/binanceClient.ts';
+import type {
+  BacktestSummary,
+  Candle,
+  Language,
+  StrategyId,
+  Timeframe,
+} from '../engine/types.ts';
+import { formatDateTime, formatPct, formatPrice } from '../utils/format.ts';
+
+interface BacktestViewProps {
+  availableSymbols: string[];
+  lang: Language;
+}
+
+const STRATEGIES: Array<{
+  id: Exclude<StrategyId, 'mtf'>;
+  ar: string;
+  en: string;
+}> = [
+  { id: 'scalpingExplosion', ar: 'سكالبينغ قيد الانفجار', en: 'Exploding Scalps' },
+  { id: 'earlyDetection', ar: 'محرك الكشف المبكر المتقدم', en: 'Advanced Early Detection' },
+  { id: 'preBreakout', ar: 'ما قبل الاختراق', en: 'Pre-Breakout Scanner' },
+  { id: 'explosion', ar: 'الانفجارات / الارتداد', en: 'Explosion / Rebound' },
+  { id: 'momentum', ar: 'الزخم', en: 'Momentum Scanner' },
+  { id: 'scalping', ar: 'السكالبينج', en: 'Scalping Scanner' },
+  { id: 'breakout', ar: 'الاختراق', en: 'Breakout Scanner' },
+];
+
+export const BacktestView: React.FC<BacktestViewProps> = ({
+  availableSymbols,
+  lang,
+}) => {
+  const isAr = lang === 'ar';
+  const [symbol, setSymbol] = useState(availableSymbols[0] || 'BTCUSDT');
+  const [strategy, setStrategy] =
+    useState<Exclude<StrategyId, 'mtf'>>('earlyDetection');
+  const [timeframe, setTimeframe] = useState<Timeframe>('1h');
+  const [lookbackBars, setLookbackBars] = useState(500);
+  const [holdingBars, setHoldingBars] = useState(8);
+  const [feePct, setFeePct] = useState(0.1);
+  const [slippagePct, setSlippagePct] = useState(0.05);
+  const [minScore, setMinScore] = useState(65);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<BacktestSummary | null>(null);
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [comparison, setComparison] = useState<
+    Array<{ strategy: string; summary: BacktestSummary }>
+  >([]);
+
+  const chartRef = useRef<HTMLDivElement>(null);
+
+  const runTest = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await safeFetchJson<{
+        ok: boolean;
+        summary: BacktestSummary;
+        candles: Candle[];
+        error?: string;
+      }>(
+        '/api/backtest',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol,
+            strategy,
+            timeframe,
+            lookbackBars,
+            holdingBars,
+            feePct,
+            slippagePct,
+            minScore,
+          }),
+        },
+        8000
+      );
+
+      if (res.ok && res.data && res.data.ok && res.data.summary) {
+        setSummary(res.data.summary);
+        setCandles(res.data.candles || []);
+        setComparison((prev) => {
+          const filtered = prev.filter((p) => p.strategy !== `${strategy}:${timeframe}`);
+          return [
+            { strategy: `${strategy}:${timeframe}`, summary: res.data!.summary },
+            ...filtered,
+          ].slice(0, 8);
+        });
+        return;
+      }
+
+      // Direct client-side backtest fallback for static preview / GitHub Pages
+      const clientRes = await runClientBacktest({
+        symbol,
+        strategy,
+        timeframe,
+        lookbackBars,
+        holdingBars,
+        feePct,
+        slippagePct,
+        minScore,
+      });
+
+      setSummary(clientRes.summary);
+      setCandles(clientRes.candles);
+      setComparison((prev) => {
+        const filtered = prev.filter((p) => p.strategy !== `${strategy}:${timeframe}`);
+        return [
+          { strategy: `${strategy}:${timeframe}`, summary: clientRes.summary },
+          ...filtered,
+        ].slice(0, 8);
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Backtest failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!candles.length || !summary || !chartRef.current) return;
+
+    const chart = createChart(chartRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: '#090F1C' },
+        textColor: '#94A3B8',
+      },
+      grid: {
+        vertLines: { color: '#141F35' },
+        horzLines: { color: '#141F35' },
+      },
+      width: chartRef.current.clientWidth,
+      height: 330,
+      timeScale: { timeVisible: true, borderColor: '#1E2D47' },
+      rightPriceScale: { borderColor: '#1E2D47' },
+    });
+
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: '#10B981',
+      downColor: '#EF4444',
+      borderUpColor: '#10B981',
+      borderDownColor: '#EF4444',
+      wickUpColor: '#10B981',
+      wickDownColor: '#EF4444',
+    });
+
+    series.setData(
+      candles.map((c) => ({
+        time: Math.floor(c.openTime / 1000) as Time,
+        open: c.o,
+        high: c.h,
+        low: c.l,
+        close: c.c,
+      }))
+    );
+
+    const markers: SeriesMarker<Time>[] = summary.trades.map((tr) => ({
+      time: Math.floor(tr.time / 1000) as Time,
+      position: 'belowBar',
+      color: tr.netReturnPct >= 0 ? '#10B981' : '#EF4444',
+      shape: 'arrowUp',
+      text: `${tr.score}`,
+    }));
+
+    if (markers.length) {
+      createSeriesMarkers(series, markers);
+    }
+    chart.timeScale().fitContent();
+
+    const onResize = () => {
+      if (chartRef.current) {
+        chart.applyOptions({ width: chartRef.current.clientWidth });
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      chart.remove();
+    };
+  }, [candles, summary]);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-white">
+            {isAr
+              ? 'وحدة الاختبار التاريخي (Zero-Lookahead Backtesting)'
+              : 'Historical Backtesting Engine (Zero Look-Ahead Bias)'}
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            {isAr
+              ? 'تُحسب الإشارات على الشموع التاريخية المغلقة فقط دون استخدام أي بيانات مستقبلية، مع احتساب الرسوم والانزلاق السعري. النتائج التاريخية لا تضمن الأداء المستقبلي.'
+              : 'Signals are evaluated strictly on historical closed candles with zero look-ahead bias, including configurable fees and slippage. Historical results do not guarantee future performance.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'العملة' : 'Symbol'}
+            </label>
+            <select
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value)}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white"
+            >
+              {(availableSymbols.length
+                ? availableSymbols
+                : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT']
+              ).map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="col-span-2">
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'الاستراتيجية' : 'Strategy'}
+            </label>
+            <select
+              value={strategy}
+              onChange={(e) =>
+                setStrategy(e.target.value as Exclude<StrategyId, 'mtf'>)
+              }
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white"
+            >
+              {STRATEGIES.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {isAr ? st.ar : st.en}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'الإطار' : 'Timeframe'}
+            </label>
+            <select
+              value={timeframe}
+              onChange={(e) => setTimeframe(e.target.value as Timeframe)}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white"
+            >
+              {(['5m', '15m', '1h', '4h', '1d'] as Timeframe[]).map((tf) => (
+                <option key={tf} value={tf}>
+                  {tf}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'عدد الشموع' : 'Lookback Bars'}
+            </label>
+            <input
+              type="number"
+              min={150}
+              max={1000}
+              value={lookbackBars}
+              onChange={(e) => setLookbackBars(Number(e.target.value))}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'شموع القياس' : 'Hold Bars'}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={48}
+              value={holdingBars}
+              onChange={(e) => setHoldingBars(Number(e.target.value))}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'الرسوم %' : 'Fee %'}
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min={0}
+              max={1}
+              value={feePct}
+              onChange={(e) => setFeePct(Number(e.target.value))}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              {isAr ? 'الانزلاق %' : 'Slippage %'}
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min={0}
+              max={1}
+              value={slippagePct}
+              onChange={(e) => setSlippagePct(Number(e.target.value))}
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-slate-400">
+              {isAr ? 'الحد الأدنى للدرجة:' : 'Min Score:'}
+            </span>
+            <input
+              type="number"
+              min={30}
+              max={95}
+              value={minScore}
+              onChange={(e) => setMinScore(Number(e.target.value))}
+              className="w-20 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={runTest}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs disabled:opacity-50"
+          >
+            <Play className="w-4 h-4" />
+            <span>
+              {loading
+                ? isAr
+                  ? 'جارٍ الاختبار...'
+                  : 'Running Backtest...'
+                : isAr
+                  ? 'تشغيل الاختبار التاريخي'
+                  : 'Run Historical Backtest'}
+            </span>
+          </button>
+        </div>
+
+        {error && <div className="text-xs text-[#EF4444]">{error}</div>}
+      </div>
+
+      {summary && (
+        <>
+          {/* Summary KPI Strip */}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+              <div className="text-xs text-slate-400">
+                {isAr ? 'عدد الإشارات' : 'Signal Count'}
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                {summary.signalCount}
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+              <div className="text-xs text-slate-400">
+                {isAr ? 'نسبة تحقق الشروط' : 'Condition-Met Rate'}
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#F0B90B] mt-1">
+                {summary.conditionMetRatePct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+              <div className="text-xs text-slate-400">
+                {isAr ? 'متوسط الحركة الصافية' : 'Avg Net Move'}
+              </div>
+              <div
+                className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
+                  summary.avgNetMovePct >= 0
+                    ? 'text-[#10B981]'
+                    : 'text-[#EF4444]'
+                }`}
+              >
+                {formatPct(summary.avgNetMovePct)}
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+              <div className="text-xs text-slate-400">
+                {isAr ? 'متوسط أعلى ارتفاع' : 'Avg Max Favorable'}
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#10B981] mt-1">
+                +{summary.avgMaxFavorablePct.toFixed(2)}%
+              </div>
+            </div>
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+              <div className="text-xs text-slate-400">
+                {isAr ? 'أكبر تراجع' : 'Max Drawdown'}
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#EF4444] mt-1">
+                -{summary.maxDrawdownPct.toFixed(2)}%
+              </div>
+            </div>
+          </div>
+
+          {/* Chart */}
+          <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+            <div className="text-xs text-slate-400 mb-2">
+              {isAr
+                ? 'توزيع الإشارات التاريخية على الرسم البياني (الأرقام = درجة الإشارة)'
+                : 'Historical Signal Markers on Chart (numbers = signal score)'}
+            </div>
+            <div ref={chartRef} className="w-full" />
+          </div>
+
+          {/* Strategy Comparison */}
+          {comparison.length > 0 && (
+            <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 overflow-x-auto">
+              <h3 className="text-sm font-bold text-white mb-2">
+                {isAr ? 'مقارنة نتائج الاختبارات' : 'Strategy Run Comparison'}
+              </h3>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-slate-400 border-b border-[#1E2D47]">
+                    <th className="py-2 text-start">{isAr ? 'الاستراتيجية : الإطار' : 'Strategy : TF'}</th>
+                    <th className="py-2 text-end">{isAr ? 'العملة' : 'Symbol'}</th>
+                    <th className="py-2 text-end">{isAr ? 'الإشارات' : 'Signals'}</th>
+                    <th className="py-2 text-end">{isAr ? 'التحقق' : 'Met %'}</th>
+                    <th className="py-2 text-end">{isAr ? 'متوسط الحركة' : 'Avg Net'}</th>
+                    <th className="py-2 text-end">{isAr ? 'أكبر تراجع' : 'Max DD'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#152036]">
+                  {comparison.map((c) => (
+                    <tr key={c.strategy + c.summary.config.symbol}>
+                      <td className="py-2 font-mono text-white">{c.strategy}</td>
+                      <td className="py-2 text-end font-mono text-slate-300">
+                        {c.summary.config.symbol}
+                      </td>
+                      <td className="py-2 text-end font-mono tabular-nums text-slate-200">
+                        {c.summary.signalCount}
+                      </td>
+                      <td className="py-2 text-end font-mono tabular-nums text-[#F0B90B]">
+                        {c.summary.conditionMetRatePct.toFixed(1)}%
+                      </td>
+                      <td
+                        className={`py-2 text-end font-mono tabular-nums ${
+                          c.summary.avgNetMovePct >= 0
+                            ? 'text-[#10B981]'
+                            : 'text-[#EF4444]'
+                        }`}
+                      >
+                        {formatPct(c.summary.avgNetMovePct)}
+                      </td>
+                      <td className="py-2 text-end font-mono tabular-nums text-[#EF4444]">
+                        -{c.summary.maxDrawdownPct.toFixed(2)}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Trade Log */}
+          <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 overflow-x-auto">
+            <h3 className="text-sm font-bold text-white mb-2">
+              {isAr ? 'سجل الإشارات التاريخية' : 'Historical Signal Sample'}
+            </h3>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-slate-400 border-b border-[#1E2D47]">
+                  <th className="py-2 text-start">{isAr ? 'الوقت' : 'Time'}</th>
+                  <th className="py-2 text-start">{isAr ? 'التصنيف' : 'Classification'}</th>
+                  <th className="py-2 text-end">{isAr ? 'الدرجة' : 'Score'}</th>
+                  <th className="py-2 text-end">{isAr ? 'سعر الدخول' : 'Entry'}</th>
+                  <th className="py-2 text-end">{isAr ? 'سعر الخروج' : 'Exit'}</th>
+                  <th className="py-2 text-end">{isAr ? 'أعلى حركة' : 'Max Fav'}</th>
+                  <th className="py-2 text-end">{isAr ? 'الصافي بعد الرسوم' : 'Net Return'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#152036]">
+                {summary.trades.slice(0, 50).map((tr) => (
+                  <tr key={tr.index}>
+                    <td className="py-2 font-mono text-slate-400">
+                      {formatDateTime(tr.time, lang)}
+                    </td>
+                    <td className="py-2 text-slate-200">{tr.classification}</td>
+                    <td className="py-2 text-end font-mono tabular-nums text-[#F0B90B]">
+                      {tr.score}
+                    </td>
+                    <td className="py-2 text-end font-mono tabular-nums text-slate-200">
+                      ${formatPrice(tr.entryPrice)}
+                    </td>
+                    <td className="py-2 text-end font-mono tabular-nums text-slate-200">
+                      ${formatPrice(tr.exitPrice)}
+                    </td>
+                    <td className="py-2 text-end font-mono tabular-nums text-[#10B981]">
+                      +{tr.maxFavorablePct.toFixed(2)}%
+                    </td>
+                    <td
+                      className={`py-2 text-end font-mono tabular-nums font-semibold ${
+                        tr.netReturnPct >= 0
+                          ? 'text-[#10B981]'
+                          : 'text-[#EF4444]'
+                      }`}
+                    >
+                      {formatPct(tr.netReturnPct)}
+                    </td>
+                  </tr>
+                ))}
+                {summary.trades.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-slate-400">
+                      {isAr
+                        ? 'لم تنطبق شروط الدرجة الدنيا على هذه العينة التاريخية.'
+                        : 'No historical bars met the minimum score threshold in this sample.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

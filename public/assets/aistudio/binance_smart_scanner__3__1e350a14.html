@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Binance Smart Scanner</title>
+<style>
+:root{--bg:#080e19;--panel:#101a2b;--panel2:#142238;--line:#24344d;--txt:#e8eef8;--muted:#9aabc2;--green:#28c58b;--red:#ff657a;--gold:#f5bd4f;--blue:#65a9ff;--cyan:#5bd5d0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 85% -10%,#173153 0,transparent 35%),var(--bg);color:var(--txt);font-family:Tahoma,Arial,sans-serif}
+header{padding:22px clamp(14px,3vw,34px);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.brand{display:flex;gap:12px;align-items:center}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#f0b90b,#e38d22);display:grid;place-items:center;color:#151515;font-weight:900;font-size:22px}.brand h1{font-size:19px;margin:0 0 4px}.brand p{margin:0;color:var(--muted);font-size:12px}
+.header-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.pill{border:1px solid var(--line);padding:8px 11px;border-radius:30px;color:var(--muted);font-size:12px}
+main{max-width:1500px;margin:auto;padding:20px clamp(12px,2.5vw,30px) 50px}
+.notice{background:#302817;border:1px solid #695323;color:#f4dca4;padding:12px 14px;border-radius:12px;font-size:12px;line-height:1.8;margin-bottom:16px}
+.toolbar,.panel{background:linear-gradient(180deg,var(--panel),#0e1726);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:16px}
+.toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.field{display:flex;flex-direction:column;gap:7px;min-width:130px;flex:1}.field label{font-size:11px;color:var(--muted)}
+select,input{background:#0a1321;color:var(--txt);border:1px solid var(--line);padding:10px;border-radius:9px;outline:none;width:100%}
+button{border:0;border-radius:10px;padding:11px 16px;background:linear-gradient(135deg,#f0b90b,#e49c16);color:#151515;font-weight:bold;cursor:pointer}
+button.secondary{background:#1b2b42;color:var(--txt);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:not-allowed}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}.stat small{color:var(--muted);font-size:11px}.stat strong{display:block;font-size:24px;margin-top:8px;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.tab{background:#142238;color:var(--muted);border:1px solid var(--line);padding:9px 13px}.tab.active{background:#253b58;color:#fff;border-color:#5278a8}
+.panel-head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.panel-head h2{font-size:16px;margin:0}.sub{color:var(--muted);font-size:11px}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px}.cards-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:13px}.trade-card{background:linear-gradient(155deg,#172942,#101a2b 65%);border:1px solid #2a405d;border-radius:15px;padding:14px;min-width:0}.trade-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.trade-name{font-size:17px;font-weight:800}.trade-price{font-size:20px;font-weight:800;margin-top:12px}.trade-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}.metric{background:#0b1626;border:1px solid #223650;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}.metric b{font-size:13px}.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:9px}.level{background:#102b2a;border:1px solid #24564a;border-radius:9px;padding:8px}.level small{display:block;color:#8ed9bd;font-size:10px}.level b{font-size:12px;color:#9cf0cb}.entry-box{background:#2b2518;border:1px solid #5d4a25;border-radius:10px;padding:10px;margin-top:10px;font-size:12px;line-height:1.8}.card-actions{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px}.mini-chart{width:100%;height:46px;margin-top:8px}.card-details{border-top:1px solid #2a405d;margin-top:10px;padding-top:9px;color:var(--muted);font-size:11px;line-height:1.8}table{width:100%;border-collapse:collapse;min-width:850px;font-size:12px}th,td{padding:12px 10px;border-bottom:1px solid #1e2c40;text-align:right;white-space:nowrap}th{color:var(--muted);background:#111e30;font-weight:500;position:sticky;top:0}tr:hover td{background:#142238}
+.symbol{font-weight:bold;letter-spacing:.2px}.muted{color:var(--muted)}.positive{color:var(--green)}.negative{color:var(--red)}.gold{color:var(--gold)}
+.score{font-weight:bold}.tag{padding:5px 8px;border-radius:20px;background:#20344d;color:#c8dcf6;font-size:10px}.tag.good{background:#123c34;color:#70e1b5}.tag.warn{background:#45371b;color:#f6d27e}.tag.bad{background:#47232d;color:#ff9baa}
+.empty{text-align:center;padding:35px;color:var(--muted);line-height:2}.progress{height:5px;background:#1b2a40;border-radius:8px;overflow:hidden;margin-top:10px}.bar{height:100%;width:0;background:linear-gradient(90deg,#f0b90b,#28c58b);transition:width .2s}
+.hidden{display:none!important}.footer{color:#71839d;text-align:center;font-size:11px;padding:20px}
+.signal-card{background:#111f32;border:1px solid var(--line);padding:12px;border-radius:12px;margin-top:10px;line-height:1.8}.signal-card b{color:#fff}
+@media(max-width:750px){.stats{grid-template-columns:repeat(2,1fr)}header{align-items:flex-start}.stat strong{font-size:20px}.toolbar .field{min-width:calc(50% - 10px)}}
+@media(max-width:420px){.toolbar .field{min-width:100%}.stats{gap:8px}.stat{padding:11px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><div class="logo">B</div><div><h1>Binance Smart Scanner</h1><p>ماسح الانفجارات والسكالبينج · Spot / USDT</p></div></div>
+ <div class="header-actions"><span class="pill" id="connection">● غير متصل</span><span class="pill" id="lastUpdate">لم يتم الفحص بعد</span></div>
+</header>
+<main>
+ <div class="notice"><b>تنبيه تعليمي:</b> هذه الأداة ترصد شروطاً فنية ولا تتنبأ بالسعر ولا تقدم توصية شراء أو بيع. RSI المنخفض أو اختراق بولينجر قد يستمر مع الهبوط. لا توجد أوامر تداول أو مفاتيح API في هذا التطبيق؛ النتائج للمراقبة والمحاكاة فقط.</div>
+
+ <section class="toolbar">
+  <div class="field"><label>عدد الأزواج الأعلى حجماً</label><select id="pairLimit"><option value="30">30 زوجاً</option><option value="50">50 زوجاً</option><option value="80" selected>80 زوجاً</option><option value="120">120 زوجاً</option><option value="200">200 زوج</option></select></div>
+  <div class="field"><label>إطار الانفجارات</label><select id="explosionTf"><option value="1h" selected>1 ساعة</option><option value="4h">4 ساعات</option><option value="15m">15 دقيقة</option></select></div>
+  <div class="field"><label>إطار السكالبينج</label><select id="scalpTf"><option value="1m" selected>1 دقيقة</option><option value="3m">3 دقائق</option><option value="5m">5 دقائق</option></select></div>
+  <div class="field"><label>حد RSI (انفجارات)</label><select id="rsiLimit"><option value="10" selected>أقل من 10</option><option value="15">أقل من 15</option><option value="20">أقل من 20</option></select></div>
+  <div class="field"><label>التحديث التلقائي</label><select id="refreshRate"><option value="0">يدوي فقط</option><option value="60" selected>كل دقيقة</option><option value="180">كل 3 دقائق</option><option value="300">كل 5 دقائق</option></select></div>
+  <button id="scanBtn">ابدأ الفحص</button><button class="secondary" id="stopBtn" disabled>إيقاف</button>
+ </section>
+
+ <section class="stats">
+  <div class="stat"><small>الأزواج التي تم فحصها</small><strong id="sScanned">0</strong></div>
+  <div class="stat"><small>إشارات الانفجارات</small><strong id="sExplosion" class="gold">0</strong></div>
+  <div class="stat"><small>إشارات السكالبينج</small><strong id="sScalp" class="positive">0</strong></div>
+  <div class="stat"><small>أعلى درجة مرصودة</small><strong id="sTop">—</strong></div>
+ </section>
+
+ <section class="panel">
+  <div class="panel-head"><h2>حالة الماسح</h2><span class="sub" id="progressText">جاهز لبدء الفحص</span></div>
+  <div class="progress"><div class="bar" id="progressBar"></div></div>
+  <div class="sub" style="margin-top:9px">يتم ترتيب الأزواج حسب حجم تداول USDT خلال 24 ساعة لتقليل الضوضاء واستهلاك طلبات البيانات. لا يشمل الفحص كل الأزواج في هذه النسخة.</div>
+ </section>
+
+ <div class="tabs">
+  <button class="tab active" data-tab="explosion">صيد الانفجارات</button>
+  <button class="tab" data-tab="scalping">فرص السكالبينج</button>
+  <button class="tab" data-tab="all">كل النتائج</button>
+ </div>
+ <section class="panel">
+  <div class="panel-head"><div><h2 id="tableTitle">مرشحو الارتداد المحتمل</h2><div class="sub" id="tableDesc">RSI + Bollinger + حجم التداول + إشارات تأكيد</div></div><span class="tag" id="resultCount">0 نتيجة</span></div>
+  <div id="results" class="cards-grid"><div class="empty">اضغط «ابدأ الفحص» لجلب بيانات السوق العامة من Binance.</div></div>
+  <div id="details"></div>
+ </section>
+ <section class="panel">
+  <div class="panel-head"><h2>كيف تُحسب الدرجات؟</h2><span class="tag">قواعد قابلة للتعديل</span></div>
+  <div class="signal-card"><b>الانفجارات المحتملة / 100:</b> RSI أقل من الحد المحدد (25)، إغلاق أسفل Bollinger (20)، Stochastic RSI منخفض (10)، زيادة الحجم (15)، تحسن MACD (10)، شمعة انعكاسية (10)، دعم محلي تقريبي (10). هذه نقاط رصد وليست احتمالاً إحصائياً للصعود.</div>
+  <div class="signal-card"><b>السكالبينج / 100:</b> توافق EMA 9/21 (20)، السعر بالنسبة إلى VWAP (15)، RSI ضمن نطاق زخم (15)، حجم نسبي (20)، MACD (10)، اتجاه EMA200 (10)، ATR مناسب (10). يعتمد على الشمعة المغلقة لتقليل الإشارات المتغيرة.</div>
+ </section>
+ <div class="footer">Binance Smart Scanner · بيانات سوق عامة · لا يوجد اتصال لتنفيذ الصفقات · ليس نصيحة مالية</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const state={symbols:[],rows:[],tab:'explosion',running:false,timer:null,scanId:0};
+const API='https://api.binance.com';
+const excludedBase=new Set(['USDT','USDC','FDUSD','TUSD','BUSD','DAI','USDP','EUR','TRY','BRL','BIDR','AUD','GBP']);
+const fmt=(n,d=6)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'—';
+const pct=n=>(n>=0?'+':'')+n.toFixed(2)+'%';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function api(path){
+ const res=await fetch(API+path,{cache:'no-store'});
+ if(!res.ok)throw new Error('Binance API: '+res.status+' '+res.statusText);
+ return res.json();
+}
+function sma(a,p){if(a.length<p)return NaN;let s=0;for(let i=a.length-p;i<a.length;i++)s+=a[i];return s/p}
+function emaSeries(a,p){let out=[],k=2/(p+1),v=a[0];for(let i=0;i<a.length;i++){v=i===0?a[i]:a[i]*k+v*(1-k);out.push(v)}return out}
+function rsi(a,p=14){if(a.length<p+1)return NaN;let g=0,l=0;for(let i=a.length-p;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)g+=d;else l-=d}if(l===0)return 100;let rs=(g/p)/(l/p);return 100-100/(1+rs)}
+function boll(a,p=20,m=2){let mid=sma(a,p),v=0;for(let i=a.length-p;i<a.length;i++)v+=(a[i]-mid)**2;let sd=Math.sqrt(v/p);return{mid,upper:mid+m*sd,lower:mid-m*sd}}
+function macd(a){let e12=emaSeries(a,12),e26=emaSeries(a,26),line=e12.map((v,i)=>v-e26[i]);let sig=emaSeries(line.slice(-30),9);return{line:line.at(-1),signal:sig.at(-1),prev:line.at(-2),prevSignal:sig.at(-2)}}
+function stochRsi(a){let vals=[];for(let i=Math.max(14,a.length-14);i<a.length;i++)vals.push(rsi(a.slice(0,i+1)));let lo=Math.min(...vals),hi=Math.max(...vals),cur=vals.at(-1);return hi===lo?50:(cur-lo)/(hi-lo)*100}
+function candleData(k){return k.map(x=>({o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[5],closeTime:+x[6]}))}
+function calcIndicators(c){
+ const closes=c.map(x=>x.c),last=c.at(-1),prev=c.at(-2),r=rsi(closes),bb=boll(closes),m=macd(closes),sr=stochRsi(closes);
+ const volAvg=sma(c.slice(0,-1).map(x=>x.v),20),volRatio=volAvg?last.v/volAvg:0;
+ const e9=emaSeries(closes,9).at(-1),e21=emaSeries(closes,21).at(-1),e200=closes.length>=200?emaSeries(closes,200).at(-1):NaN;
+ const typical=c.map(x=>(x.h+x.l+x.c)/3),vol=c.map(x=>x.v);let pv=0,vv=0;for(let i=Math.max(0,c.length-20);i<c.length;i++){pv+=typical[i]*vol[i];vv+=vol[i]}const vwap=vv?pv/vv:NaN;
+ const tr=c.slice(1).map((x,i)=>Math.max(x.h-x.l,Math.abs(x.h-c[i].c),Math.abs(x.l-c[i].c)));const atr=sma(tr.slice(-14),14),atrPct=atr/last.c*100;
+ const bullCandle=last.c>last.o && (last.c-last.l)>(last.h-last.l)*.6;
+ const lowerWick=(Math.min(last.o,last.c)-last.l),body=Math.abs(last.c-last.o);
+ const hammer=lowerWick>body*1.5 && last.c>last.l;
+ const support=Math.min(...c.slice(-20,-1).map(x=>x.l)),nearSupport=last.c>0&&(last.c-support)/last.c<.012;
+ return{r,bb,m,sr,volRatio,e9,e21,e200,vwap,atrPct,last,prev,bullCandle,hammer,nearSupport,support};
+}
+function explosionScore(x,limit){
+ let s=0,why=[];
+ if(x.r<limit){s+=25;why.push('RSI تشبع بيعي ('+x.r.toFixed(1)+')')}
+ if(x.last.c<x.bb.lower || x.last.l<x.bb.lower){s+=20;why.push('السعر اخترق الحد السفلي لبولينجر')}
+ if(x.sr<15){s+=10;why.push('Stochastic RSI منخفض')}
+ if(x.volRatio>1.5){s+=15;why.push('حجم تداول أعلى من المتوسط')}
+ if(x.m.line>x.m.signal || x.m.line>x.m.prev){s+=10;why.push('تحسن في زخم MACD')}
+ if(x.bullCandle||x.hammer){s+=10;why.push('شمعة ذات ملامح انعكاسية')}
+ if(x.nearSupport){s+=10;why.push('قرب دعم محلي تقريبي')}
+ return{score:s,why};
+}
+function scalpScore(x){
+ let s=0,why=[];
+ if(x.e9>x.e21){s+=20;why.push('EMA 9 أعلى من EMA 21')}
+ if(x.last.c>x.vwap){s+=15;why.push('السعر أعلى VWAP')}
+ if(x.r>=45&&x.r<=68){s+=15;why.push('RSI ضمن نطاق الزخم')}
+ if(x.volRatio>1.3){s+=20;why.push('حجم نسبي مرتفع')}
+ if(x.m.line>x.m.signal){s+=10;why.push('MACD إيجابي')}
+ if(Number.isFinite(x.e200)&&x.last.c>x.e200){s+=10;why.push('السعر أعلى EMA 200')}
+ if(x.atrPct>=.08&&x.atrPct<=1.2){s+=10;why.push('تذبذب ضمن النطاق المحدد')}
+ return{score:s,why};
+}
+function classify(e,s){if(e.score>=70)return'مرشح ارتداد';if(s.score>=70)return'زخم سكالبينج';if(e.score>=45||s.score>=45)return'مراقبة';return'إشارة ضعيفة'}
+async function loadUniverse(){
+ const [info,tickers]=await Promise.all([api('/api/v3/exchangeInfo'),api('/api/v3/ticker/24hr')]);
+ const by=new Map(tickers.map(t=>[t.symbol,t]));
+ return info.symbols.filter(x=>x.status==='TRADING'&&x.isSpotTradingAllowed&&x.quoteAsset==='USDT'&&!excludedBase.has(x.baseAsset)&&!/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol))
+ .map(x=>({symbol:x.symbol,base:x.baseAsset,t:by.get(x.symbol)})).filter(x=>x.t).sort((a,b)=>+b.t.quoteVolume- +a.t.quoteVolume);
+}
+async function getKlines(symbol,interval){
+ const data=await api('/api/v3/klines?symbol='+encodeURIComponent(symbol)+'&interval='+interval+'&limit=230');
+ return candleData(data.slice(0,-1)); // استبعاد الشمعة المفتوحة
+}
+async function workerPool(items,limit,fn,onProgress){
+ let i=0,done=0;const workers=Array.from({length:limit},async()=>{while(i<items.length){const idx=i++;try{await fn(items[idx],idx)}catch(e){/* تجاهل الزوج الذي فشل */}done++;onProgress(done,items.length);}});
+ await Promise.all(workers);
+}
+async function runScan(){
+ if(state.running)return;state.running=true;const id=++state.scanId;
+ $('scanBtn').disabled=true;$('stopBtn').disabled=false;$('connection').textContent='● جارٍ الاتصال';
+ $('progressText').textContent='تحميل قائمة أزواج USDT...';$('progressBar').style.width='2%';
+ try{
+  const universe=await loadUniverse();if(id!==state.scanId)return;
+  const limit=+$('pairLimit').value,selected=universe.slice(0,limit);
+  state.rows=[];const expTf=$('explosionTf').value,scalpTf=$('scalpTf').value,threshold=+$('rsiLimit').value;
+  $('progressText').textContent='فحص '+selected.length+' زوجاً من الأعلى حجماً...';
+  await workerPool(selected,6,async item=>{
+   if(id!==state.scanId)return;
+   // إطار الانفجارات وإطار السكالبينج منفصلان لتقليل خلط الإشارات.
+   const [ek,sk]=await Promise.all([getKlines(item.symbol,expTf),getKlines(item.symbol,scalpTf)]);
+   if(ek.length<205||sk.length<30)return;
+   const ei=calcIndicators(ek),si=calcIndicators(sk),e=explosionScore(ei,threshold),s=scalpScore(si);
+   state.rows.push({symbol:item.symbol,price:+item.t.lastPrice,change:+item.t.priceChangePercent,quoteVol:+item.t.quoteVolume,ei,si,e,s,label:classify(e,s)});
+  },(done,total)=>{if(id!==state.scanId)return;$('progressBar').style.width=(done/total*100).toFixed(1)+'%';$('progressText').textContent='تم فحص '+done+' / '+total;});
+  if(id!==state.scanId)return;
+  state.rows.sort((a,b)=>Math.max(b.e.score,b.s.score)-Math.max(a.e.score,a.s.score));
+  $('sScanned').textContent=state.rows.length;$('sExplosion').textContent=state.rows.filter(x=>x.e.score>=45).length;$('sScalp').textContent=state.rows.filter(x=>x.s.score>=45).length;
+  $('sTop').textContent=state.rows.length?Math.max(...state.rows.map(x=>Math.max(x.e.score,x.s.score)))+'/100':'—';
+  $('connection').textContent='● متصل ببيانات عامة';$('connection').style.color='var(--green)';
+  $('lastUpdate').textContent='آخر فحص: '+new Date().toLocaleTimeString('ar-DZ');
+  $('progressText').textContent='اكتمل الفحص · '+state.rows.length+' زوجاً صالحاً';$('progressBar').style.width='100%';render();
+ }catch(err){$('connection').textContent='● تعذر الاتصال';$('connection').style.color='var(--red)';$('progressText').textContent='تعذر جلب البيانات: '+err.message;$('results').innerHTML='<div class="empty">تعذر الاتصال بواجهة Binance. تحقق من الإنترنت أو جرّب فتح الملف عبر خادم محلي.</div>';}
+ finally{if(id===state.scanId){state.running=false;$('scanBtn').disabled=false;$('stopBtn').disabled=true;}}
+}
+function makeCard(x){
+ const scalp=x.s.score>=x.e.score;
+ const chosen=scalp?x.si:x.ei;
+ const score=scalp?x.s.score:x.e.score;
+ const atr=Math.max(chosen.atrPct?chosen.last.c*chosen.atrPct/100:chosen.last.c*.008,chosen.last.c*.002);
+ const price=chosen.last.c;
+ let entryLow,entryHigh,entryNote,confirmed;
+ if(scalp){
+   const anchors=[chosen.e9,chosen.e21,chosen.vwap].filter(Number.isFinite).sort((a,b)=>a-b);
+   const anchor=anchors.length?anchors[Math.floor(anchors.length/2)]:price;
+   entryLow=Math.min(anchor,price-atr*.25);entryHigh=Math.max(anchor,price);
+   entryNote='منطقة مراقبة قرب EMA9/EMA21 وVWAP؛ انتظر ثبات السعر وإغلاق شمعة تأكيد.';
+   confirmed=chosen.e9>chosen.e21&&price>chosen.vwap;
+ }else{
+   entryLow=Math.min(price,chosen.bb.lower);entryHigh=Math.max(price,chosen.bb.lower);
+   entryNote='راقب استعادة الحد السفلي لبولينجر أو ظهور شمعة صاعدة مغلقة قبل اعتبارها منطقة دخول محتملة.';
+   confirmed=price>chosen.bb.lower&&(chosen.bullCandle||chosen.hammer);
+ }
+ const entry=(entryLow+entryHigh)/2;
+ const sl=Math.max(0,entry-atr*1.15);
+ const tp1=entry+atr*1.0,tp2=entry+atr*1.8,tp3=entry+atr*2.6;
+ const fmtP=n=>fmt(n,8);
+ const status=confirmed?'تأكيد فني أولي':'انتظار التأكيد';
+ const statusClass=confirmed?'good':'warn';
+ const chartVals=[x.ei.last.l,x.ei.last.o,x.ei.last.c,x.ei.bb.lower,x.si.e9,x.si.e21].filter(Number.isFinite);
+ const min=Math.min(...chartVals),max=Math.max(...chartVals),range=max-min||1;
+ const pts=chartVals.map((v,i)=>`${(i/(chartVals.length-1||1))*100},${40-(v-min)/range*34}`).join(' ');
+ const spark=`<svg class="mini-chart" viewBox="0 0 100 46" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#5bd5d0" stroke-width="2" vector-effect="non-scaling-stroke"/><line x1="0" y1="40" x2="100" y2="40" stroke="#30445f" stroke-dasharray="2 3"/></svg>`;
+ return `<article class="trade-card">
+  <div class="trade-top"><span class="trade-name">${x.symbol}</span><span class="tag ${statusClass}">${status}</span></div>
+  <div class="trade-price">${fmtP(price)} <small class="${x.change>=0?'positive':'negative'}" style="font-size:11px">${pct(x.change)}</small></div>
+  ${spark}
+  <div class="trade-meta">
+   <div class="metric"><small>RSI</small><b>${chosen.r.toFixed(1)}</b></div>
+   <div class="metric"><small>قوة الإشارة</small><b>${score}/100</b></div>
+   <div class="metric"><small>حجم 24س</small><b>${(x.quoteVol/1e6).toFixed(2)}M</b></div>
+  </div>
+  <div class="entry-box"><b>منطقة الدخول للمراقبة</b><br>${fmtP(entryLow)} – ${fmtP(entryHigh)}<br>${entryNote}</div>
+  <div class="levels">
+   <div class="level"><small>TP1 · هدف 1</small><b>${fmtP(tp1)}</b></div>
+   <div class="level"><small>TP2 · هدف 2</small><b>${fmtP(tp2)}</b></div>
+   <div class="level"><small>TP3 · هدف 3</small><b>${fmtP(tp3)}</b></div>
+  </div>
+  <div class="trade-meta">
+   <div class="metric"><small>مستوى إبطال افتراضي</small><b class="negative">${fmtP(sl)}</b></div>
+   <div class="metric"><small>الإطار</small><b>${scalp?$('scalpTf').value:$('explosionTf').value}</b></div>
+   <div class="metric"><small>الاستراتيجية</small><b>${scalp?'Scalping':'ارتداد'}</b></div>
+  </div>
+  <div class="card-actions"><span class="sub">التصنيف: ${x.label}</span><button class="secondary" style="padding:7px 10px" onclick="showDetails('${x.symbol}')">تفاصيل الإشارة</button></div>
+  <div class="card-details">المستويات محسوبة آلياً من ATR للمراقبة فقط، وليست أوامر أو ضماناً للوصول إلى الأهداف.</div>
+ </article>`;
+}
+function render(){
+ let rows=state.rows;
+ if(state.tab==='explosion')rows=rows.filter(x=>x.e.score>=25).sort((a,b)=>b.e.score-a.e.score);
+ if(state.tab==='scalping')rows=rows.filter(x=>x.s.score>=25).sort((a,b)=>b.s.score-a.s.score);
+ if(state.tab==='all')rows=[...rows].sort((a,b)=>Math.max(b.e.score,b.s.score)-Math.max(a.e.score,a.s.score));
+ $('tableTitle').textContent=state.tab==='explosion'?'بطاقات الارتداد المحتمل':state.tab==='scalping'?'بطاقات السكالبينج':'جميع بطاقات النتائج';
+ $('tableDesc').textContent=state.tab==='explosion'?'منطقة دخول مراقبة + ثلاثة أهداف + مستوى إبطال':state.tab==='scalping'?'منطقة متابعة سريعة + TP1 وTP2 وTP3':'أفضل نتائج المحركين مرتبة حسب الدرجة';
+ $('resultCount').textContent=rows.length+' بطاقة';
+ if(!rows.length){$('results').innerHTML='<div class="empty">لا توجد نتائج مطابقة حالياً. هذا لا يعني عدم وجود حركة في السوق.</div>';return}
+ $('results').innerHTML=rows.map(makeCard).join('');
+}
+window.showDetails=function(symbol){
+ const x=state.rows.find(y=>y.symbol===symbol);if(!x)return;
+ const make=list=>list.length?list.map(t=>'• '+t).join('<br>'):'لا توجد شروط إضافية متحققة';
+ $('details').innerHTML=`<div class="signal-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${x.symbol} — تفاصيل المؤشرات</b><span class="tag">بيانات شموع مغلقة</span></div><p><b>محرك الانفجارات: ${x.e.score}/100</b><br>${make(x.e.why)}</p><p><b>محرك السكالبينج: ${x.s.score}/100</b><br>${make(x.s.why)}</p><p class="sub">RSI انفجارات: ${x.ei.r.toFixed(2)} · RSI سكالبينج: ${x.si.r.toFixed(2)} · Bollinger Lower: ${fmt(x.ei.bb.lower,8)} · VWAP: ${fmt(x.si.vwap,8)} · ATR%: ${x.si.atrPct.toFixed(3)} · Volume Ratio: ${x.si.volRatio.toFixed(2)}x</p><p class="sub">مستويات الدخول وTP1/TP2/TP3 ومستوى الإبطال تقديرات حسابية مبنية على ATR وليست توصية أو ضماناً للوصول إلى الأهداف.</p></div>`;
+ $('details').scrollIntoView({behavior:'smooth',block:'nearest'});
+};
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');state.tab=b.dataset.tab;render()}));
+$('scanBtn').addEventListener('click',runScan);
+$('stopBtn').addEventListener('click',()=>{state.scanId++;state.running=false;$('scanBtn').disabled=false;$('stopBtn').disabled=true;$('progressText').textContent='تم إيقاف الفحص';});
+function configureTimer(){if(state.timer)clearInterval(state.timer);const sec=+$('refreshRate').value;if(sec>0)state.timer=setInterval(()=>{if(!state.running)runScan()},sec*1000)}
+$('refreshRate').addEventListener('change',configureTimer);configureTimer();
+</script>
+</body>
+</html>

@@ -1,0 +1,2323 @@
+import {
+  Activity,
+  BarChart3,
+  Bell,
+  Compass,
+  ExternalLink,
+  Flame,
+  Globe,
+  LayoutDashboard,
+  LineChart,
+  Menu,
+  Pause,
+  Play,
+  Radio,
+  Rocket,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Table2,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertsAndTelegramView } from './components/AlertsAndTelegramView.tsx';
+import { AnalystModeView } from './components/AnalystModeView.tsx';
+import { BacktestView } from './components/BacktestView.tsx';
+import { CandlestickWorkspace } from './components/CandlestickWorkspace.tsx';
+import { CoinCard } from './components/CoinCard.tsx';
+import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
+import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
+import {
+  PumpAndInvestView,
+  type PumpInvestTab,
+} from './components/PumpAndInvestView.tsx';
+import { RankingTable } from './components/RankingTable.tsx';
+import { SettingsAndHealthView } from './components/SettingsAndHealthView.tsx';
+import { SignalDetailDrawer } from './components/SignalDetailDrawer.tsx';
+import { SignalLadderBar } from './components/SignalLadderBar.tsx';
+import { runClientScan, safeFetchJson } from './engine/binanceClient.ts';
+import { createDefaultSettings } from './engine/defaultSettings.ts';
+import { compareSignalsDescending } from './engine/scoring.ts';
+import type {
+  AlertLogEntry,
+  ConnectionDiagnostics,
+  Language,
+  ScannerSettings,
+  SignalHistoryEntry,
+  StrategyId,
+  Timeframe,
+  UnifiedScanResult,
+} from './engine/types.ts';
+import { t } from './i18n.ts';
+import {
+  formatCompactUsd,
+  formatDateTime,
+  formatPct,
+  formatPrice,
+} from './utils/format.ts';
+
+type PageId =
+  | 'dashboard'
+  | 'pumpInvest'
+  | 'explodingScalps'
+  | 'cards'
+  | 'ranking'
+  | 'early'
+  | 'chart'
+  | 'backtest'
+  | 'alerts'
+  | 'settings'
+  | 'analyst';
+
+interface ProgressSnapshot {
+  running: boolean;
+  scanned: number;
+  total: number;
+  lastCompletedAt: number | null;
+  lastError: string | null;
+}
+
+export default function App() {
+  const [page, setPage] = useState<PageId>('dashboard');
+  const [pumpInvestTab, setPumpInvestTab] = useState<PumpInvestTab>('pump');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settings, setSettings] = useState<ScannerSettings>(() => {
+    try {
+      const cached = localStorage.getItem('binance_scanner_settings');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultSettings();
+  });
+  const [results, setResults] = useState<UnifiedScanResult[]>(() => {
+    try {
+      const cached = localStorage.getItem('binance_scanner_results');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [watchlist, setWatchlist] = useState<string[]>(() => {
+    try {
+      const cached = localStorage.getItem('binance_scanner_watchlist');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [alerts, setAlerts] = useState<AlertLogEntry[]>([]);
+  const [signalHistory, setSignalHistory] = useState<SignalHistoryEntry[]>([]);
+  const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(
+    null
+  );
+  const [progress, setProgress] = useState<ProgressSnapshot>({
+    running: false,
+    scanned: 0,
+    total: 0,
+    lastCompletedAt: null,
+    lastError: null,
+  });
+
+  const [selectedSymbol, setSelectedSymbol] = useState<string>('BTCUSDT');
+  const [inspectedSymbol, setInspectedSymbol] = useState<string | null>(null);
+  const [analystSymbol, setAnalystSymbol] = useState<string>('BTCUSDT');
+  const [chartTimeframe, setChartTimeframe] = useState<Timeframe>('1h');
+  const [activeStrategyTab, setActiveStrategyTab] = useState<
+    StrategyId | 'all' | 'watchlist'
+  >('all');
+  const [cardsDependableOnly, setCardsDependableOnly] = useState(false);
+  const [cardsSort, setCardsSort] = useState<
+    'reliability' | 'totalScore' | 'ignition' | 'volume'
+  >('reliability');
+  const [cardSearch, setCardSearch] = useState('');
+  const [visibleCardsCount, setVisibleCardsCount] = useState(24);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [lastLiveTickAt, setLastLiveTickAt] = useState<number | null>(null);
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  const [liveToasts, setLiveToasts] = useState<AlertLogEntry[]>([]);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('scanner_inapp_sound') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const seenAlertIdsRef = useRef<Set<string> | null>(null);
+
+  const lang: Language = settings?.language || 'ar';
+  const dict = t(lang);
+  const isAr = lang === 'ar';
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  const processIncomingAlerts = useCallback(
+    (incoming: AlertLogEntry[]) => {
+      setAlerts(incoming);
+      if (seenAlertIdsRef.current === null) {
+        seenAlertIdsRef.current = new Set(incoming.map((a) => a.id));
+        return;
+      }
+      const fresh = incoming.filter(
+        (a) => !seenAlertIdsRef.current!.has(a.id) && a.symbol !== 'SYSTEM'
+      );
+      for (const a of incoming) seenAlertIdsRef.current.add(a.id);
+
+      if (fresh.length > 0) {
+        setLiveToasts((prev) => [...fresh.slice(0, 3), ...prev].slice(0, 3));
+        if (page !== 'alerts') {
+          setUnreadAlerts((n) => n + fresh.length);
+        }
+        if (soundEnabled) {
+          try {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext: typeof AudioContext })
+                .webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(740, ctx.currentTime);
+              osc.frequency.setValueAtTime(988, ctx.currentTime + 0.09);
+              gain.gain.setValueAtTime(0.06, ctx.currentTime);
+              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.26);
+            }
+          } catch {
+            // Browser autoplay policy may block audio before interaction
+          }
+        }
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          const top = fresh[0];
+          try {
+            new Notification(`${top.symbol} · ${top.alertType}`, {
+              body: `${top.statusAtAlert} (${top.score}/100)`,
+            });
+          } catch {
+            // Ignore Notification errors
+          }
+        }
+      }
+    },
+    [page, soundEnabled]
+  );
+
+  const fetchAllData = useCallback(async () => {
+    try {
+      const [settingsRes, scanRes, diagRes, alertsRes] = await Promise.all([
+        safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
+        safeFetchJson<{
+          results: UnifiedScanResult[];
+          progress: ProgressSnapshot;
+          watchlist: string[];
+        }>('/api/scan/results', undefined, 4000),
+        safeFetchJson<{
+          diagnostics: ConnectionDiagnostics;
+          progress?: ProgressSnapshot;
+        }>('/api/diagnostics', undefined, 4000),
+        safeFetchJson<{
+          alerts: AlertLogEntry[];
+          signalHistory: SignalHistoryEntry[];
+        }>('/api/alerts', undefined, 4000),
+      ]);
+
+      if (settingsRes.ok && settingsRes.data?.settings) {
+        setSettings(settingsRes.data.settings);
+        try {
+          localStorage.setItem(
+            'binance_scanner_settings',
+            JSON.stringify(settingsRes.data.settings)
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      if (scanRes.ok && scanRes.data) {
+        if (Array.isArray(scanRes.data.results) && scanRes.data.results.length > 0) {
+          setResults(scanRes.data.results);
+          try {
+            localStorage.setItem(
+              'binance_scanner_results',
+              JSON.stringify(scanRes.data.results.slice(0, 100))
+            );
+          } catch {
+            // ignore
+          }
+        }
+        if (scanRes.data.progress) {
+          setProgress(scanRes.data.progress);
+        }
+        if (Array.isArray(scanRes.data.watchlist)) {
+          setWatchlist(scanRes.data.watchlist);
+        }
+        if (
+          scanRes.data.results?.length &&
+          !scanRes.data.results.some((x: UnifiedScanResult) => x.symbol === selectedSymbol)
+        ) {
+          setSelectedSymbol(scanRes.data.results[0].symbol);
+        }
+      }
+
+      if (diagRes.ok && diagRes.data) {
+        if (diagRes.data.diagnostics) setDiagnostics(diagRes.data.diagnostics);
+        if (diagRes.data.progress) setProgress(diagRes.data.progress);
+      }
+
+      if (alertsRes.ok && alertsRes.data) {
+        if (Array.isArray(alertsRes.data.alerts)) {
+          processIncomingAlerts(alertsRes.data.alerts);
+        }
+        if (Array.isArray(alertsRes.data.signalHistory)) {
+          setSignalHistory(alertsRes.data.signalHistory);
+        }
+      }
+    } catch {
+      // Handled by diagnostics display
+    }
+  }, [selectedSymbol, processIncomingAlerts]);
+
+  useEffect(() => {
+    fetchAllData();
+    const poll = setInterval(fetchAllData, 10_000);
+    return () => clearInterval(poll);
+  }, [fetchAllData]);
+
+  // Real-time Server-Sent Events subscription for instant live price & ladder updates
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/stream');
+
+    es.onopen = () => setSseConnected(true);
+    es.onerror = () => setSseConnected(false);
+
+    es.addEventListener('ticks', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          ts: number;
+          ticks: Array<{
+            symbol: string;
+            price: number;
+            priceChangePercent: number;
+            quoteVolume: number;
+            updatedAt: number;
+            distanceToEntryPct: number;
+            entryProximityAr: string;
+            entryProximityEn: string;
+            ladderPhase: UnifiedScanResult['ignition']['ladderPhase'];
+            ladderLabelAr: string;
+            ladderLabelEn: string;
+            ladderProgressPct: number;
+            spreadPct: number | null;
+            orderbookBuyPct: number | null;
+            bestBid?: number;
+            bestAsk?: number;
+          }>;
+          progress?: ProgressSnapshot;
+        };
+        setSseConnected(true);
+        setLastLiveTickAt(data.ts || Date.now());
+        if (data.progress) setProgress(data.progress);
+        if (Array.isArray(data.ticks) && data.ticks.length > 0) {
+          const tickMap = new Map(data.ticks.map((tItem) => [tItem.symbol, tItem]));
+          setResults((prev) =>
+            prev.map((r) => {
+              const tk = tickMap.get(r.symbol);
+              if (!tk) return r;
+              return {
+                ...r,
+                price: tk.price,
+                priceChangePercent: tk.priceChangePercent,
+                quoteVolume: tk.quoteVolume,
+                updatedAt: tk.updatedAt,
+                ignition: {
+                  ...r.ignition,
+                  distanceToEntryPct: tk.distanceToEntryPct,
+                  entryProximityAr: tk.entryProximityAr,
+                  entryProximityEn: tk.entryProximityEn,
+                  ladderPhase: tk.ladderPhase,
+                  ladderLabelAr: tk.ladderLabelAr,
+                  ladderLabelEn: tk.ladderLabelEn,
+                  ladderProgressPct: tk.ladderProgressPct,
+                  spreadPct: tk.spreadPct,
+                  orderbookBuyPct: tk.orderbookBuyPct,
+                  bestBid: tk.bestBid ?? r.ignition.bestBid,
+                  bestAsk: tk.bestAsk ?? r.ignition.bestAsk,
+                },
+              };
+            })
+          );
+        }
+      } catch {
+        // Ignore malformed SSE event
+      }
+    });
+
+    es.addEventListener('scan_update', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          results?: UnifiedScanResult[];
+          progress?: ProgressSnapshot;
+          alerts?: AlertLogEntry[];
+        };
+        if (Array.isArray(data.results)) setResults(data.results);
+        if (data.progress) setProgress(data.progress);
+        if (Array.isArray(data.alerts)) processIncomingAlerts(data.alerts);
+      } catch {
+        // Ignore malformed SSE scan update
+      }
+    });
+
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [processIncomingAlerts]);
+
+  // 1-second clock for accurate auto-scan countdown
+  useEffect(() => {
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Global Quick-Jump shortcut (Ctrl+K / Cmd+K)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      } else if (e.key === 'Escape' && commandOpen) {
+        setCommandOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [commandOpen]);
+
+  const handleRunScan = async () => {
+    setScanError(null);
+    setProgress((p) => ({ ...p, running: true, scanned: 0, lastError: null }));
+    try {
+      // 1. Try Express backend API first
+      const res = await safeFetchJson<{ ok: boolean; error?: string }>(
+        '/api/scan/run',
+        { method: 'POST' },
+        4000
+      );
+
+      if (res.ok && res.data && res.data.ok) {
+        await fetchAllData();
+        return;
+      }
+
+      // 2. Direct client-side Binance scan fallback (works 100% on GitHub Pages & static hosting)
+      const currentSettings = settings || createDefaultSettings();
+      const clientResults = await runClientScan(
+        currentSettings,
+        (scanned, total) => {
+          setProgress({
+            running: true,
+            scanned,
+            total,
+            lastCompletedAt: null,
+            lastError: null,
+          });
+        }
+      );
+
+      setResults(clientResults);
+      setProgress({
+        running: false,
+        scanned: clientResults.length,
+        total: clientResults.length,
+        lastCompletedAt: Date.now(),
+        lastError: null,
+      });
+
+      if (
+        clientResults.length > 0 &&
+        !clientResults.some((x) => x.symbol === selectedSymbol)
+      ) {
+        setSelectedSymbol(clientResults[0].symbol);
+      }
+
+      try {
+        localStorage.setItem(
+          'binance_scanner_results',
+          JSON.stringify(clientResults.slice(0, 100))
+        );
+      } catch {
+        // ignore
+      }
+    } catch (err) {
+      setProgress((p) => ({ ...p, running: false }));
+      setScanError(err instanceof Error ? err.message : 'Scan request failed');
+    }
+  };
+
+  // If running on static host / GitHub Pages and no results are cached, auto-start first scan after 1.2s
+  const initialClientScanTriggeredRef = useRef(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!initialClientScanTriggeredRef.current && results.length === 0 && !progress.running) {
+        initialClientScanTriggeredRef.current = true;
+        handleRunScan();
+      }
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [results.length, progress.running]);
+
+  const handleStopScan = async () => {
+    setProgress((p) => ({ ...p, running: false }));
+    await safeFetchJson('/api/scan/stop', { method: 'POST' }, 3000);
+    await fetchAllData();
+  };
+
+  const handleUpdateSettings = async (patch: Partial<ScannerSettings>) => {
+    const current = settings || createDefaultSettings();
+    const updated: ScannerSettings = {
+      ...current,
+      ...patch,
+    };
+    setSettings(updated);
+    try {
+      localStorage.setItem('binance_scanner_settings', JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+
+    const res = await safeFetchJson<{ ok: boolean; settings: ScannerSettings; error?: string }>(
+      '/api/settings',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      },
+      5000
+    );
+
+    if (res.ok && res.data?.settings) {
+      setSettings(res.data.settings);
+    }
+    await fetchAllData();
+  };
+
+  const handleToggleWatchlist = async (symbol: string) => {
+    setWatchlist((prev) => {
+      const next = prev.includes(symbol)
+        ? prev.filter((s) => s !== symbol)
+        : [...prev, symbol];
+      try {
+        localStorage.setItem('binance_scanner_watchlist', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+
+    const res = await safeFetchJson<{ ok: boolean; watchlist: string[] }>(
+      '/api/watchlist/toggle',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol }),
+      },
+      3000
+    );
+    if (res.ok && res.data?.watchlist) {
+      setWatchlist(res.data.watchlist);
+    }
+  };
+
+  const handleOpenChart = (symbol: string, tf?: Timeframe) => {
+    setSelectedSymbol(symbol);
+    if (tf) setChartTimeframe(tf);
+    setPage('chart');
+  };
+
+  const handleUpdateScalpTimeframe = async (tf: Timeframe) => {
+    if (!settings) return;
+    await handleUpdateSettings({
+      timeframes: {
+        ...settings.timeframes,
+        scalping: tf,
+      },
+    });
+    await handleRunScan();
+  };
+
+  const handleToggleScheduler = async (pause: boolean) => {
+    await safeFetchJson(
+      pause ? '/api/scheduler/pause' : '/api/scheduler/resume',
+      { method: 'POST' },
+      3000
+    );
+    await fetchAllData();
+  };
+
+  const handleClearAlerts = async () => {
+    setAlerts([]);
+    await safeFetchJson('/api/alerts', { method: 'DELETE' }, 3000);
+    await fetchAllData();
+  };
+
+  // Dashboard Metrics
+  const kpis = useMemo(() => {
+    const ignitionEntriesCount = results.filter(
+      (r) => r.ignition?.stage === 'ignition_entry'
+    ).length;
+    const explodingScalpsCount = results.filter(
+      (r) =>
+        r.scalpingExplosion?.phase === 'exploding_now' ||
+        r.scalpingExplosion?.phase === 'ignition_starting' ||
+        r.ignition?.stage === 'ignition_entry'
+    ).length;
+    const explosionCount = results.filter((r) => r.explosion.score >= 55).length;
+    const preBreakoutCount = results.filter(
+      (r) =>
+        r.preBreakout.score >= 60 ||
+        r.ignition?.stage === 'pre_ignition' ||
+        r.earlyDetection.classification === 'Near Breakout' ||
+        r.earlyDetection.classification === 'Building Momentum'
+    ).length;
+    const momentumCount = results.filter((r) => r.momentum.score >= 60).length;
+    const mtfCount = results.filter((r) => r.mtf.aligned).length;
+    const unusualVolCount = results.filter((r) => r.unusualVolume).length;
+    const bullishCount = results.filter((r) => r.priceChangePercent > 0).length;
+    const bullishBreadthPct =
+      results.length > 0 ? Math.round((bullishCount / results.length) * 100) : 0;
+    const avgRsi =
+      results.length > 0
+        ? results.reduce((acc, r) => acc + r.primaryIndicators.rsi, 0) /
+          results.length
+        : 0;
+    const topGainer =
+      results.length > 0
+        ? results.reduce(
+            (best, cur) =>
+              cur.priceChangePercent > best.priceChangePercent ? cur : best,
+            results[0]
+          )
+        : null;
+    const prePumpCount = results.filter(
+      (r) =>
+        r.pumpCandidate &&
+        !r.pumpCandidate.alreadyExtended &&
+        (r.pumpCandidate.stage === 'imminent_pump_setup' ||
+          r.pumpCandidate.score >= 68)
+    ).length;
+    const investReadyCount = results.filter(
+      (r) =>
+        r.investmentOutlook &&
+        (r.investmentOutlook.horizons['1m'].score >= 65 ||
+          r.investmentOutlook.horizons['2m'].score >= 65 ||
+          r.investmentOutlook.horizons['1y'].score >= 65)
+    ).length;
+    const eliteCount = results.filter(
+      (r) =>
+        (r.reliabilityScore ?? 0) >= 65 &&
+        r.riskLevel !== 'high' &&
+        r.ignition?.stage !== 'late_chasing' &&
+        r.earlyDetection.classification !== 'Failed Breakout'
+    ).length;
+    return {
+      monitored: results.length,
+      eliteCount,
+      ignitionEntriesCount,
+      explodingScalpsCount,
+      prePumpCount,
+      investReadyCount,
+      explosionCount,
+      preBreakoutCount,
+      momentumCount,
+      mtfCount,
+      unusualVolCount,
+      bullishBreadthPct,
+      avgRsi,
+      topGainer,
+    };
+  }, [results]);
+
+  const topPrePump = useMemo(() => {
+    return results
+      .filter((r) => r.pumpCandidate && !r.pumpCandidate.alreadyExtended)
+      .sort((a, b) => (b.pumpCandidate?.score ?? 0) - (a.pumpCandidate?.score ?? 0))
+      .slice(0, 3);
+  }, [results]);
+
+  const topInvestLeaders = useMemo(() => {
+    const pickBest = (hid: '1m' | '2m' | '1y') =>
+      results
+        .filter((r) => Boolean(r.investmentOutlook))
+        .sort(
+          (a, b) =>
+            (b.investmentOutlook?.horizons[hid].score ?? 0) -
+            (a.investmentOutlook?.horizons[hid].score ?? 0)
+        )
+        .slice(0, 2);
+
+    return {
+      '1m': pickBest('1m'),
+      '2m': pickBest('2m'),
+      '1y': pickBest('1y'),
+    };
+  }, [results]);
+
+  const topExplodingScalps = useMemo(() => {
+    return results
+      .filter(
+        (r) =>
+          r.ignition?.stage === 'ignition_entry' ||
+          r.ignition?.stage === 'pre_ignition' ||
+          (r.scalpingExplosion &&
+            (r.scalpingExplosion.phase === 'exploding_now' ||
+              r.scalpingExplosion.phase === 'ignition_starting' ||
+              r.scalpingExplosion.score >= 55))
+      )
+      .sort((a, b) => {
+        const aRank =
+          a.ignition?.stage === 'ignition_entry'
+            ? 2
+            : a.ignition?.stage === 'pre_ignition'
+              ? 1
+              : 0;
+        const bRank =
+          b.ignition?.stage === 'ignition_entry'
+            ? 2
+            : b.ignition?.stage === 'pre_ignition'
+              ? 1
+              : 0;
+        if (bRank !== aRank) return bRank - aRank;
+        const relDiff =
+          (b.reliabilityScore ?? b.totalScore) -
+          (a.reliabilityScore ?? a.totalScore);
+        if (relDiff !== 0) return relDiff;
+        return (
+          Math.max(b.ignition?.score ?? 0, b.scalpingExplosion?.score ?? 0) -
+          Math.max(a.ignition?.score ?? 0, a.scalpingExplosion?.score ?? 0)
+        );
+      })
+      .slice(0, 6);
+  }, [results]);
+
+  const topReliableSetups = useMemo(() => {
+    return [...results].sort(compareSignalsDescending).slice(0, 10);
+  }, [results]);
+
+  // Filtered Cards for Cards View (virtualized via visibleCardsCount)
+  const filteredCards = useMemo(() => {
+    const q = cardSearch.trim().toUpperCase();
+    const watchSet = new Set(watchlist);
+    const minScore = settings?.minScoreFilter ?? 0;
+
+    const list = results.filter((r) => {
+      if (q && !r.symbol.includes(q)) return false;
+      if (r.totalScore < minScore) return false;
+      if (cardsDependableOnly) {
+        if (
+          (r.reliabilityScore ?? r.totalScore) < 65 ||
+          r.riskLevel === 'high' ||
+          r.ignition?.stage === 'late_chasing' ||
+          r.earlyDetection.classification === 'Failed Breakout'
+        ) {
+          return false;
+        }
+      }
+      if (activeStrategyTab === 'watchlist') return watchSet.has(r.symbol);
+      if (activeStrategyTab === 'scalpingExplosion')
+        return (r.scalpingExplosion?.score ?? 0) >= 45;
+      if (activeStrategyTab === 'explosion') return r.explosion.score >= 35;
+      if (activeStrategyTab === 'preBreakout') return r.preBreakout.score >= 40;
+      if (activeStrategyTab === 'momentum') return r.momentum.score >= 45;
+      if (activeStrategyTab === 'scalping') return r.scalping.score >= 45;
+      if (activeStrategyTab === 'breakout') return r.breakout.score >= 45;
+      if (activeStrategyTab === 'mtf') return r.mtf.aligned;
+      if (activeStrategyTab === 'earlyDetection')
+        return r.earlyDetection.score >= 40;
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      if (cardsSort === 'reliability') {
+        return compareSignalsDescending(a, b);
+      }
+      if (cardsSort === 'ignition') {
+        return (
+          Math.max(b.ignition?.score ?? 0, b.scalpingExplosion?.score ?? 0) -
+          Math.max(a.ignition?.score ?? 0, a.scalpingExplosion?.score ?? 0)
+        );
+      }
+      if (cardsSort === 'volume') {
+        return b.quoteVolume - a.quoteVolume;
+      }
+      if (activeStrategyTab === 'scalpingExplosion')
+        return (
+          (b.scalpingExplosion?.score ?? 0) - (a.scalpingExplosion?.score ?? 0)
+        );
+      if (activeStrategyTab === 'explosion')
+        return b.explosion.score - a.explosion.score;
+      if (activeStrategyTab === 'preBreakout')
+        return b.preBreakout.score - a.preBreakout.score;
+      if (activeStrategyTab === 'momentum')
+        return b.momentum.score - a.momentum.score;
+      if (activeStrategyTab === 'scalping')
+        return b.scalping.score - a.scalping.score;
+      if (activeStrategyTab === 'breakout')
+        return b.breakout.score - a.breakout.score;
+      if (activeStrategyTab === 'mtf') return b.mtf.score - a.mtf.score;
+      if (activeStrategyTab === 'earlyDetection')
+        return b.earlyDetection.score - a.earlyDetection.score;
+      return b.totalScore - a.totalScore;
+    });
+  }, [
+    results,
+    cardSearch,
+    activeStrategyTab,
+    watchlist,
+    settings?.minScoreFilter,
+    cardsDependableOnly,
+    cardsSort,
+  ]);
+
+  const availableSymbols = useMemo(() => {
+    if (results.length > 0) return results.map((r) => r.symbol);
+    return [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'XRPUSDT',
+      'BNBUSDT',
+      'DOGEUSDT',
+      'ADAUSDT',
+      'SUIUSDT',
+      'AVAXUSDT',
+      'LINKUSDT',
+      'NEARUSDT',
+      'RENDERUSDT',
+      'PEPEUSDT',
+      'SHIBUSDT',
+      'LTCUSDT',
+      'DOTUSDT',
+      'FETUSDT',
+      'INJUSDT',
+      'APTUSDT',
+      'ARBUSDT',
+    ];
+  }, [results]);
+
+  const navGroups: Array<{
+    groupLabel: string;
+    items: Array<{
+      id: PageId;
+      label: string;
+      icon: React.FC<{ className?: string }>;
+    }>;
+  }> = [
+    {
+      groupLabel: isAr ? 'رادارات الفرص' : 'Opportunity Radars',
+      items: [
+        { id: 'dashboard', label: dict.navDashboard, icon: LayoutDashboard },
+        { id: 'pumpInvest', label: dict.navPumpInvest, icon: Rocket },
+        { id: 'explodingScalps', label: dict.navExplodingScalps, icon: Flame },
+        { id: 'early', label: dict.navEarly, icon: Activity },
+      ],
+    },
+    {
+      groupLabel: isAr ? 'السوق والتحليل' : 'Market & Analysis',
+      items: [
+        { id: 'analyst', label: dict.navAnalyst, icon: Sparkles },
+        { id: 'cards', label: dict.navCards, icon: Compass },
+        { id: 'ranking', label: dict.navRanking, icon: Table2 },
+        { id: 'chart', label: dict.navChart, icon: LineChart },
+        { id: 'backtest', label: dict.navBacktest, icon: BarChart3 },
+      ],
+    },
+    {
+      groupLabel: isAr ? 'التنبيهات والنظام' : 'Alerts & System',
+      items: [
+        { id: 'alerts', label: dict.navAlerts, icon: Bell },
+        { id: 'settings', label: dict.navSettings, icon: Settings },
+      ],
+    },
+  ];
+
+  const topNavItems: Array<{ id: PageId; label: string }> = [
+    { id: 'dashboard', label: dict.navDashboard },
+    { id: 'analyst', label: dict.navAnalyst },
+    { id: 'pumpInvest', label: dict.navPumpInvest },
+    { id: 'explodingScalps', label: dict.navExplodingScalps },
+    { id: 'cards', label: dict.navCards },
+    { id: 'chart', label: dict.navChart },
+  ];
+
+  const progressPct =
+    progress.total > 0
+      ? Math.min(100, Math.round((progress.scanned / progress.total) * 100))
+      : 0;
+
+  return (
+    <div className="min-h-screen bg-[#060A13] text-[#E6EDF7] flex flex-col">
+      {/* Top Bar Contract: 3 clean zones (Brand wordmark — concise nav links — 1 primary CTA) */}
+      <header className="sticky top-0 z-30 bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-4 lg:px-6 h-14 flex items-center justify-between gap-8">
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="lg:hidden p-1.5 rounded-lg border border-[#1B2942] text-slate-300"
+            aria-label="Menu"
+          >
+            {mobileMenuOpen ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <Menu className="w-4 h-4" />
+            )}
+          </button>
+          <a
+            href="#dashboard"
+            onClick={(e) => {
+              e.preventDefault();
+              setPage('dashboard');
+            }}
+            className="text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            BINANCE SMART <span className="text-[#F0B90B]">SCANNER AI</span>
+          </a>
+        </div>
+
+        <nav className="hidden xl:flex items-center gap-6 text-xs font-medium text-slate-400">
+          {topNavItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPage(item.id)}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
+                page === item.id
+                  ? 'text-[#F0B90B] underline underline-offset-8 decoration-[#F0B90B]'
+                  : ''
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {progress.running ? (
+            <button
+              type="button"
+              onClick={handleStopScan}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#EF4444] text-white font-bold text-xs whitespace-nowrap shrink-0"
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>{dict.stopScan}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRunScan}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{dict.scanNow}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex-1 flex">
+        {/* Sidebar Navigation (3 Modern Domains) */}
+        <aside
+          className={`${
+            mobileMenuOpen ? 'fixed inset-y-14 start-0 z-20 block' : 'hidden'
+          } lg:block w-60 shrink-0 bg-[#080D18] border-e border-[#1B2942] p-4 space-y-5`}
+        >
+          <div className="space-y-5">
+            {navGroups.map((group) => (
+              <div key={group.groupLabel} className="space-y-1">
+                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  {group.groupLabel}
+                </div>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = page === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setPage(item.id);
+                        if (item.id === 'alerts') setUnreadAlerts(0);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#121D33] text-[#F0B90B] border border-[#243759]'
+                          : 'text-slate-400 hover:text-white hover:bg-[#0D1424]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.id === 'alerts' && unreadAlerts > 0 && (
+                        <span className="font-mono text-[11px] font-bold text-[#F0B90B]">
+                          +{unreadAlerts}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          {/* Workspace Language & Quick Telemetry */}
+          <div className="pt-4 border-t border-[#1E2D47] space-y-3 text-xs">
+            <button
+              type="button"
+              onClick={() =>
+                settings &&
+                handleUpdateSettings({
+                  language: lang === 'ar' ? 'en' : 'ar',
+                })
+              }
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#0D1424] border border-[#1E2D47] text-slate-300 hover:text-white"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Globe className="w-3.5 h-3.5 text-[#3B82F6]" />
+                <span>{isAr ? 'اللغة' : 'Language'}</span>
+              </span>
+              <span className="font-semibold text-[#F0B90B]">
+                {dict.langSwitch}
+              </span>
+            </button>
+
+            <div className="px-1 space-y-1.5 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between">
+                <span>Binance</span>
+                <span
+                  className={
+                    diagnostics?.binanceRestConnected
+                      ? 'text-[#10B981]'
+                      : 'text-[#EF4444]'
+                  }
+                >
+                  {diagnostics?.binanceRestConnected
+                    ? diagnostics.binanceWsConnected
+                      ? 'WS + REST'
+                      : 'REST'
+                    : dict.disconnected}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Telegram</span>
+                <span
+                  className={
+                    diagnostics?.telegramTokenConfigured &&
+                    settings?.telegram.enabled
+                      ? 'text-[#10B981]'
+                      : 'text-slate-500'
+                  }
+                >
+                  {diagnostics?.telegramTokenConfigured
+                    ? settings?.telegram.enabled
+                      ? dict.active
+                      : dict.paused
+                    : dict.notConfigured}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{dict.lastUpdate}</span>
+                <span className="font-mono tabular-nums text-slate-300">
+                  {diagnostics?.lastScanCompletedAt
+                    ? formatDateTime(diagnostics.lastScanCompletedAt, lang)
+                    : '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Viewport */}
+        <main className="flex-1 min-w-0 p-4 lg:p-6 space-y-5 max-w-[1440px]">
+          {/* Workspace Live Stream Bar & Analytical Disclaimer */}
+          <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="text-[#F0B90B] font-bold me-1.5">
+                {dict.disclaimerTitle}
+              </span>
+              <span className="text-slate-400">{dict.disclaimerBody}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono tabular-nums text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                <Radio
+                  className={`w-3.5 h-3.5 ${
+                    sseConnected ? 'text-[#10B981]' : 'text-slate-500'
+                  }`}
+                />
+                <span>
+                  {sseConnected
+                    ? isAr
+                      ? 'بث حي مباشر'
+                      : 'Live Stream'
+                    : isAr
+                      ? 'تحديث دوري'
+                      : 'Polling'}
+                </span>
+                {lastLiveTickAt && (
+                  <span className="text-slate-500">
+                    ({new Date(lastLiveTickAt).toLocaleTimeString()})
+                  </span>
+                )}
+              </span>
+
+              {diagnostics?.nextScheduledScanAt && !diagnostics.schedulerPaused && (
+                <span className="text-slate-400">
+                  {isAr ? 'الفحص التالي:' : 'Next Scan:'}{' '}
+                  <span className="text-[#F0B90B] font-semibold">
+                    {(() => {
+                      const sec = Math.max(
+                        0,
+                        Math.ceil((diagnostics.nextScheduledScanAt - nowTickMs) / 1000)
+                      );
+                      const m = Math.floor(sec / 60);
+                      const s = sec % 60;
+                      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+                    })()}
+                  </span>
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandQuery('');
+                  setCommandOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#1B2942] bg-[#060A13] hover:border-[#F0B90B]/60 text-slate-300 font-sans text-[11px]"
+              >
+                <Search className="w-3 h-3 text-[#F0B90B]" />
+                <span>{isAr ? 'انتقال سريع' : 'Quick Jump'}</span>
+                <kbd className="text-[10px] text-slate-500 font-mono hidden sm:inline">
+                  ⌘K
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleToggleScheduler(!diagnostics?.schedulerPaused)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1E2D47] bg-[#060A13] hover:border-[#324B75] text-slate-200 font-sans text-[11px]"
+              >
+                {diagnostics?.schedulerPaused ? (
+                  <>
+                    <Play className="w-3 h-3 text-[#10B981]" />
+                    <span>{isAr ? 'استئناف التلقائي' : 'Resume Auto'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3 h-3 text-[#F0B90B]" />
+                    <span>{isAr ? 'إيقاف مؤقت' : 'Pause Auto'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {(progress.running || scanError || progress.lastError) && (
+            <div className="bg-[#0D1424] border border-[#1E2D47] rounded-xl p-3 space-y-2">
+              {progress.running && (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#F0B90B] font-medium">
+                      {dict.scanning} ({progress.scanned} / {progress.total || '...'})
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-300">
+                      {progressPct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-[#060A13] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#F0B90B] transition-all duration-200"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </>
+              )}
+              {(scanError || progress.lastError) && (
+                <div className="text-xs text-[#EF4444]">
+                  {scanError || progress.lastError}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PAGE 1: DASHBOARD */}
+          {page === 'dashboard' && (
+            <div className="space-y-5">
+              {/* Institutional Market Regime & Breadth Strip */}
+              {results.length > 0 && (
+                <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 grid grid-cols-2 lg:grid-cols-4 gap-4 items-center text-xs">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-slate-400">
+                      <span>{isAr ? 'اتساع السوق (24س)' : 'Market Breadth (24h)'}</span>
+                      <span className="font-mono tabular-nums font-bold text-white">
+                        {kpis.bullishBreadthPct}% {isAr ? 'صاعد' : 'Bull'}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-[#EF4444]/40 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#10B981] transition-all"
+                        style={{ width: `${kpis.bullishBreadthPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-slate-400">
+                      {isAr ? 'متوسط RSI السوق' : 'Market Avg RSI'}
+                    </div>
+                    <div className="font-mono tabular-nums text-sm font-bold text-white mt-0.5">
+                      {kpis.avgRsi.toFixed(1)}{' '}
+                      <span
+                        className={`text-[11px] font-sans font-semibold ${
+                          kpis.avgRsi >= 55
+                            ? 'text-[#10B981]'
+                            : kpis.avgRsi <= 40
+                              ? 'text-[#EF4444]'
+                              : 'text-[#F0B90B]'
+                        }`}
+                      >
+                        {kpis.avgRsi >= 55
+                          ? isAr
+                            ? 'زخم إيجابي'
+                            : 'Bullish Regime'
+                          : kpis.avgRsi <= 40
+                            ? isAr
+                              ? 'ضغط بيعي'
+                              : 'Oversold Regime'
+                            : isAr
+                              ? 'توازن محايد'
+                              : 'Neutral / Balanced'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-slate-400">
+                      {isAr ? 'توافق متعدد الأطر (MTF)' : 'MTF Aligned Pairs'}
+                    </div>
+                    <div className="font-mono tabular-nums text-sm font-bold text-[#3B82F6] mt-0.5">
+                      {kpis.mtfCount} / {kpis.monitored}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-slate-400">
+                      {isAr ? 'الأقوى صعوداً (24س)' : 'Top 24h Gainer'}
+                    </div>
+                    {kpis.topGainer ? (
+                      <button
+                        type="button"
+                        onClick={() => setInspectedSymbol(kpis.topGainer!.symbol)}
+                        className="font-mono tabular-nums text-sm font-bold text-[#10B981] hover:underline mt-0.5"
+                      >
+                        {kpis.topGainer.symbol} ({formatPct(kpis.topGainer.priceChangePercent)})
+                      </button>
+                    ) : (
+                      <div className="text-slate-500 mt-0.5">—</div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* 6-KPI Strip */}
+              <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveStrategyTab('all');
+                    setCardsDependableOnly(true);
+                    setCardsSort('reliability');
+                    setPage('cards');
+                  }}
+                  className="text-start bg-[#0B1220] border border-[#10B981]/45 hover:border-[#10B981] rounded-xl p-4 transition-colors"
+                >
+                  <div className="text-xs text-[#10B981] font-medium">
+                    {isAr ? 'الأكثر نجاحاً واعتمادية' : 'Verified Reliable'}
+                  </div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-[#10B981] mt-1.5">
+                    {kpis.eliteCount}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage('explodingScalps')}
+                  className="text-start bg-[#0B1220] border border-[#F0B90B]/40 hover:border-[#F0B90B] rounded-xl p-4 transition-colors"
+                >
+                  <div className="text-xs text-[#F0B90B] font-medium">
+                    {dict.kpiExplodingScalps}
+                  </div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1.5">
+                    {kpis.explodingScalpsCount}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPumpInvestTab('pump');
+                    setPage('pumpInvest');
+                  }}
+                  className="text-start bg-[#0B1220] border border-[#3B82F6]/40 hover:border-[#3B82F6] rounded-xl p-4 transition-colors"
+                >
+                  <div className="text-xs text-[#3B82F6] font-medium">
+                    {isAr ? 'مرشحو البامب القريب' : 'Pre-Pump Setups'}
+                  </div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1.5">
+                    {kpis.prePumpCount}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPumpInvestTab('1y');
+                    setPage('pumpInvest');
+                  }}
+                  className="text-start bg-[#0B1220] border border-[#1B2942] hover:border-[#06B6D4]/60 rounded-xl p-4 transition-colors"
+                >
+                  <div className="text-xs text-slate-400">
+                    {isAr ? 'استثمار (1M / 2M / 1Y)' : 'Invest Ready (1M–1Y)'}
+                  </div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-[#06B6D4] mt-1.5">
+                    {kpis.investReadyCount}
+                  </div>
+                </button>
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+                  <div className="text-xs text-slate-400">{dict.kpiPreBreakout}</div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-[#3B82F6] mt-1.5">
+                    {kpis.preBreakoutCount}
+                  </div>
+                </div>
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+                  <div className="text-xs text-slate-400">{dict.kpiUnusualVol}</div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-[#F0B90B] mt-1.5">
+                    {kpis.unusualVolCount}
+                  </div>
+                </div>
+              </section>
+
+              {/* Live Exploding Scalping & Pre-Ignition Signals Spotlight */}
+              <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-[#F0B90B]" />
+                    <h2 className="text-sm font-bold text-white">
+                      {isAr
+                        ? `إشارات بداية الانفجار ودخول السكالبينغ (${settings?.timeframes.scalping || '5m'}) · جاهز للدخول: ${kpis.ignitionEntriesCount}`
+                        : `Ignition & Exploding Scalping Signals (${settings?.timeframes.scalping || '5m'}) · Entry Ready: ${kpis.ignitionEntriesCount}`}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPage('explodingScalps')}
+                    className="text-xs text-[#F0B90B] hover:underline"
+                  >
+                    {isAr ? 'فتح رادار بداية الانفجار الكامل' : 'Open Full Ignition & Scalp Radar'}
+                  </button>
+                </div>
+
+                {topExplodingScalps.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-3">
+                    {isAr
+                      ? 'لا توجد أزواج في بداية انفجار أو توافق سكالبينغ في المسح الحالي.'
+                      : 'No pairs currently show active ignition or scalping expansion in the latest scan.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {topExplodingScalps.map((r) => {
+                      const se = r.scalpingExplosion;
+                      const ig = r.ignition;
+                      const refs = r.referenceLevels;
+                      const stageColor =
+                        ig?.stage === 'ignition_entry'
+                          ? 'text-[#10B981]'
+                          : ig?.stage === 'pre_ignition'
+                            ? 'text-[#3B82F6]'
+                            : ig?.stage === 'late_chasing'
+                              ? 'text-[#EF4444]'
+                              : 'text-[#F0B90B]';
+                      return (
+                        <article
+                          key={r.symbol}
+                          className="rounded-xl bg-[#080E1B] border border-[#1B2942] hover:border-[#324B75] transition-colors flex flex-col divide-y divide-[#162238]"
+                        >
+                          <div className="p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-sm text-white">
+                                {r.symbol}
+                                {r.reliabilityScore !== undefined && (
+                                  <span className="ms-1.5 font-mono tabular-nums text-[11px] font-semibold text-[#10B981]">
+                                    · {r.reliabilityScore}%
+                                  </span>
+                                )}
+                              </span>
+                              <span className={`text-[11px] font-semibold truncate ${stageColor}`}>
+                                {ig
+                                  ? isAr
+                                    ? ig.stageAr
+                                    : ig.stageEn
+                                  : isAr
+                                    ? se.phaseAr
+                                    : se.phaseEn}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                              <span className="text-base font-bold text-white">
+                                ${formatPrice(r.price)}
+                              </span>
+                              <span className="text-[#10B981]">
+                                {ig
+                                  ? `${ig.alignedStrategiesCount}/${ig.totalStrategies} ${isAr ? 'استراتيجيات' : 'strat'}`
+                                  : formatPct(se.priceExpansionPct)}
+                              </span>
+                            </div>
+
+                            <SignalLadderBar
+                              progressPct={ig?.ladderProgressPct ?? 25}
+                              phase={ig?.ladderPhase}
+                              labelAr={ig?.ladderLabelAr}
+                              labelEn={ig?.ladderLabelEn}
+                              lang={lang}
+                              compact
+                            />
+                          </div>
+
+                          <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums bg-[#060A13]">
+                            <div>
+                              <span className="text-slate-500">{isAr ? 'دخول' : 'Entry'} </span>
+                              <span className="text-[#F0B90B] font-semibold">
+                                ${formatPrice(refs.entryPrice)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500">{isAr ? 'ستوب' : 'SL'} </span>
+                              <span className="text-[#EF4444] font-semibold">
+                                ${formatPrice(refs.stopLoss)}
+                              </span>
+                            </div>
+                            <div className="text-end">
+                              <span className="text-slate-500">TP1 </span>
+                              <span className="text-[#10B981] font-semibold">
+                                ${formatPrice(refs.tp1)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="px-3.5 py-2 flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
+                            <span>Buy: {(ig?.takerBuyPct ?? 50).toFixed(0)}%</span>
+                            <span>Trades: {(ig?.tradesSurgeRatio ?? se.volumeSurgeRatio).toFixed(1)}x</span>
+                            <div className="flex items-center gap-1.5 font-sans">
+                              <button
+                                type="button"
+                                onClick={() => setInspectedSymbol(r.symbol)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#243757] text-slate-200 hover:text-white"
+                              >
+                                <SlidersHorizontal className="w-3 h-3 text-[#3B82F6]" />
+                                <span>{isAr ? 'التفاصيل' : 'Info'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenChart(r.symbol, se.timeframe)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#162238] border border-[#283B5E] text-white hover:bg-[#1E2E4A]"
+                              >
+                                <LineChart className="w-3 h-3 text-[#F0B90B]" />
+                                <span>{isAr ? 'الشارت' : 'Chart'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Pre-Pump Candidates & Multi-Horizon Investment (1M · 2M · 1Y) Spotlight */}
+              <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {/* Pre-Pump Spotlight */}
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Rocket className="w-4 h-4 text-[#F0B90B]" />
+                      <h2 className="text-sm font-bold text-white">
+                        {isAr
+                          ? 'مرشحو البامب القريب (انضغاط + سيولة مسبقة)'
+                          : 'Pre-Pump Candidates (Coiled & Accumulating)'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPumpInvestTab('pump');
+                        setPage('pumpInvest');
+                      }}
+                      className="text-xs text-[#F0B90B] hover:underline"
+                    >
+                      {isAr ? 'عرض الكل' : 'Open Pre-Pump'}
+                    </button>
+                  </div>
+
+                  {topPrePump.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-3">
+                      {isAr
+                        ? 'جاري تحليل التقلبات والسيولة لاكتشاف مرشحي ما قبل البامب.'
+                        : 'Scanning compression & taker flow for coiled pre-pump candidates.'}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#162238] border border-[#162238] rounded-lg bg-[#080E1B] overflow-hidden">
+                      {topPrePump.map((r) => {
+                        const pc = r.pumpCandidate!;
+                        return (
+                          <div
+                            key={r.symbol}
+                            onClick={() => setInspectedSymbol(r.symbol)}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#0D172B] cursor-pointer text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-white flex items-center gap-2">
+                                <span>{r.symbol}</span>
+                                <span className="text-[11px] font-mono text-[#F0B90B]">
+                                  BB P{pc.compressionPercentile} · {pc.volumeAccumulationRatio.toFixed(1)}x
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                {isAr ? pc.stageAr : pc.stageEn}
+                              </div>
+                            </div>
+                            <div className="text-end font-mono tabular-nums shrink-0">
+                              <div className="text-[#10B981] font-bold">
+                                {pc.score}/100
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                ${formatPrice(r.price)}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-Horizon Investment Readiness Spotlight */}
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-[#10B981]" />
+                      <h2 className="text-sm font-bold text-white">
+                        {isAr
+                          ? 'أفضل العملات للاستثمار (شهر · شهرين · عام)'
+                          : 'Investment Readiness Leaders (1M · 2M · 1Y)'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPumpInvestTab('matrix');
+                        setPage('pumpInvest');
+                      }}
+                      className="text-xs text-[#F0B90B] hover:underline"
+                    >
+                      {isAr ? 'مصفوفة الآفاق' : 'Horizon Matrix'}
+                    </button>
+                  </div>
+
+                  {results.every((r) => !r.investmentOutlook) ? (
+                    <div className="text-xs text-slate-400 py-3">
+                      {isAr
+                        ? 'اضغط «فحص الآن» لجلب شموع 1D (حتى 365 يوم) وتقييم آفاق الاستثمار.'
+                        : 'Run a scan to evaluate 1M, 2M, and 1Y investment readiness from 1D Binance history.'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          ['1m', isAr ? 'شهر (1M)' : '1M (30D)', 'text-[#10B981]'],
+                          ['2m', isAr ? 'شهرين (2M)' : '2M (60D)', 'text-[#3B82F6]'],
+                          ['1y', isAr ? 'عام (1Y)' : '1Y (365D)', 'text-[#06B6D4]'],
+                        ] as const
+                      ).map(([hid, label, accent]) => (
+                        <div
+                          key={hid}
+                          className="rounded-lg bg-[#080E1B] border border-[#162238] p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className={`font-bold ${accent}`}>{label}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPumpInvestTab(hid);
+                                setPage('pumpInvest');
+                              }}
+                              className="text-slate-400 hover:text-white"
+                            >
+                              {isAr ? 'المزيد' : 'More'}
+                            </button>
+                          </div>
+                          <div className="space-y-1.5">
+                            {topInvestLeaders[hid].map((r) => {
+                              const ev = r.investmentOutlook!.horizons[hid];
+                              return (
+                                <button
+                                  key={r.symbol}
+                                  type="button"
+                                  onClick={() => setInspectedSymbol(r.symbol)}
+                                  className="w-full flex items-center justify-between text-xs hover:text-[#F0B90B]"
+                                >
+                                  <span className="font-bold text-white truncate">
+                                    {r.symbol}
+                                  </span>
+                                  <span className={`font-mono tabular-nums font-bold ${accent}`}>
+                                    {ev.score}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Top Reliable & Strongest Setups (Descending) + Unusual Volume */}
+              <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                <div className="xl:col-span-2 bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-white">
+                        {isAr
+                          ? 'أقوى الصفقات الأكثر نجاحاً واعتمادية (ترتيب تنازلي)'
+                          : 'Most Reliable & Strongest Setups (Descending)'}
+                      </h2>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {isAr
+                          ? 'مرتبة تنازلياً من الأعلى اعتمادية وتوافقاً نحو الأقوى فنياً'
+                          : 'Ranked descending from highest verified dependability & alignment'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPage('ranking')}
+                      className="text-xs text-[#F0B90B] hover:underline shrink-0"
+                    >
+                      {isAr ? 'عرض الجدول الكامل' : 'Full Ranking Table'}
+                    </button>
+                  </div>
+
+                  {topReliableSetups.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      {progress.running ? dict.scanning : dict.runFirstScan}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-slate-400 border-b border-[#1E2D47]">
+                            <th className="py-2 text-start">#</th>
+                            <th className="py-2 text-start">{dict.pair}</th>
+                            <th className="py-2 text-end">
+                              {isAr ? 'الاعتمادية' : 'Rel %'}
+                            </th>
+                            <th className="py-2 text-end">{dict.totalScore}</th>
+                            <th className="py-2 text-end">
+                              {isAr ? 'توافق' : 'Strat'}
+                            </th>
+                            <th className="py-2 text-end">R:R</th>
+                            <th className="py-2 text-end">{dict.price}</th>
+                            <th className="py-2 text-end">{isAr ? 'الدخول' : 'Entry'}</th>
+                            <th className="py-2 text-end">{isAr ? 'ستوب' : 'SL'}</th>
+                            <th className="py-2 text-end">TP1</th>
+                            <th className="py-2 text-end">TP2</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#152036]">
+                          {topReliableSetups.map((r, idx) => {
+                            const rel = r.reliabilityScore ?? r.totalScore;
+                            const relCol =
+                              rel >= 78
+                                ? 'text-[#10B981]'
+                                : rel >= 65
+                                  ? 'text-[#F0B90B]'
+                                  : 'text-slate-300';
+                            return (
+                              <tr
+                                key={r.symbol}
+                                onClick={() => setInspectedSymbol(r.symbol)}
+                                className="hover:bg-[#131E34] cursor-pointer transition-colors"
+                              >
+                                <td className="py-2.5 font-mono tabular-nums text-slate-400">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2.5 font-bold text-white">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span>{r.symbol}</span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenChart(r.symbol);
+                                      }}
+                                      title={isAr ? 'فتح الشارت' : 'Open Chart'}
+                                      className="text-slate-500 hover:text-[#3B82F6]"
+                                    >
+                                      <LineChart className="w-3 h-3" />
+                                    </button>
+                                    <a
+                                      href={r.binanceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="text-slate-500 hover:text-[#F0B90B]"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  </span>
+                                </td>
+                                <td className={`py-2.5 text-end font-mono tabular-nums font-bold ${relCol}`}>
+                                  {rel}%
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums font-bold text-[#F0B90B]">
+                                  {r.totalScore}/100
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-[#10B981]">
+                                  {r.ignition
+                                    ? `${r.ignition.alignedStrategiesCount}/${r.ignition.totalStrategies}`
+                                    : '—'}
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-slate-200">
+                                  {r.referenceLevels.riskRewardRatio}:1
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-slate-100">
+                                  ${formatPrice(r.price)}
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-[#F0B90B]">
+                                  ${formatPrice(r.referenceLevels.entryPrice)}
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-[#EF4444]">
+                                  ${formatPrice(r.referenceLevels.stopLoss)}
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-[#10B981]">
+                                  ${formatPrice(r.referenceLevels.tp1)}
+                                </td>
+                                <td className="py-2.5 text-end font-mono tabular-nums text-[#06B6D4]">
+                                  ${formatPrice(r.referenceLevels.tp2)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Unusual Volume & Recent Alerts */}
+                <div className="space-y-4">
+                  <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-2.5">
+                    <h3 className="text-sm font-bold text-white">
+                      {dict.unusualVolumePairs}
+                    </h3>
+                    {results
+                      .filter((r) => r.unusualVolume)
+                      .sort(
+                        (a, b) =>
+                          b.primaryIndicators.volumeRatio20 -
+                          a.primaryIndicators.volumeRatio20
+                      )
+                      .slice(0, 5)
+                      .map((r) => (
+                        <button
+                          key={r.symbol}
+                          type="button"
+                          onClick={() => handleOpenChart(r.symbol)}
+                          className="w-full flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-[#060A13] hover:bg-[#131E34] text-xs"
+                        >
+                          <span className="font-bold text-white">{r.symbol}</span>
+                          <span className="font-mono tabular-nums text-[#3B82F6]">
+                            {r.primaryIndicators.volumeRatio20.toFixed(2)}x ·{' '}
+                            {formatCompactUsd(r.quoteVolume)}
+                          </span>
+                        </button>
+                      ))}
+                    {results.filter((r) => r.unusualVolume).length === 0 && (
+                      <div className="text-xs text-slate-500 py-2">
+                        {isAr ? 'لا توجد طفرات حجم مرصودة حالياً.' : 'No unusual volume spikes currently.'}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-white">
+                        {dict.recentAlerts}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setPage('alerts')}
+                        className="text-xs text-[#F0B90B] hover:underline"
+                      >
+                        {isAr ? 'الكل' : 'View All'}
+                      </button>
+                    </div>
+                    {alerts.slice(0, 4).map((a) => (
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-[#060A13] text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">
+                            {a.symbol} · {a.alertType}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {a.statusAtAlert}
+                          </div>
+                        </div>
+                        <span className="font-mono tabular-nums text-[#F0B90B] shrink-0">
+                          {a.score}
+                        </span>
+                      </div>
+                    ))}
+                    {alerts.length === 0 && (
+                      <div className="text-xs text-slate-500 py-2">
+                        {isAr ? 'لا توجد تنبيهات مسجلة بعد.' : 'No alerts logged yet.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Connection Status Summary */}
+              <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+                <div>
+                  <div className="text-slate-400">{dict.binanceRest}</div>
+                  <div
+                    className={`font-semibold mt-1 ${
+                      diagnostics?.binanceRestConnected
+                        ? 'text-[#10B981]'
+                        : 'text-[#EF4444]'
+                    }`}
+                  >
+                    {diagnostics?.binanceRestConnected
+                      ? dict.connected
+                      : dict.disconnected}{' '}
+                    ({diagnostics?.binanceEndpoint?.replace('https://', '') || '—'})
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">{dict.binanceWs}</div>
+                  <div className="font-semibold text-slate-200 mt-1">
+                    {diagnostics?.binanceWsConnected
+                      ? dict.connected
+                      : dict.restFallback}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">{dict.telegramBot}</div>
+                  <div
+                    className={`font-semibold mt-1 ${
+                      diagnostics?.telegramTokenConfigured
+                        ? 'text-[#10B981]'
+                        : 'text-[#F0B90B]'
+                    }`}
+                  >
+                    {diagnostics?.telegramTokenConfigured
+                      ? dict.configured
+                      : dict.notConfigured}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">{dict.schedulerStatus}</div>
+                  <div className="font-semibold text-slate-200 mt-1">
+                    {diagnostics?.schedulerPaused ? dict.paused : dict.active}
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* PAGE: PRE-PUMP & MULTI-HORIZON INVESTMENT */}
+          {page === 'pumpInvest' && (
+            <PumpAndInvestView
+              key={pumpInvestTab}
+              results={results}
+              watchlist={watchlist}
+              lang={lang}
+              initialTab={pumpInvestTab}
+              onToggleWatchlist={handleToggleWatchlist}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              onOpenAnalyst={(sym, tf) => {
+                setAnalystSymbol(sym);
+                if (tf) setChartTimeframe(tf);
+                setPage('analyst');
+              }}
+            />
+          )}
+
+          {/* PAGE: EXPLODING SCALPS RADAR */}
+          {page === 'explodingScalps' && settings && (
+            <ExplodingScalpsView
+              results={results}
+              settings={settings}
+              watchlist={watchlist}
+              lang={lang}
+              scanning={progress.running}
+              onUpdateScalpTimeframe={handleUpdateScalpTimeframe}
+              onToggleWatchlist={handleToggleWatchlist}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              onOpenAnalyst={(sym, tf) => {
+                setAnalystSymbol(sym);
+                if (tf) setChartTimeframe(tf);
+                setPage('analyst');
+              }}
+            />
+          )}
+
+          {/* PAGE 2: SCANNER CARDS */}
+          {page === 'cards' && (
+            <div className="space-y-4">
+              <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['all', dict.allStrategies],
+                        ['scalpingExplosion', dict.scalpingExplosion],
+                        ['earlyDetection', dict.earlyDetection],
+                        ['preBreakout', dict.preBreakout],
+                        ['explosion', dict.explosion],
+                        ['momentum', dict.momentum],
+                        ['scalping', dict.scalping],
+                        ['breakout', dict.breakout],
+                        ['mtf', dict.mtf],
+                        ['watchlist', dict.watchlistOnly],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setActiveStrategyTab(id);
+                          setVisibleCardsCount(24);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+                          activeStrategyTab === id
+                            ? 'bg-[#F0B90B] text-[#060A13] border-[#F0B90B] font-bold'
+                            : 'bg-[#060A13] text-slate-300 border-[#1B2942] hover:border-[#2F466E]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#060A13] border border-[#10B981]/35 text-xs text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={cardsDependableOnly}
+                        onChange={(e) => {
+                          setCardsDependableOnly(e.target.checked);
+                          setVisibleCardsCount(24);
+                        }}
+                        className="accent-[#10B981]"
+                      />
+                      <span>
+                        {isAr ? 'الموثوقة فقط (65%+)' : 'Dependable Only (65%+)'}
+                      </span>
+                    </label>
+
+                    <select
+                      value={cardsSort}
+                      onChange={(e) =>
+                        setCardsSort(
+                          e.target.value as
+                            | 'reliability'
+                            | 'totalScore'
+                            | 'ignition'
+                            | 'volume'
+                        )
+                      }
+                      aria-label="Sort cards"
+                      className="bg-[#060A13] border border-[#1B2942] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                    >
+                      <option value="reliability">
+                        {isAr
+                          ? 'الأكثر نجاحاً ثم الأقوى (تنازلياً)'
+                          : 'Most Reliable → Strongest (Desc)'}
+                      </option>
+                      <option value="totalScore">
+                        {isAr ? 'التقييم الموحد (تنازلياً)' : 'Unified Score (Desc)'}
+                      </option>
+                      <option value="ignition">
+                        {isAr ? 'نقاط الانفجار اللحظي' : 'Ignition Score (Desc)'}
+                      </option>
+                      <option value="volume">
+                        {isAr ? 'سيولة التداول 24س' : '24h Liquidity (Desc)'}
+                      </option>
+                    </select>
+
+                    <div className="relative min-w-[200px]">
+                      <Search className="w-4 h-4 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={cardSearch}
+                        onChange={(e) => setCardSearch(e.target.value)}
+                        placeholder={dict.searchPlaceholder}
+                        className="w-full bg-[#060A13] border border-[#1B2942] rounded-lg ps-9 pe-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-xs text-slate-400">
+                  {isAr
+                    ? `عرض ${Math.min(visibleCardsCount, filteredCards.length)} من أصل ${filteredCards.length} عملة · الترتيب التنازلي مفعل`
+                    : `Showing ${Math.min(visibleCardsCount, filteredCards.length)} of ${filteredCards.length} pairs · Descending sort active`}
+                </div>
+              </div>
+
+              {filteredCards.length === 0 ? (
+                <div className="bg-[#0D1424] border border-[#1E2D47] rounded-xl p-10 text-center text-sm text-slate-400">
+                  {results.length === 0 ? dict.runFirstScan : dict.noResults}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {filteredCards.slice(0, visibleCardsCount).map((coin) => (
+                      <CoinCard
+                        key={coin.symbol}
+                        coin={coin}
+                        lang={lang}
+                        activeStrategy={activeStrategyTab}
+                        isWatchlisted={watchlist.includes(coin.symbol)}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onOpenChart={handleOpenChart}
+                        onInspectSignal={(sym) => setInspectedSymbol(sym)}
+                        onOpenAnalyst={(sym) => {
+                          setAnalystSymbol(sym);
+                          setPage('analyst');
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {visibleCardsCount < filteredCards.length && (
+                    <div className="flex justify-center pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCardsCount((c) => c + 24)}
+                        className="px-5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs font-semibold text-white border border-[#283B5E]"
+                      >
+                        {isAr
+                          ? `عرض 24 عملة إضافية (${filteredCards.length - visibleCardsCount} متبقية)`
+                          : `Load 24 More (${filteredCards.length - visibleCardsCount} remaining)`}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* PAGE 3: RANKING TABLE */}
+          {page === 'ranking' && (
+            <RankingTable
+              results={results}
+              lang={lang}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+            />
+          )}
+
+          {/* PAGE 4: ADVANCED EARLY DETECTION ENGINE */}
+          {page === 'early' && (
+            <EarlyDetectionView
+              results={results}
+              lang={lang}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+            />
+          )}
+
+          {/* PAGE 5: INTERACTIVE CHART & DETAILS */}
+          {page === 'chart' && (
+            <CandlestickWorkspace
+              symbol={selectedSymbol}
+              initialTimeframe={chartTimeframe}
+              coinResult={results.find((r) => r.symbol === selectedSymbol)}
+              availableSymbols={availableSymbols}
+              onSelectSymbol={setSelectedSymbol}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              lang={lang}
+            />
+          )}
+
+          {/* PAGE 6: BACKTESTING */}
+          {page === 'backtest' && (
+            <BacktestView availableSymbols={availableSymbols} lang={lang} />
+          )}
+
+          {/* PAGE 7: ALERTS & TELEGRAM */}
+          {page === 'alerts' && settings && (
+            <AlertsAndTelegramView
+              settings={settings}
+              diagnostics={diagnostics}
+              alerts={alerts}
+              signalHistory={signalHistory}
+              availableSymbols={availableSymbols}
+              lang={lang}
+              onUpdateSettings={handleUpdateSettings}
+              onRefreshAlerts={fetchAllData}
+              onClearAlerts={handleClearAlerts}
+              soundEnabled={soundEnabled}
+              onToggleSound={(val) => {
+                setSoundEnabled(val);
+                try {
+                  localStorage.setItem('scanner_inapp_sound', String(val));
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+            />
+          )}
+
+          {/* PAGE: ANALYST MODE */}
+          {page === 'analyst' && settings && (
+            <AnalystModeView
+              initialSymbol={analystSymbol}
+              availableSymbols={availableSymbols}
+              settings={settings}
+              lang={lang}
+              onOpenChart={handleOpenChart}
+            />
+          )}
+
+          {/* PAGE 8: SETTINGS & API HEALTH */}
+          {page === 'settings' && settings && (
+            <SettingsAndHealthView
+              settings={settings}
+              diagnostics={diagnostics}
+              lang={lang}
+              onUpdateSettings={handleUpdateSettings}
+              onToggleScheduler={handleToggleScheduler}
+              onRefreshDiagnostics={fetchAllData}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Live In-App Alert Toasts */}
+      {liveToasts.length > 0 && (
+        <div className="fixed bottom-4 end-4 z-40 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
+          {liveToasts.map((toast) => (
+            <div
+              key={toast.id}
+              className="bg-[#0D1424] border border-[#F0B90B]/60 rounded-xl p-3 shadow-2xl space-y-1.5 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#F0B90B] truncate">
+                  {toast.symbol} · {toast.alertType}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id))
+                  }
+                  className="text-slate-400 hover:text-white"
+                  aria-label="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="text-slate-200 truncate">{toast.statusAtAlert}</div>
+              <div className="flex items-center justify-between pt-1 font-mono tabular-nums text-[11px]">
+                <span className="text-[#10B981]">
+                  {toast.score}/100 · ${formatPrice(toast.price)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleOpenChart(toast.symbol, toast.timeframe);
+                    setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id));
+                  }}
+                  className="text-[#F0B90B] hover:underline font-sans font-semibold"
+                >
+                  {isAr ? 'فتح الشارت' : 'Open Chart'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Signal Detail Inspector Drawer */}
+      <SignalDetailDrawer
+        coin={results.find((r) => r.symbol === inspectedSymbol) || null}
+        lang={lang}
+        isWatchlisted={inspectedSymbol ? watchlist.includes(inspectedSymbol) : false}
+        onClose={() => setInspectedSymbol(null)}
+        onToggleWatchlist={handleToggleWatchlist}
+        onOpenChart={(sym) => handleOpenChart(sym)}
+        onOpenAnalyst={(sym) => {
+          setAnalystSymbol(sym);
+          setPage('analyst');
+        }}
+      />
+
+      {/* Global Quick-Jump Symbol Palette (Ctrl+K) */}
+      {commandOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center pt-20 px-4"
+          onClick={() => setCommandOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-[#0B1220] border border-[#283B5E] rounded-xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[#1B2942]">
+              <Search className="w-4 h-4 text-[#F0B90B] shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const q = commandQuery.trim().toUpperCase();
+                    const first = results.find((r) => r.symbol.includes(q));
+                    if (first) {
+                      setInspectedSymbol(first.symbol);
+                      setCommandOpen(false);
+                    }
+                  }
+                }}
+                placeholder={
+                  isAr
+                    ? 'اكتب اسم العملة للانتقال السريع (مثال: SOL, BTC, PEPE)...'
+                    : 'Search scanned pairs (e.g. SOL, BTC, PEPE)...'
+                }
+                className="flex-1 bg-transparent text-sm text-white outline-hidden font-mono uppercase"
+              />
+              <button
+                type="button"
+                onClick={() => setCommandOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto divide-y divide-[#152036]">
+              {results
+                .filter((r) =>
+                  r.symbol.includes(commandQuery.trim().toUpperCase())
+                )
+                .slice(0, 12)
+                .map((r) => (
+                  <div
+                    key={r.symbol}
+                    className="flex items-center justify-between px-4 py-2.5 hover:bg-[#131E34] text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectedSymbol(r.symbol);
+                        setCommandOpen(false);
+                      }}
+                      className="flex items-center gap-3 text-start flex-1 min-w-0"
+                    >
+                      <span className="font-bold text-white font-mono">
+                        {r.symbol}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-300">
+                        ${formatPrice(r.price)}
+                      </span>
+                      <span
+                        className={`font-mono tabular-nums ${
+                          r.priceChangePercent >= 0
+                            ? 'text-[#10B981]'
+                            : 'text-[#EF4444]'
+                        }`}
+                      >
+                        {formatPct(r.priceChangePercent)}
+                      </span>
+                      <span className="text-[#F0B90B] font-mono tabular-nums">
+                        {r.totalScore}/100
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleOpenChart(r.symbol, r.scalpingExplosion?.timeframe);
+                        setCommandOpen(false);
+                      }}
+                      className="px-2.5 py-1 rounded bg-[#162238] border border-[#283B5E] text-white hover:bg-[#1E2E4A] shrink-0"
+                    >
+                      {isAr ? 'الشارت' : 'Chart'}
+                    </button>
+                  </div>
+                ))}
+              {results.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  {dict.runFirstScan}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quiet Footer */}
+      <footer className="border-t border-[#1E2D47] px-6 py-4 text-center text-[11px] text-slate-500">
+        BINANCE SMART SCANNER AI ·{' '}
+        {isAr
+          ? 'بيانات سوق عامة للتحليل والمراقبة والمحاكاة فقط — لا توجد أوامر تداول آلية'
+          : 'Public market data for technical monitoring & simulation only — no automated trade execution'}
+      </footer>
+    </div>
+  );
+}
