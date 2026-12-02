@@ -764,6 +764,10 @@ export class PlatformStore {
     if (this.persistenceError) throw this.persistenceError;
   }
 
+  async flushWrites(): Promise<void> {
+    await this.flushPersistence();
+  }
+
   private ensureEnvAdminSeeded(): void {
     if (this.hasAnyAdmin()) return;
     const envUser = process.env.ADMIN_USERNAME?.trim();
