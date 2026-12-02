@@ -1,9 +1,11 @@
-import { Check, Copy, ExternalLink, LineChart, SlidersHorizontal, Sparkles, Star } from 'lucide-react';
+import { Camera, Check, Copy, ExternalLink, LineChart, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, StrategyId, UnifiedScanResult } from '../engine/types.ts';
 import { t } from '../i18n.ts';
 import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
+import { SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 import { SignalLadderBar } from './SignalLadderBar.tsx';
 
 interface CoinCardProps {
@@ -55,6 +57,12 @@ export const CoinCard: React.FC<CoinCardProps> = ({
     } catch {
       // Ignore clipboard failure
     }
+  };
+
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+
+  const handleDownloadSnapshot = () => {
+    setSnapshotOpen(true);
   };
 
   const activeEval =
@@ -182,8 +190,7 @@ export const CoinCard: React.FC<CoinCardProps> = ({
         : 'text-white';
 
   const relScore = coin.reliabilityScore ?? coin.totalScore;
-  const isElite =
-    coin.reliabilityTier === 'elite_dependable' || relScore >= 78;
+  const glowTier = getSetupGlowTier(coin);
   const relColor =
     relScore >= 78
       ? 'text-[#10B981]'
@@ -195,10 +202,14 @@ export const CoinCard: React.FC<CoinCardProps> = ({
 
   return (
     <article
-      className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-colors ${
-        isElite
-          ? 'border-[#10B981]/45 hover:border-[#10B981]/80'
-          : 'border-[#1B2942] hover:border-[#324B75]'
+      className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-all duration-200 ${
+        glowTier === 'elite' && relScore >= 80
+          ? 'pulse-winning-glow'
+          : glowTier === 'elite'
+            ? 'setup-glow-elite'
+            : glowTier === 'verified'
+              ? 'setup-glow-verified'
+              : 'border-[#1B2942] hover:border-[#324B75]'
       }`}
     >
       {/* 1. Identity & Live Price Header */}
@@ -216,6 +227,8 @@ export const CoinCard: React.FC<CoinCardProps> = ({
                 {relScore}% {isAr ? 'اعتمادية' : 'Rel.'}
               </span>
               <span aria-hidden="true">·</span>
+              <SetupImportanceIcon item={coin} lang={lang} size="xs" showLabel />
+              <span aria-hidden="true">·</span>
               <span className={riskColor}>
                 {isAr ? coin.riskLevelAr : coin.riskLevelEn}
               </span>
@@ -228,16 +241,20 @@ export const CoinCard: React.FC<CoinCardProps> = ({
                 </>
               )}
             </div>
-            <div className="flex items-center gap-2 mt-1">
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <SetupImportanceIcon item={coin} lang={lang} size="md" />
               <a
                 href={coin.binanceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-lg font-bold tracking-tight text-white hover:text-[#F0B90B] transition-colors"
+                className="inline-flex items-center gap-2 text-lg font-extrabold tracking-wide text-white hover:text-[#F0B90B] transition-colors"
                 title={dict.openBinance}
               >
-                <span>{coin.symbol}</span>
-                <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                <span className="font-mono bg-[#131D31] px-2.5 py-1 rounded border border-[#233554] text-white shadow-xs inline-block">
+                  {coin.symbol.replace(/USDT$/, '')}
+                  <span className="text-[#F0B90B] text-xs font-semibold ms-1">/USDT</span>
+                </span>
+                <ExternalLink className="w-4 h-4 text-slate-400 shrink-0" />
               </a>
             </div>
           </div>
@@ -266,6 +283,15 @@ export const CoinCard: React.FC<CoinCardProps> = ({
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadSnapshot}
+              title={isAr ? 'لقطة شاشة لاطار الصفقة HD' : 'Download HD Signal Card PNG'}
+              className="p-2 rounded-lg border border-[#1B2942] text-slate-400 hover:text-[#10B981] hover:border-[#324B75] transition-colors"
+            >
+              <Camera className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -527,11 +553,11 @@ export const CoinCard: React.FC<CoinCardProps> = ({
       </div>
 
       {/* 6. Footer Actions */}
-      <div className="px-4 py-3 flex items-center justify-between gap-2 mt-auto">
+      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
         <span className="text-[10px] text-slate-500 font-mono tabular-nums truncate">
           {formatTime(coin.updatedAt, lang)}
         </span>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {onOpenAnalyst && (
             <button
               type="button"
@@ -561,6 +587,75 @@ export const CoinCard: React.FC<CoinCardProps> = ({
           </button>
         </div>
       </div>
+
+      {snapshotOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setSnapshotOpen(false)}
+        >
+          <div
+            className="bg-[#0B1220] border border-[#1E2D47] rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl space-y-4 p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#1E2D47] pb-3">
+              <div className="flex items-center gap-2 font-bold text-white text-sm">
+                <Camera className="w-4 h-4 text-[#F0B90B]" />
+                <span>{isAr ? `لقطة شاشة إشارة ${coin.symbol}` : `${coin.symbol} HD Signal Card Snapshot`}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnapshotOpen(false)}
+                className="p-1 rounded-lg border border-[#1E2D47] text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl overflow-hidden border border-[#1E2D47] bg-[#060A13]">
+              <img
+                src={`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`}
+                alt={`${coin.symbol} Signal Card`}
+                className="w-full h-auto block"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1E2D47]">
+              <a
+                href={`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white text-xs font-semibold border border-[#283B5E] inline-flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span>{isAr ? 'فتح في تبويب جديد' : 'Open in New Tab'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`);
+                    const blob = await res.blob();
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = `${coin.symbol}_Signal_Card.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(blobUrl);
+                  } catch {
+                    window.open(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, '_blank');
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تحميل الصورة كـ PNG' : 'Download PNG'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 };

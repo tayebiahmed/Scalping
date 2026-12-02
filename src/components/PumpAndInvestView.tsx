@@ -14,6 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
+import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type {
   InvestmentHorizonId,
   Language,
@@ -22,6 +23,7 @@ import type {
 } from '../engine/types.ts';
 import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
+import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
 export type PumpInvestTab = 'pump' | '1m' | '2m' | '1y' | 'matrix';
 
@@ -49,8 +51,8 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
   const isAr = lang === 'ar';
   const [activeTab, setActiveTab] = useState<PumpInvestTab>(initialTab);
   const [search, setSearch] = useState('');
-  const [minScore, setMinScore] = useState<number>(45);
-  const [hideExtended, setHideExtended] = useState<boolean>(true);
+  const [minScore, setMinScore] = useState<number>(0);
+  const [hideExtended, setHideExtended] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopy = async (id: string, text: string) => {
@@ -109,6 +111,11 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
         return Boolean(r.pumpCandidate || r.investmentOutlook);
       })
       .sort((a, b) => {
+        const glowRank = (t: ReturnType<typeof getSetupGlowTier>) =>
+          t === 'elite' ? 2 : t === 'verified' ? 1 : 0;
+        const glowDiff = glowRank(getSetupGlowTier(b)) - glowRank(getSetupGlowTier(a));
+        if (glowDiff !== 0) return glowDiff;
+
         if (activeTab === 'pump') {
           const stageRank = (s?: string) =>
             s === 'imminent_pump_setup'
@@ -121,22 +128,26 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
           const srDiff =
             stageRank(b.pumpCandidate?.stage) - stageRank(a.pumpCandidate?.stage);
           if (srDiff !== 0) return srDiff;
-          return (b.pumpCandidate?.score ?? 0) - (a.pumpCandidate?.score ?? 0);
+          const pcDiff = (b.pumpCandidate?.score ?? 0) - (a.pumpCandidate?.score ?? 0);
+          if (pcDiff !== 0) return pcDiff;
+          return compareSignalsDescending(a, b);
         }
 
         if (activeTab === '1m' || activeTab === '2m' || activeTab === '1y') {
-          return (
+          const hDiff =
             (b.investmentOutlook?.horizons[activeTab].score ?? 0) -
-            (a.investmentOutlook?.horizons[activeTab].score ?? 0)
-          );
+            (a.investmentOutlook?.horizons[activeTab].score ?? 0);
+          if (hDiff !== 0) return hDiff;
+          return compareSignalsDescending(a, b);
         }
 
-        return (
+        const sumDiff =
           (b.investmentOutlook?.overallInvestScore ?? 0) +
           (b.pumpCandidate?.score ?? 0) -
           ((a.investmentOutlook?.overallInvestScore ?? 0) +
-            (a.pumpCandidate?.score ?? 0))
-        );
+            (a.pumpCandidate?.score ?? 0));
+        if (sumDiff !== 0) return sumDiff;
+        return compareSignalsDescending(a, b);
       });
   }, [results, activeTab, search, minScore, hideExtended]);
 
@@ -284,8 +295,8 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="relative min-w-[180px]">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs w-full lg:w-auto">
+            <div className="relative flex-1 sm:flex-initial min-w-0 w-full sm:w-auto sm:min-w-[180px]">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 type="text"
@@ -318,7 +329,7 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                   onChange={(e) => setMinScore(Number(e.target.value))}
                   className="bg-[#060A13] border border-[#1B2942] rounded-lg px-2 py-1.5 text-white font-mono"
                 >
-                  <option value={0}>0+</option>
+                  <option value={0}>{isAr ? 'الكل (0+)' : 'All (0+)'}</option>
                   <option value={45}>45+</option>
                   <option value={60}>60+</option>
                   <option value={72}>72+</option>
@@ -326,6 +337,30 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
               </label>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-2 border-t border-[#152036]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              {isAr
+                ? `عرض ${filtered.length} من أصل ${results.length} عملة`
+                : `Showing ${filtered.length} of ${results.length} pairs`}
+            </span>
+            {filtered.length < results.length && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setMinScore(0);
+                  setHideExtended(false);
+                }}
+                className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-[#F0B90B] font-semibold border border-[#F0B90B]/40 transition-colors"
+              >
+                {isAr ? `إظهار كل النتائج (${results.length})` : `Show All Results (${results.length})`}
+              </button>
+            )}
+          </div>
+          <ImportanceLegend lang={lang} />
         </div>
       </section>
 
@@ -356,15 +391,23 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                     ? 'text-[#EF4444]'
                     : 'text-[#3B82F6]';
 
+            const glowTier = getSetupGlowTier(coin);
+
             return (
               <article
                 key={coin.symbol}
-                className="bg-[#0B1220] border border-[#1B2942] hover:border-[#324B75] rounded-xl flex flex-col divide-y divide-[#162238] transition-colors"
+                className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-all duration-200 ${
+                  glowTier === 'elite'
+                    ? 'setup-glow-elite'
+                    : glowTier === 'verified'
+                      ? 'setup-glow-verified'
+                      : 'border-[#1B2942] hover:border-[#324B75]'
+                }`}
               >
                 <div className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px] mb-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] mb-1">
                         <span className={`font-semibold truncate ${stageColor}`}>
                           {isAr ? pc.stageAr : pc.stageEn}
                         </span>
@@ -372,16 +415,21 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                         <span className="font-mono text-slate-400 uppercase">
                           {pc.timeframe}
                         </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <SetupImportanceIcon item={coin} lang={lang} size="xs" showLabel />
                       </div>
-                      <a
-                        href={coin.binanceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B]"
-                      >
-                        <span>{coin.symbol}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <SetupImportanceIcon item={coin} lang={lang} size="md" />
+                        <a
+                          href={coin.binanceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B] truncate"
+                        >
+                          <span className="truncate">{coin.symbol}</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        </a>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -536,11 +584,11 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                   )}
                 </div>
 
-                <div className="px-4 py-3 flex items-center justify-between gap-2 mt-auto">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
                   <span className="text-[10px] font-mono tabular-nums text-slate-500">
                     {formatTime(coin.updatedAt, lang)}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {onOpenAnalyst && (
                       <button
                         type="button"
@@ -596,14 +644,22 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                 {filtered.map((coin) => {
                   const inv = coin.investmentOutlook;
                   const pc = coin.pumpCandidate;
+                  const glowTier = getSetupGlowTier(coin);
                   return (
                     <tr
                       key={coin.symbol}
                       onClick={() => onInspectSignal(coin.symbol)}
-                      className="hover:bg-[#111C31] cursor-pointer transition-colors"
+                      className={`hover:bg-[#111C31] cursor-pointer transition-colors ${
+                        glowTier === 'elite'
+                          ? 'row-glow-elite'
+                          : glowTier === 'verified'
+                            ? 'row-glow-verified'
+                            : ''
+                      }`}
                     >
                       <td className="py-3 px-4 font-sans font-bold text-white">
                         <div className="flex items-center gap-2">
+                          <SetupImportanceIcon item={coin} lang={lang} size="sm" />
                           <span>{coin.symbol}</span>
                           {inv && (
                             <span className="text-[10px] font-mono text-[#F0B90B]">
@@ -671,15 +727,23 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                   ? 'text-[#3B82F6]'
                   : 'text-[#F0B90B]';
 
+            const glowTier = getSetupGlowTier(coin);
+
             return (
               <article
                 key={coin.symbol}
-                className="bg-[#0B1220] border border-[#1B2942] hover:border-[#324B75] rounded-xl flex flex-col divide-y divide-[#162238] transition-colors"
+                className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-all duration-200 ${
+                  glowTier === 'elite'
+                    ? 'setup-glow-elite'
+                    : glowTier === 'verified'
+                      ? 'setup-glow-verified'
+                      : 'border-[#1B2942] hover:border-[#324B75]'
+                }`}
               >
                 <div className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px] mb-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] mb-1">
                         <span className={`font-semibold truncate ${scoreColor}`}>
                           {isAr ? ev.suitabilityAr : ev.suitabilityEn}
                         </span>
@@ -687,16 +751,21 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                         <span className="font-mono text-slate-400">
                           {horizonTitle(ev.horizon)}
                         </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <SetupImportanceIcon item={coin} lang={lang} size="xs" showLabel />
                       </div>
-                      <a
-                        href={coin.binanceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B]"
-                      >
-                        <span>{coin.symbol}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <SetupImportanceIcon item={coin} lang={lang} size="md" />
+                        <a
+                          href={coin.binanceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B] truncate"
+                        >
+                          <span className="truncate">{coin.symbol}</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        </a>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">

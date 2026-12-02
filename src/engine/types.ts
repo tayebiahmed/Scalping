@@ -631,10 +631,140 @@ export interface AlertLogEntry {
   statusAtAlert: string;
   currentStatus: string;
   telegramSent: boolean;
+  telegramMessageId?: number;
   deduplicated: boolean;
   rateLimited: boolean;
   errorMessage?: string;
   reasonSummary: string;
+}
+
+export type TrackedSignalSource = 'telegram' | 'scanner';
+
+export type TrackedSignalStatus =
+  | 'active'
+  | 'tp1_hit'
+  | 'tp2_hit'
+  | 'tp3_hit'
+  | 'sl_hit';
+
+export interface TrackedSignalRecord {
+  id: string;
+  symbol: string;
+  baseAsset: string;
+  strategy: StrategyId;
+  timeframe: Timeframe;
+  source: TrackedSignalSource;
+  score: number;
+  reliabilityScore: number;
+  alertType: string;
+  alertTypeAr: string;
+  entryPrice: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  riskRewardRatio: number;
+  currentPrice: number;
+  highestPrice: number;
+  lowestPrice: number;
+  currentPnlPct: number;
+  maxGainPct: number;
+  status: TrackedSignalStatus;
+  telegramMessageId?: number;
+  createdAt: number;
+  updatedAt: number;
+  tp1HitAt?: number;
+  tp2HitAt?: number;
+  tp3HitAt?: number;
+  slHitAt?: number;
+  closedAt?: number;
+}
+
+export interface TrackedOutcomeStats {
+  totalTracked: number;
+  telegramCount: number;
+  scannerCount: number;
+  activeCount: number;
+  resolvedCount: number;
+  tp1ReachedCount: number;
+  tp2ReachedCount: number;
+  tp3ReachedCount: number;
+  slHitCount: number;
+  overallWinRatePct: number;
+  telegramWinRatePct: number;
+  avgMaxGainPct: number;
+  avgCurrentPnlPct: number;
+}
+
+export interface OrderBookWallLevel {
+  price: number;
+  qty: number;
+  usdValue: number;
+  distancePct: number;
+  sharePct: number;
+}
+
+export interface CvdBarPoint {
+  openTime: number;
+  deltaUsd: number;
+  cumulativeUsd: number;
+  takerBuyPct: number;
+}
+
+export interface CvdMetricsSnapshot {
+  cvd20Usd: number;
+  cvd50Usd: number;
+  recentDeltaUsd: number;
+  takerBuyPct: number;
+  pressureScore: number;
+  bias: 'accumulation' | 'distribution' | 'neutral';
+  biasLabelAr: string;
+  biasLabelEn: string;
+  bars: CvdBarPoint[];
+}
+
+export interface OrderBookWallsAnalysis {
+  symbol: string;
+  spotPrice: number;
+  totalBidDepth2PctUsd: number;
+  totalAskDepth2PctUsd: number;
+  imbalancePct: number;
+  strongestBidWall: OrderBookWallLevel | null;
+  strongestAskWall: OrderBookWallLevel | null;
+  topBidWalls: OrderBookWallLevel[];
+  topAskWalls: OrderBookWallLevel[];
+  wallBias: 'bid_dominant' | 'ask_dominant' | 'balanced';
+  wallBiasLabelAr: string;
+  wallBiasLabelEn: string;
+}
+
+export interface WhaleOverviewItem {
+  symbol: string;
+  baseAsset: string;
+  price: number;
+  priceChangePercent: number;
+  quoteVolume: number;
+  cvd20Usd: number;
+  cvd50Usd: number;
+  recentDeltaUsd: number;
+  takerBuyPct: number;
+  orderbookBuyPct: number | null;
+  spreadPct: number | null;
+  pressureScore: number;
+  bias: 'accumulation' | 'distribution' | 'neutral';
+  biasLabelAr: string;
+  biasLabelEn: string;
+}
+
+export interface WhaleInspectionReport {
+  symbol: string;
+  timeframe: Timeframe;
+  analyzedAt: number;
+  spotPrice: number;
+  priceChangePercent: number;
+  quoteVolume: number;
+  cvd: CvdMetricsSnapshot;
+  orderBook: OrderBookWallsAnalysis;
 }
 
 export interface SignalHistoryEntry {

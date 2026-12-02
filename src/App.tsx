@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Flame,
   Globe,
+  Layers,
   LayoutDashboard,
   LineChart,
   Menu,
@@ -15,10 +16,12 @@ import {
   Rocket,
   Search,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
   Table2,
+  Target,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -30,17 +33,22 @@ import { CandlestickWorkspace } from './components/CandlestickWorkspace.tsx';
 import { CoinCard } from './components/CoinCard.tsx';
 import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
+import { OutcomesView } from './components/OutcomesView.tsx';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import {
   PumpAndInvestView,
   type PumpInvestTab,
 } from './components/PumpAndInvestView.tsx';
 import { RankingTable } from './components/RankingTable.tsx';
 import { SettingsAndHealthView } from './components/SettingsAndHealthView.tsx';
+import { ImportanceLegend, SetupImportanceIcon } from './components/SetupImportanceIcon.tsx';
 import { SignalDetailDrawer } from './components/SignalDetailDrawer.tsx';
 import { SignalLadderBar } from './components/SignalLadderBar.tsx';
+import { WhaleWallsView } from './components/WhaleWallsView.tsx';
 import { runClientScan, safeFetchJson } from './engine/binanceClient.ts';
 import { createDefaultSettings } from './engine/defaultSettings.ts';
-import { compareSignalsDescending } from './engine/scoring.ts';
+import { computeTrackedOutcomeStats } from './engine/outcomes.ts';
+import { compareSignalsDescending, getSetupGlowTier } from './engine/scoring.ts';
 import type {
   AlertLogEntry,
   ConnectionDiagnostics,
@@ -49,6 +57,8 @@ import type {
   SignalHistoryEntry,
   StrategyId,
   Timeframe,
+  TrackedOutcomeStats,
+  TrackedSignalRecord,
   UnifiedScanResult,
 } from './engine/types.ts';
 import { t } from './i18n.ts';
@@ -63,6 +73,8 @@ type PageId =
   | 'dashboard'
   | 'pumpInvest'
   | 'explodingScalps'
+  | 'outcomes'
+  | 'whales'
   | 'cards'
   | 'ranking'
   | 'early'
@@ -122,6 +134,10 @@ export default function App() {
   });
   const [alerts, setAlerts] = useState<AlertLogEntry[]>([]);
   const [signalHistory, setSignalHistory] = useState<SignalHistoryEntry[]>([]);
+  const [outcomes, setOutcomes] = useState<TrackedSignalRecord[]>([]);
+  const [outcomeStats, setOutcomeStats] = useState<TrackedOutcomeStats>(() =>
+    computeTrackedOutcomeStats([])
+  );
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(
     null
   );
@@ -140,12 +156,14 @@ export default function App() {
   const [activeStrategyTab, setActiveStrategyTab] = useState<
     StrategyId | 'all' | 'watchlist'
   >('all');
-  const [cardsDependableOnly, setCardsDependableOnly] = useState(false);
+  const [cardsReliabilityFilter, setCardsReliabilityFilter] = useState<
+    'all' | 'verified' | 'elite'
+  >('all');
   const [cardsSort, setCardsSort] = useState<
     'reliability' | 'totalScore' | 'ignition' | 'volume'
   >('reliability');
   const [cardSearch, setCardSearch] = useState('');
-  const [visibleCardsCount, setVisibleCardsCount] = useState(24);
+  const [visibleCardsCount, setVisibleCardsCount] = useState(300);
   const [scanError, setScanError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [lastLiveTickAt, setLastLiveTickAt] = useState<number | null>(null);
@@ -234,22 +252,27 @@ export default function App() {
 
   const fetchAllData = useCallback(async () => {
     try {
-      const [settingsRes, scanRes, diagRes, alertsRes] = await Promise.all([
-        safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
-        safeFetchJson<{
-          results: UnifiedScanResult[];
-          progress: ProgressSnapshot;
-          watchlist: string[];
-        }>('/api/scan/results', undefined, 4000),
-        safeFetchJson<{
-          diagnostics: ConnectionDiagnostics;
-          progress?: ProgressSnapshot;
-        }>('/api/diagnostics', undefined, 4000),
-        safeFetchJson<{
-          alerts: AlertLogEntry[];
-          signalHistory: SignalHistoryEntry[];
-        }>('/api/alerts', undefined, 4000),
-      ]);
+      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes] =
+        await Promise.all([
+          safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
+          safeFetchJson<{
+            results: UnifiedScanResult[];
+            progress: ProgressSnapshot;
+            watchlist: string[];
+          }>('/api/scan/results', undefined, 4000),
+          safeFetchJson<{
+            diagnostics: ConnectionDiagnostics;
+            progress?: ProgressSnapshot;
+          }>('/api/diagnostics', undefined, 4000),
+          safeFetchJson<{
+            alerts: AlertLogEntry[];
+            signalHistory: SignalHistoryEntry[];
+          }>('/api/alerts', undefined, 4000),
+          safeFetchJson<{
+            outcomes: TrackedSignalRecord[];
+            stats: TrackedOutcomeStats;
+          }>('/api/outcomes', undefined, 4000),
+        ]);
 
       if (settingsRes.ok && settingsRes.data?.settings) {
         setSettings(settingsRes.data.settings);
@@ -300,6 +323,16 @@ export default function App() {
         }
         if (Array.isArray(alertsRes.data.signalHistory)) {
           setSignalHistory(alertsRes.data.signalHistory);
+        }
+      }
+
+      if (outcomesRes.ok && outcomesRes.data) {
+        if (Array.isArray(outcomesRes.data.outcomes)) {
+          setOutcomes(outcomesRes.data.outcomes);
+          setOutcomeStats(
+            outcomesRes.data.stats ||
+              computeTrackedOutcomeStats(outcomesRes.data.outcomes)
+          );
         }
       }
     } catch {
@@ -395,6 +428,23 @@ export default function App() {
         if (Array.isArray(data.alerts)) processIncomingAlerts(data.alerts);
       } catch {
         // Ignore malformed SSE scan update
+      }
+    });
+
+    es.addEventListener('outcomes_update', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          outcomes?: TrackedSignalRecord[];
+          stats?: TrackedOutcomeStats;
+        };
+        if (Array.isArray(data.outcomes)) {
+          setOutcomes(data.outcomes);
+          setOutcomeStats(
+            data.stats || computeTrackedOutcomeStats(data.outcomes)
+          );
+        }
+      } catch {
+        // Ignore malformed SSE outcomes update
       }
     });
 
@@ -532,6 +582,49 @@ export default function App() {
     await fetchAllData();
   };
 
+  const handleResetSettings = async (preserveTelegramConnection = true) => {
+    const res = await safeFetchJson<{
+      ok: boolean;
+      settings?: ScannerSettings;
+      error?: string;
+    }>(
+      '/api/settings/reset',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preserveTelegramConnection }),
+      },
+      5000
+    );
+
+    if (res.ok && res.data?.settings) {
+      setSettings(res.data.settings);
+      try {
+        localStorage.setItem(
+          'binance_scanner_settings',
+          JSON.stringify(res.data.settings)
+        );
+      } catch {
+        // ignore
+      }
+      await fetchAllData();
+      return res.data.settings;
+    }
+
+    const fallback = createDefaultSettings();
+    if (preserveTelegramConnection && settings) {
+      fallback.telegram.chatId = settings.telegram.chatId;
+      fallback.telegram.enabled = settings.telegram.enabled;
+    }
+    setSettings(fallback);
+    try {
+      localStorage.setItem('binance_scanner_settings', JSON.stringify(fallback));
+    } catch {
+      // ignore
+    }
+    return fallback;
+  };
+
   const handleToggleWatchlist = async (symbol: string) => {
     setWatchlist((prev) => {
       const next = prev.includes(symbol)
@@ -588,6 +681,13 @@ export default function App() {
   const handleClearAlerts = async () => {
     setAlerts([]);
     await safeFetchJson('/api/alerts', { method: 'DELETE' }, 3000);
+    await fetchAllData();
+  };
+
+  const handleClearOutcomes = async () => {
+    setOutcomes([]);
+    setOutcomeStats(computeTrackedOutcomeStats([]));
+    await safeFetchJson('/api/outcomes', { method: 'DELETE' }, 3000);
     await fetchAllData();
   };
 
@@ -669,22 +769,36 @@ export default function App() {
   }, [results]);
 
   const topPrePump = useMemo(() => {
+    const glowRank = (t: ReturnType<typeof getSetupGlowTier>) =>
+      t === 'elite' ? 2 : t === 'verified' ? 1 : 0;
     return results
       .filter((r) => r.pumpCandidate && !r.pumpCandidate.alreadyExtended)
-      .sort((a, b) => (b.pumpCandidate?.score ?? 0) - (a.pumpCandidate?.score ?? 0))
-      .slice(0, 3);
+      .sort((a, b) => {
+        const gDiff = glowRank(getSetupGlowTier(b)) - glowRank(getSetupGlowTier(a));
+        if (gDiff !== 0) return gDiff;
+        const pDiff = (b.pumpCandidate?.score ?? 0) - (a.pumpCandidate?.score ?? 0);
+        if (pDiff !== 0) return pDiff;
+        return compareSignalsDescending(a, b);
+      })
+      .slice(0, 6);
   }, [results]);
 
   const topInvestLeaders = useMemo(() => {
+    const glowRank = (t: ReturnType<typeof getSetupGlowTier>) =>
+      t === 'elite' ? 2 : t === 'verified' ? 1 : 0;
     const pickBest = (hid: '1m' | '2m' | '1y') =>
       results
         .filter((r) => Boolean(r.investmentOutlook))
-        .sort(
-          (a, b) =>
+        .sort((a, b) => {
+          const gDiff = glowRank(getSetupGlowTier(b)) - glowRank(getSetupGlowTier(a));
+          if (gDiff !== 0) return gDiff;
+          const hDiff =
             (b.investmentOutlook?.horizons[hid].score ?? 0) -
-            (a.investmentOutlook?.horizons[hid].score ?? 0)
-        )
-        .slice(0, 2);
+            (a.investmentOutlook?.horizons[hid].score ?? 0);
+          if (hDiff !== 0) return hDiff;
+          return compareSignalsDescending(a, b);
+        })
+        .slice(0, 3);
 
     return {
       '1m': pickBest('1m'),
@@ -694,16 +808,17 @@ export default function App() {
   }, [results]);
 
   const topExplodingScalps = useMemo(() => {
-    return results
-      .filter(
-        (r) =>
-          r.ignition?.stage === 'ignition_entry' ||
-          r.ignition?.stage === 'pre_ignition' ||
-          (r.scalpingExplosion &&
-            (r.scalpingExplosion.phase === 'exploding_now' ||
-              r.scalpingExplosion.phase === 'ignition_starting' ||
-              r.scalpingExplosion.score >= 55))
-      )
+    const active = results.filter(
+      (r) =>
+        r.ignition?.stage === 'ignition_entry' ||
+        r.ignition?.stage === 'pre_ignition' ||
+        (r.scalpingExplosion &&
+          (r.scalpingExplosion.phase === 'exploding_now' ||
+            r.scalpingExplosion.phase === 'ignition_starting' ||
+            r.scalpingExplosion.score >= 45))
+    );
+    const pool = active.length >= 3 ? active : results.filter((r) => Boolean(r.scalpingExplosion));
+    return [...pool]
       .sort((a, b) => {
         const aRank =
           a.ignition?.stage === 'ignition_entry'
@@ -727,12 +842,16 @@ export default function App() {
           Math.max(a.ignition?.score ?? 0, a.scalpingExplosion?.score ?? 0)
         );
       })
-      .slice(0, 6);
+      .slice(0, 9);
   }, [results]);
 
   const topReliableSetups = useMemo(() => {
-    return [...results].sort(compareSignalsDescending).slice(0, 10);
+    return [...results].sort(compareSignalsDescending).slice(0, 20);
   }, [results]);
+
+  const topSpotlightCards = useMemo(() => {
+    return topReliableSetups.slice(0, 6);
+  }, [topReliableSetups]);
 
   // Filtered Cards for Cards View (virtualized via visibleCardsCount)
   const filteredCards = useMemo(() => {
@@ -743,7 +862,9 @@ export default function App() {
     const list = results.filter((r) => {
       if (q && !r.symbol.includes(q)) return false;
       if (r.totalScore < minScore) return false;
-      if (cardsDependableOnly) {
+      if (cardsReliabilityFilter === 'elite') {
+        if (getSetupGlowTier(r) !== 'elite') return false;
+      } else if (cardsReliabilityFilter === 'verified') {
         if (
           (r.reliabilityScore ?? r.totalScore) < 65 ||
           r.riskLevel === 'high' ||
@@ -805,7 +926,7 @@ export default function App() {
     activeStrategyTab,
     watchlist,
     settings?.minScoreFilter,
-    cardsDependableOnly,
+    cardsReliabilityFilter,
     cardsSort,
   ]);
 
@@ -844,26 +965,28 @@ export default function App() {
     }>;
   }> = [
     {
-      groupLabel: isAr ? 'رادارات الفرص' : 'Opportunity Radars',
+      groupLabel: isAr ? 'الباب الأول · الفرص والنتائج' : '01. Opportunities & Outcomes',
       items: [
         { id: 'dashboard', label: dict.navDashboard, icon: LayoutDashboard },
-        { id: 'pumpInvest', label: dict.navPumpInvest, icon: Rocket },
+        { id: 'cards', label: dict.navCards, icon: Compass },
+        { id: 'ranking', label: dict.navRanking, icon: Table2 },
         { id: 'explodingScalps', label: dict.navExplodingScalps, icon: Flame },
-        { id: 'early', label: dict.navEarly, icon: Activity },
+        { id: 'outcomes', label: dict.navOutcomes, icon: Target },
       ],
     },
     {
-      groupLabel: isAr ? 'السوق والتحليل' : 'Market & Analysis',
+      groupLabel: isAr ? 'الباب الثاني · التحليل والسيولة' : '02. Pro Analysis & Liquidity',
       items: [
+        { id: 'whales', label: dict.navWhales, icon: Layers },
         { id: 'analyst', label: dict.navAnalyst, icon: Sparkles },
-        { id: 'cards', label: dict.navCards, icon: Compass },
-        { id: 'ranking', label: dict.navRanking, icon: Table2 },
+        { id: 'pumpInvest', label: dict.navPumpInvest, icon: Rocket },
+        { id: 'early', label: dict.navEarly, icon: Activity },
         { id: 'chart', label: dict.navChart, icon: LineChart },
         { id: 'backtest', label: dict.navBacktest, icon: BarChart3 },
       ],
     },
     {
-      groupLabel: isAr ? 'التنبيهات والنظام' : 'Alerts & System',
+      groupLabel: isAr ? 'الباب الثالث · التنبيهات والنظام' : '03. Alerts & System',
       items: [
         { id: 'alerts', label: dict.navAlerts, icon: Bell },
         { id: 'settings', label: dict.navSettings, icon: Settings },
@@ -871,13 +994,14 @@ export default function App() {
     },
   ];
 
+  const allNavItems = navGroups.flatMap((g) => g.items);
+
   const topNavItems: Array<{ id: PageId; label: string }> = [
     { id: 'dashboard', label: dict.navDashboard },
-    { id: 'analyst', label: dict.navAnalyst },
-    { id: 'pumpInvest', label: dict.navPumpInvest },
+    { id: 'outcomes', label: dict.navOutcomes },
+    { id: 'whales', label: dict.navWhales },
     { id: 'explodingScalps', label: dict.navExplodingScalps },
-    { id: 'cards', label: dict.navCards },
-    { id: 'chart', label: dict.navChart },
+    { id: 'analyst', label: dict.navAnalyst },
   ];
 
   const progressPct =
@@ -886,14 +1010,14 @@ export default function App() {
       : 0;
 
   return (
-    <div className="min-h-screen bg-[#060A13] text-[#E6EDF7] flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#060A13] text-[#E6EDF7] flex flex-col">
       {/* Top Bar Contract: 3 clean zones (Brand wordmark — concise nav links — 1 primary CTA) */}
-      <header className="sticky top-0 z-30 bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-4 lg:px-6 h-14 flex items-center justify-between gap-8">
-        <div className="flex items-center gap-3 shrink-0">
+      <header className="sticky top-0 z-30 w-full bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-3 lg:gap-8">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 xl:flex-initial">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-lg border border-[#1B2942] text-slate-300"
+            className="lg:hidden p-2 rounded-lg border border-[#1B2942] text-slate-300 shrink-0"
             aria-label="Menu"
           >
             {mobileMenuOpen ? (
@@ -908,7 +1032,7 @@ export default function App() {
               e.preventDefault();
               setPage('dashboard');
             }}
-            className="text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="text-xs sm:text-sm md:text-base font-bold tracking-tight text-white truncate whitespace-nowrap min-w-0"
           >
             BINANCE SMART <span className="text-[#F0B90B]">SCANNER AI</span>
           </a>
@@ -932,11 +1056,12 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton lang={lang} />
           {progress.running ? (
             <button
               type="button"
               onClick={handleStopScan}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#EF4444] text-white font-bold text-xs whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#EF4444] text-white font-bold text-xs whitespace-nowrap shrink-0"
             >
               <Square className="w-3.5 h-3.5" />
               <span>{dict.stopScan}</span>
@@ -945,7 +1070,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleRunScan}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
             >
               <Play className="w-3.5 h-3.5" />
               <span>{dict.scanNow}</span>
@@ -954,17 +1079,25 @@ export default function App() {
         </div>
       </header>
 
-      <div className="flex-1 flex">
-        {/* Sidebar Navigation (3 Modern Domains) */}
+      <div className="flex-1 flex min-w-0 w-full relative">
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 top-14 z-20 bg-black/60 backdrop-blur-xs lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        {/* Sidebar Navigation (3 Organized Doors) */}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-y-14 start-0 z-20 block' : 'hidden'
-          } lg:block w-60 shrink-0 bg-[#080D18] border-e border-[#1B2942] p-4 space-y-5`}
+            mobileMenuOpen
+              ? 'fixed inset-y-14 start-0 z-30 block w-72 max-w-[85vw] overflow-y-auto shadow-2xl'
+              : 'hidden'
+          } lg:block lg:w-64 shrink-0 bg-[#080D18] border-e border-[#1B2942] p-4 space-y-5`}
         >
           <div className="space-y-5">
             {navGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1">
-                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-slate-500">
                   {group.groupLabel}
                 </div>
                 {group.items.map((item) => {
@@ -985,12 +1118,27 @@ export default function App() {
                           : 'text-slate-400 hover:text-white hover:bg-[#0D1424]'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5">
+                      <span className="flex items-center gap-2.5 truncate">
                         <Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
+                        <span className="truncate">{item.label}</span>
                       </span>
+                      {item.id === 'cards' && kpis.eliteCount > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-bold text-[#10B981]">
+                          {kpis.eliteCount}
+                        </span>
+                      )}
+                      {item.id === 'explodingScalps' && kpis.explodingScalpsCount > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-bold text-[#F0B90B]">
+                          {kpis.explodingScalpsCount}
+                        </span>
+                      )}
+                      {item.id === 'outcomes' && outcomeStats.resolvedCount > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-bold text-[#10B981]">
+                          {outcomeStats.overallWinRatePct}%
+                        </span>
+                      )}
                       {item.id === 'alerts' && unreadAlerts > 0 && (
-                        <span className="font-mono text-[11px] font-bold text-[#F0B90B]">
+                        <span className="font-mono tabular-nums text-[11px] font-bold text-[#F0B90B]">
                           +{unreadAlerts}
                         </span>
                       )}
@@ -1069,7 +1217,36 @@ export default function App() {
         </aside>
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-4 lg:p-6 space-y-5 max-w-[1440px]">
+        <main className="flex-1 min-w-0 w-full p-3 sm:p-4 lg:p-6 space-y-5 max-w-[1440px] mx-auto">
+          {/* Mobile / Tablet Quick Door Strip (Non-sticky, smooth horizontal scroll) */}
+          <nav
+            aria-label={isAr ? 'أبواب التطبيق' : 'App Doors'}
+            className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1"
+          >
+            {allNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = page === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setPage(item.id);
+                    if (item.id === 'alerts') setUnreadAlerts(0);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                    active
+                      ? 'bg-[#121D33] text-[#F0B90B] border-[#F0B90B]/60'
+                      : 'bg-[#0B1220] text-slate-300 border-[#1B2942] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
           {/* Workspace Live Stream Bar & Analytical Disclaimer */}
           <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -1187,8 +1364,8 @@ export default function App() {
             <div className="space-y-5">
               {/* Institutional Market Regime & Breadth Strip */}
               {results.length > 0 && (
-                <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 grid grid-cols-2 lg:grid-cols-4 gap-4 items-center text-xs">
-                  <div className="space-y-1.5">
+                <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl px-4 py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center text-xs">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex items-center justify-between text-slate-400">
                       <span>{isAr ? 'اتساع السوق (24س)' : 'Market Breadth (24h)'}</span>
                       <span className="font-mono tabular-nums font-bold text-white">
@@ -1203,7 +1380,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-slate-400">
                       {isAr ? 'متوسط RSI السوق' : 'Market Avg RSI'}
                     </div>
@@ -1233,7 +1410,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-slate-400">
                       {isAr ? 'توافق متعدد الأطر (MTF)' : 'MTF Aligned Pairs'}
                     </div>
@@ -1242,7 +1419,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-slate-400">
                       {isAr ? 'الأقوى صعوداً (24س)' : 'Top 24h Gainer'}
                     </div>
@@ -1250,7 +1427,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setInspectedSymbol(kpis.topGainer!.symbol)}
-                        className="font-mono tabular-nums text-sm font-bold text-[#10B981] hover:underline mt-0.5"
+                        className="font-mono tabular-nums text-sm font-bold text-[#10B981] hover:underline mt-0.5 truncate max-w-full block text-start"
                       >
                         {kpis.topGainer.symbol} ({formatPct(kpis.topGainer.priceChangePercent)})
                       </button>
@@ -1267,14 +1444,15 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setActiveStrategyTab('all');
-                    setCardsDependableOnly(true);
+                    setCardsReliabilityFilter('verified');
                     setCardsSort('reliability');
                     setPage('cards');
                   }}
-                  className="text-start bg-[#0B1220] border border-[#10B981]/45 hover:border-[#10B981] rounded-xl p-4 transition-colors"
+                  className="min-w-0 text-start bg-[#0B1220] border rounded-xl p-4 transition-all duration-200 setup-glow-elite"
                 >
-                  <div className="text-xs text-[#10B981] font-medium">
-                    {isAr ? 'الأكثر نجاحاً واعتمادية' : 'Verified Reliable'}
+                  <div className="text-xs text-[#10B981] font-medium flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
+                    <span className="truncate">{isAr ? 'أهمية عالية وموثوقة' : 'High Importance'}</span>
                   </div>
                   <div className="text-2xl font-bold font-mono tabular-nums text-[#10B981] mt-1.5">
                     {kpis.eliteCount}
@@ -1336,301 +1514,97 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Live Exploding Scalping & Pre-Ignition Signals Spotlight */}
-              <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Flame className="w-4 h-4 text-[#F0B90B]" />
-                    <h2 className="text-sm font-bold text-white">
-                      {isAr
-                        ? `إشارات بداية الانفجار ودخول السكالبينغ (${settings?.timeframes.scalping || '5m'}) · جاهز للدخول: ${kpis.ignitionEntriesCount}`
-                        : `Ignition & Exploding Scalping Signals (${settings?.timeframes.scalping || '5m'}) · Entry Ready: ${kpis.ignitionEntriesCount}`}
+              {/* Priority #1 Spotlight: Top Verified & Elite Successful Setups (Descending) */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#10B981] shrink-0" />
+                      <span>
+                        {isAr
+                          ? 'أفضل الصفقات المضمونة والأكثر نجاحاً (مرتبة تنازلياً)'
+                          : 'Top Verified & Highest-Success Setups (Descending)'}
+                      </span>
                     </h2>
+                    <p className="text-[11px] text-slate-400">
+                      {isAr
+                        ? 'تتصدّر القائمة الصفقات الأعلى اعتمادية وتوافقاً فنياً مع تمييز الأهمية بالأيقونات والتوهج'
+                        : 'Leading verified setups ranked descending by reliability & confluence with 3-tier importance icons'}
+                    </p>
+                    <ImportanceLegend lang={lang} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPage('explodingScalps')}
-                    className="text-xs text-[#F0B90B] hover:underline"
-                  >
-                    {isAr ? 'فتح رادار بداية الانفجار الكامل' : 'Open Full Ignition & Scalp Radar'}
-                  </button>
+                  <div className="flex items-center gap-3 text-xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStrategyTab('all');
+                        setCardsReliabilityFilter('all');
+                        setCardSearch('');
+                        setVisibleCardsCount(Math.max(300, results.length));
+                        setCardsSort('reliability');
+                        setPage('cards');
+                      }}
+                      className="text-white hover:text-[#F0B90B] font-semibold"
+                    >
+                      {isAr ? `إظهار كل النتائج (${results.length})` : `Show All (${results.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStrategyTab('all');
+                        setCardsReliabilityFilter('verified');
+                        setCardsSort('reliability');
+                        setPage('cards');
+                      }}
+                      className="text-[#10B981] hover:underline font-medium"
+                    >
+                      {isAr ? 'البطاقات الموثوقة' : 'Verified Cards'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPage('ranking')}
+                      className="text-[#F0B90B] hover:underline"
+                    >
+                      {isAr ? 'جدول الترتيب' : 'Full Ranking'}
+                    </button>
+                  </div>
                 </div>
 
-                {topExplodingScalps.length === 0 ? (
-                  <div className="text-xs text-slate-400 py-3">
-                    {isAr
-                      ? 'لا توجد أزواج في بداية انفجار أو توافق سكالبينغ في المسح الحالي.'
-                      : 'No pairs currently show active ignition or scalping expansion in the latest scan.'}
+                {topSpotlightCards.length === 0 ? (
+                  <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-8 text-center text-xs text-slate-400">
+                    {progress.running ? dict.scanning : dict.runFirstScan}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                    {topExplodingScalps.map((r) => {
-                      const se = r.scalpingExplosion;
-                      const ig = r.ignition;
-                      const refs = r.referenceLevels;
-                      const stageColor =
-                        ig?.stage === 'ignition_entry'
-                          ? 'text-[#10B981]'
-                          : ig?.stage === 'pre_ignition'
-                            ? 'text-[#3B82F6]'
-                            : ig?.stage === 'late_chasing'
-                              ? 'text-[#EF4444]'
-                              : 'text-[#F0B90B]';
-                      return (
-                        <article
-                          key={r.symbol}
-                          className="rounded-xl bg-[#080E1B] border border-[#1B2942] hover:border-[#324B75] transition-colors flex flex-col divide-y divide-[#162238]"
-                        >
-                          <div className="p-3.5 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-sm text-white">
-                                {r.symbol}
-                                {r.reliabilityScore !== undefined && (
-                                  <span className="ms-1.5 font-mono tabular-nums text-[11px] font-semibold text-[#10B981]">
-                                    · {r.reliabilityScore}%
-                                  </span>
-                                )}
-                              </span>
-                              <span className={`text-[11px] font-semibold truncate ${stageColor}`}>
-                                {ig
-                                  ? isAr
-                                    ? ig.stageAr
-                                    : ig.stageEn
-                                  : isAr
-                                    ? se.phaseAr
-                                    : se.phaseEn}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                              <span className="text-base font-bold text-white">
-                                ${formatPrice(r.price)}
-                              </span>
-                              <span className="text-[#10B981]">
-                                {ig
-                                  ? `${ig.alignedStrategiesCount}/${ig.totalStrategies} ${isAr ? 'استراتيجيات' : 'strat'}`
-                                  : formatPct(se.priceExpansionPct)}
-                              </span>
-                            </div>
-
-                            <SignalLadderBar
-                              progressPct={ig?.ladderProgressPct ?? 25}
-                              phase={ig?.ladderPhase}
-                              labelAr={ig?.ladderLabelAr}
-                              labelEn={ig?.ladderLabelEn}
-                              lang={lang}
-                              compact
-                            />
-                          </div>
-
-                          <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums bg-[#060A13]">
-                            <div>
-                              <span className="text-slate-500">{isAr ? 'دخول' : 'Entry'} </span>
-                              <span className="text-[#F0B90B] font-semibold">
-                                ${formatPrice(refs.entryPrice)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">{isAr ? 'ستوب' : 'SL'} </span>
-                              <span className="text-[#EF4444] font-semibold">
-                                ${formatPrice(refs.stopLoss)}
-                              </span>
-                            </div>
-                            <div className="text-end">
-                              <span className="text-slate-500">TP1 </span>
-                              <span className="text-[#10B981] font-semibold">
-                                ${formatPrice(refs.tp1)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="px-3.5 py-2 flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
-                            <span>Buy: {(ig?.takerBuyPct ?? 50).toFixed(0)}%</span>
-                            <span>Trades: {(ig?.tradesSurgeRatio ?? se.volumeSurgeRatio).toFixed(1)}x</span>
-                            <div className="flex items-center gap-1.5 font-sans">
-                              <button
-                                type="button"
-                                onClick={() => setInspectedSymbol(r.symbol)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#243757] text-slate-200 hover:text-white"
-                              >
-                                <SlidersHorizontal className="w-3 h-3 text-[#3B82F6]" />
-                                <span>{isAr ? 'التفاصيل' : 'Info'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenChart(r.symbol, se.timeframe)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#162238] border border-[#283B5E] text-white hover:bg-[#1E2E4A]"
-                              >
-                                <LineChart className="w-3 h-3 text-[#F0B90B]" />
-                                <span>{isAr ? 'الشارت' : 'Chart'}</span>
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {topSpotlightCards.map((coin) => (
+                      <CoinCard
+                        key={coin.symbol}
+                        coin={coin}
+                        lang={lang}
+                        activeStrategy="all"
+                        isWatchlisted={watchlist.includes(coin.symbol)}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onOpenChart={handleOpenChart}
+                        onInspectSignal={(sym) => setInspectedSymbol(sym)}
+                        onOpenAnalyst={(sym) => {
+                          setAnalystSymbol(sym);
+                          setPage('analyst');
+                        }}
+                      />
+                    ))}
                   </div>
                 )}
               </section>
 
-              {/* Pre-Pump Candidates & Multi-Horizon Investment (1M · 2M · 1Y) Spotlight */}
-              <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                {/* Pre-Pump Spotlight */}
-                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Rocket className="w-4 h-4 text-[#F0B90B]" />
-                      <h2 className="text-sm font-bold text-white">
-                        {isAr
-                          ? 'مرشحو البامب القريب (انضغاط + سيولة مسبقة)'
-                          : 'Pre-Pump Candidates (Coiled & Accumulating)'}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPumpInvestTab('pump');
-                        setPage('pumpInvest');
-                      }}
-                      className="text-xs text-[#F0B90B] hover:underline"
-                    >
-                      {isAr ? 'عرض الكل' : 'Open Pre-Pump'}
-                    </button>
-                  </div>
-
-                  {topPrePump.length === 0 ? (
-                    <div className="text-xs text-slate-400 py-3">
-                      {isAr
-                        ? 'جاري تحليل التقلبات والسيولة لاكتشاف مرشحي ما قبل البامب.'
-                        : 'Scanning compression & taker flow for coiled pre-pump candidates.'}
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-[#162238] border border-[#162238] rounded-lg bg-[#080E1B] overflow-hidden">
-                      {topPrePump.map((r) => {
-                        const pc = r.pumpCandidate!;
-                        return (
-                          <div
-                            key={r.symbol}
-                            onClick={() => setInspectedSymbol(r.symbol)}
-                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#0D172B] cursor-pointer text-xs"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-bold text-white flex items-center gap-2">
-                                <span>{r.symbol}</span>
-                                <span className="text-[11px] font-mono text-[#F0B90B]">
-                                  BB P{pc.compressionPercentile} · {pc.volumeAccumulationRatio.toFixed(1)}x
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                                {isAr ? pc.stageAr : pc.stageEn}
-                              </div>
-                            </div>
-                            <div className="text-end font-mono tabular-nums shrink-0">
-                              <div className="text-[#10B981] font-bold">
-                                {pc.score}/100
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                ${formatPrice(r.price)}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Multi-Horizon Investment Readiness Spotlight */}
-                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-[#10B981]" />
-                      <h2 className="text-sm font-bold text-white">
-                        {isAr
-                          ? 'أفضل العملات للاستثمار (شهر · شهرين · عام)'
-                          : 'Investment Readiness Leaders (1M · 2M · 1Y)'}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPumpInvestTab('matrix');
-                        setPage('pumpInvest');
-                      }}
-                      className="text-xs text-[#F0B90B] hover:underline"
-                    >
-                      {isAr ? 'مصفوفة الآفاق' : 'Horizon Matrix'}
-                    </button>
-                  </div>
-
-                  {results.every((r) => !r.investmentOutlook) ? (
-                    <div className="text-xs text-slate-400 py-3">
-                      {isAr
-                        ? 'اضغط «فحص الآن» لجلب شموع 1D (حتى 365 يوم) وتقييم آفاق الاستثمار.'
-                        : 'Run a scan to evaluate 1M, 2M, and 1Y investment readiness from 1D Binance history.'}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {(
-                        [
-                          ['1m', isAr ? 'شهر (1M)' : '1M (30D)', 'text-[#10B981]'],
-                          ['2m', isAr ? 'شهرين (2M)' : '2M (60D)', 'text-[#3B82F6]'],
-                          ['1y', isAr ? 'عام (1Y)' : '1Y (365D)', 'text-[#06B6D4]'],
-                        ] as const
-                      ).map(([hid, label, accent]) => (
-                        <div
-                          key={hid}
-                          className="rounded-lg bg-[#080E1B] border border-[#162238] p-3 space-y-2"
-                        >
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className={`font-bold ${accent}`}>{label}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPumpInvestTab(hid);
-                                setPage('pumpInvest');
-                              }}
-                              className="text-slate-400 hover:text-white"
-                            >
-                              {isAr ? 'المزيد' : 'More'}
-                            </button>
-                          </div>
-                          <div className="space-y-1.5">
-                            {topInvestLeaders[hid].map((r) => {
-                              const ev = r.investmentOutlook!.horizons[hid];
-                              return (
-                                <button
-                                  key={r.symbol}
-                                  type="button"
-                                  onClick={() => setInspectedSymbol(r.symbol)}
-                                  className="w-full flex items-center justify-between text-xs hover:text-[#F0B90B]"
-                                >
-                                  <span className="font-bold text-white truncate">
-                                    {r.symbol}
-                                  </span>
-                                  <span className={`font-mono tabular-nums font-bold ${accent}`}>
-                                    {ev.score}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-
               {/* Top Reliable & Strongest Setups (Descending) + Unusual Volume */}
               <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                <div className="xl:col-span-2 bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                <div className="xl:col-span-2 min-w-0 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 sm:p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="text-sm font-bold text-white">
                         {isAr
-                          ? 'أقوى الصفقات الأكثر نجاحاً واعتمادية (ترتيب تنازلي)'
-                          : 'Most Reliable & Strongest Setups (Descending)'}
+                          ? 'جدول أقوى الصفقات الأكثر نجاحاً واعتمادية (ترتيب تنازلي)'
+                          : 'Most Reliable & Strongest Setups Table (Descending)'}
                       </h2>
                       <p className="text-[11px] text-slate-400 mt-0.5">
                         {isAr
@@ -1676,24 +1650,44 @@ export default function App() {
                         <tbody className="divide-y divide-[#152036]">
                           {topReliableSetups.map((r, idx) => {
                             const rel = r.reliabilityScore ?? r.totalScore;
+                            const glowTier = getSetupGlowTier(r);
                             const relCol =
                               rel >= 78
                                 ? 'text-[#10B981]'
                                 : rel >= 65
-                                  ? 'text-[#F0B90B]'
+                                  ? 'text-[#3B82F6]'
                                   : 'text-slate-300';
                             return (
                               <tr
                                 key={r.symbol}
                                 onClick={() => setInspectedSymbol(r.symbol)}
-                                className="hover:bg-[#131E34] cursor-pointer transition-colors"
+                                className={`hover:bg-[#131E34] cursor-pointer transition-colors ${
+                                  glowTier === 'elite'
+                                    ? 'row-glow-elite'
+                                    : glowTier === 'verified'
+                                      ? 'row-glow-verified'
+                                      : ''
+                                }`}
                               >
                                 <td className="py-2.5 font-mono tabular-nums text-slate-400">
                                   {idx + 1}
                                 </td>
                                 <td className="py-2.5 font-bold text-white">
                                   <span className="inline-flex items-center gap-1.5">
+                                    <SetupImportanceIcon item={r} lang={lang} size="sm" />
                                     <span>{r.symbol}</span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setAnalystSymbol(r.symbol);
+                                        setPage('analyst');
+                                      }}
+                                      title={isAr ? 'فتح في وضع المحلل' : 'Open Analyst Mode'}
+                                      className="text-slate-500 hover:text-[#F0B90B]"
+                                    >
+                                      <Sparkles className="w-3 h-3" />
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1755,7 +1749,7 @@ export default function App() {
                 </div>
 
                 {/* Unusual Volume & Recent Alerts */}
-                <div className="space-y-4">
+                <div className="space-y-4 min-w-0">
                   <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-2.5">
                     <h3 className="text-sm font-bold text-white">
                       {dict.unusualVolumePairs}
@@ -1826,6 +1820,317 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                </div>
+              </section>
+
+              {/* Live Exploding Scalping & Pre-Ignition Signals Spotlight */}
+              <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-[#F0B90B]" />
+                    <h2 className="text-sm font-bold text-white">
+                      {isAr
+                        ? `إشارات بداية الانفجار ودخول السكالبينغ (${settings?.timeframes.scalping || '5m'}) · جاهز للدخول: ${kpis.ignitionEntriesCount}`
+                        : `Ignition & Exploding Scalping Signals (${settings?.timeframes.scalping || '5m'}) · Entry Ready: ${kpis.ignitionEntriesCount}`}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPage('explodingScalps')}
+                    className="text-xs text-[#F0B90B] hover:underline"
+                  >
+                    {isAr ? 'فتح رادار بداية الانفجار الكامل' : 'Open Full Ignition & Scalp Radar'}
+                  </button>
+                </div>
+
+                {topExplodingScalps.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-3">
+                    {isAr
+                      ? 'لا توجد أزواج في بداية انفجار أو توافق سكالبينغ في المسح الحالي.'
+                      : 'No pairs currently show active ignition or scalping expansion in the latest scan.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {topExplodingScalps.map((r) => {
+                      const se = r.scalpingExplosion;
+                      const ig = r.ignition;
+                      const refs = r.referenceLevels;
+                      const glowTier = getSetupGlowTier(r);
+                      const stageColor =
+                        ig?.stage === 'ignition_entry'
+                          ? 'text-[#10B981]'
+                          : ig?.stage === 'pre_ignition'
+                            ? 'text-[#3B82F6]'
+                            : ig?.stage === 'late_chasing'
+                              ? 'text-[#EF4444]'
+                              : 'text-[#F0B90B]';
+                      return (
+                        <article
+                          key={r.symbol}
+                          className={`rounded-xl bg-[#080E1B] border transition-all duration-200 flex flex-col divide-y divide-[#162238] ${
+                            glowTier === 'elite'
+                              ? 'setup-glow-elite'
+                              : glowTier === 'verified'
+                                ? 'setup-glow-verified'
+                                : 'border-[#1B2942] hover:border-[#324B75]'
+                          }`}
+                        >
+                          <div className="p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-sm text-white inline-flex items-center gap-1.5 min-w-0">
+                                <SetupImportanceIcon item={r} lang={lang} size="sm" />
+                                <span className="truncate">{r.symbol}</span>
+                                {r.reliabilityScore !== undefined && (
+                                  <span
+                                    className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                                      r.reliabilityScore >= 78
+                                        ? 'text-[#10B981]'
+                                        : r.reliabilityScore >= 65
+                                          ? 'text-[#3B82F6]'
+                                          : 'text-slate-400'
+                                    }`}
+                                  >
+                                    · {r.reliabilityScore}%
+                                  </span>
+                                )}
+                              </span>
+                              <span className={`text-[11px] font-semibold truncate ${stageColor}`}>
+                                {ig
+                                  ? isAr
+                                    ? ig.stageAr
+                                    : ig.stageEn
+                                  : isAr
+                                    ? se.phaseAr
+                                    : se.phaseEn}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                              <span className="text-base font-bold text-white">
+                                ${formatPrice(r.price)}
+                              </span>
+                              <span className="text-[#10B981]">
+                                {ig
+                                  ? `${ig.alignedStrategiesCount}/${ig.totalStrategies} ${isAr ? 'استراتيجيات' : 'strat'}`
+                                  : formatPct(se.priceExpansionPct)}
+                              </span>
+                            </div>
+
+                            <SignalLadderBar
+                              progressPct={ig?.ladderProgressPct ?? 25}
+                              phase={ig?.ladderPhase}
+                              labelAr={ig?.ladderLabelAr}
+                              labelEn={ig?.ladderLabelEn}
+                              lang={lang}
+                              compact
+                            />
+                          </div>
+
+                          <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums bg-[#060A13]">
+                            <div>
+                              <span className="text-slate-500">{isAr ? 'دخول' : 'Entry'} </span>
+                              <span className="text-[#F0B90B] font-semibold">
+                                ${formatPrice(refs.entryPrice)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500">{isAr ? 'ستوب' : 'SL'} </span>
+                              <span className="text-[#EF4444] font-semibold">
+                                ${formatPrice(refs.stopLoss)}
+                              </span>
+                            </div>
+                            <div className="text-end">
+                              <span className="text-slate-500">TP1 </span>
+                              <span className="text-[#10B981] font-semibold">
+                                ${formatPrice(refs.tp1)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono tabular-nums">
+                            <span>Buy: {(ig?.takerBuyPct ?? 50).toFixed(0)}%</span>
+                            <span>Trades: {(ig?.tradesSurgeRatio ?? se.volumeSurgeRatio).toFixed(1)}x</span>
+                            <div className="flex items-center gap-1.5 font-sans">
+                              <button
+                                type="button"
+                                onClick={() => setInspectedSymbol(r.symbol)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#243757] text-slate-200 hover:text-white"
+                              >
+                                <SlidersHorizontal className="w-3 h-3 text-[#3B82F6]" />
+                                <span>{isAr ? 'التفاصيل' : 'Info'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenChart(r.symbol, se.timeframe)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#162238] border border-[#283B5E] text-white hover:bg-[#1E2E4A]"
+                              >
+                                <LineChart className="w-3 h-3 text-[#F0B90B]" />
+                                <span>{isAr ? 'الشارت' : 'Chart'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Pre-Pump Candidates & Multi-Horizon Investment (1M · 2M · 1Y) Spotlight */}
+              <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {/* Pre-Pump Spotlight */}
+                <div className="min-w-0 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Rocket className="w-4 h-4 text-[#F0B90B]" />
+                      <h2 className="text-sm font-bold text-white">
+                        {isAr
+                          ? 'مرشحو البامب القريب (انضغاط + سيولة مسبقة)'
+                          : 'Pre-Pump Candidates (Coiled & Accumulating)'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPumpInvestTab('pump');
+                        setPage('pumpInvest');
+                      }}
+                      className="text-xs text-[#F0B90B] hover:underline"
+                    >
+                      {isAr ? 'عرض الكل' : 'Open Pre-Pump'}
+                    </button>
+                  </div>
+
+                  {topPrePump.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-3">
+                      {isAr
+                        ? 'جاري تحليل التقلبات والسيولة لاكتشاف مرشحي ما قبل البامب.'
+                        : 'Scanning compression & taker flow for coiled pre-pump candidates.'}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#162238] border border-[#162238] rounded-lg bg-[#080E1B] overflow-hidden">
+                      {topPrePump.map((r) => {
+                        const pc = r.pumpCandidate!;
+                        const glowTier = getSetupGlowTier(r);
+                        return (
+                          <div
+                            key={r.symbol}
+                            onClick={() => setInspectedSymbol(r.symbol)}
+                            className={`px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#0D172B] cursor-pointer text-xs transition-colors ${
+                              glowTier === 'elite'
+                                ? 'row-glow-elite'
+                                : glowTier === 'verified'
+                                  ? 'row-glow-verified'
+                                  : ''
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-white flex items-center gap-2">
+                                <SetupImportanceIcon item={r} lang={lang} size="sm" />
+                                <span>{r.symbol}</span>
+                                <span className="text-[11px] font-mono text-[#F0B90B]">
+                                  BB P{pc.compressionPercentile} · {pc.volumeAccumulationRatio.toFixed(1)}x
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                {isAr ? pc.stageAr : pc.stageEn}
+                              </div>
+                            </div>
+                            <div className="text-end font-mono tabular-nums shrink-0">
+                              <div className="text-[#10B981] font-bold">
+                                {pc.score}/100
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                ${formatPrice(r.price)}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-Horizon Investment Readiness Spotlight */}
+                <div className="min-w-0 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-[#10B981]" />
+                      <h2 className="text-sm font-bold text-white">
+                        {isAr
+                          ? 'أفضل العملات للاستثمار (شهر · شهرين · عام)'
+                          : 'Investment Readiness Leaders (1M · 2M · 1Y)'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPumpInvestTab('matrix');
+                        setPage('pumpInvest');
+                      }}
+                      className="text-xs text-[#F0B90B] hover:underline"
+                    >
+                      {isAr ? 'مصفوفة الآفاق' : 'Horizon Matrix'}
+                    </button>
+                  </div>
+
+                  {results.every((r) => !r.investmentOutlook) ? (
+                    <div className="text-xs text-slate-400 py-3">
+                      {isAr
+                        ? 'اضغط «فحص الآن» لجلب شموع 1D (حتى 365 يوم) وتقييم آفاق الاستثمار.'
+                        : 'Run a scan to evaluate 1M, 2M, and 1Y investment readiness from 1D Binance history.'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          ['1m', isAr ? 'شهر (1M)' : '1M (30D)', 'text-[#10B981]'],
+                          ['2m', isAr ? 'شهرين (2M)' : '2M (60D)', 'text-[#3B82F6]'],
+                          ['1y', isAr ? 'عام (1Y)' : '1Y (365D)', 'text-[#06B6D4]'],
+                        ] as const
+                      ).map(([hid, label, accent]) => (
+                        <div
+                          key={hid}
+                          className="rounded-lg bg-[#080E1B] border border-[#162238] p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className={`font-bold ${accent}`}>{label}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPumpInvestTab(hid);
+                                setPage('pumpInvest');
+                              }}
+                              className="text-slate-400 hover:text-white"
+                            >
+                              {isAr ? 'المزيد' : 'More'}
+                            </button>
+                          </div>
+                          <div className="space-y-1.5">
+                            {topInvestLeaders[hid].map((r) => {
+                              const ev = r.investmentOutlook!.horizons[hid];
+                              return (
+                                <button
+                                  key={r.symbol}
+                                  type="button"
+                                  onClick={() => setInspectedSymbol(r.symbol)}
+                                  className="w-full flex items-center justify-between gap-2 text-xs hover:text-[#F0B90B]"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-white truncate">
+                                    <SetupImportanceIcon item={r} lang={lang} size="xs" />
+                                    <span className="truncate">{r.symbol}</span>
+                                  </span>
+                                  <span className={`font-mono tabular-nums font-bold shrink-0 ${accent}`}>
+                                    {ev.score}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -1917,6 +2222,38 @@ export default function App() {
             />
           )}
 
+          {/* PAGE: SIGNAL OUTCOMES & TARGET WIN RATE */}
+          {page === 'outcomes' && (
+            <OutcomesView
+              outcomes={outcomes}
+              stats={outcomeStats}
+              lang={lang}
+              onRefresh={fetchAllData}
+              onClearHistory={handleClearOutcomes}
+              onOpenChart={handleOpenChart}
+              onOpenAnalyst={(sym, tf) => {
+                setAnalystSymbol(sym);
+                if (tf) setChartTimeframe(tf);
+                setPage('analyst');
+              }}
+            />
+          )}
+
+          {/* PAGE: STANDALONE WHALE WALLS & CVD VALUES */}
+          {page === 'whales' && (
+            <WhaleWallsView
+              initialSymbol={selectedSymbol || 'BTCUSDT'}
+              availableSymbols={availableSymbols}
+              lang={lang}
+              onOpenChart={handleOpenChart}
+              onOpenAnalyst={(sym, tf) => {
+                setAnalystSymbol(sym);
+                if (tf) setChartTimeframe(tf);
+                setPage('analyst');
+              }}
+            />
+          )}
+
           {/* PAGE 2: SCANNER CARDS */}
           {page === 'cards' && (
             <div className="space-y-4">
@@ -1929,11 +2266,11 @@ export default function App() {
                         ['scalpingExplosion', dict.scalpingExplosion],
                         ['earlyDetection', dict.earlyDetection],
                         ['preBreakout', dict.preBreakout],
-                        ['explosion', dict.explosion],
-                        ['momentum', dict.momentum],
-                        ['scalping', dict.scalping],
-                        ['breakout', dict.breakout],
                         ['mtf', dict.mtf],
+                        ['momentum', dict.momentum],
+                        ['breakout', dict.breakout],
+                        ['scalping', dict.scalping],
+                        ['explosion', dict.explosion],
                         ['watchlist', dict.watchlistOnly],
                       ] as const
                     ).map(([id, label]) => (
@@ -1942,7 +2279,7 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActiveStrategyTab(id);
-                          setVisibleCardsCount(24);
+                          setVisibleCardsCount(Math.max(300, results.length));
                         }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
                           activeStrategyTab === id
@@ -1956,20 +2293,33 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#060A13] border border-[#10B981]/35 text-xs text-slate-200 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={cardsDependableOnly}
-                        onChange={(e) => {
-                          setCardsDependableOnly(e.target.checked);
-                          setVisibleCardsCount(24);
-                        }}
-                        className="accent-[#10B981]"
-                      />
-                      <span>
-                        {isAr ? 'الموثوقة فقط (65%+)' : 'Dependable Only (65%+)'}
-                      </span>
-                    </label>
+                    <div className="inline-flex items-center rounded-lg bg-[#060A13] border border-[#1B2942] p-0.5 text-xs">
+                      {(
+                        [
+                          ['all', isAr ? 'الكل' : 'All'],
+                          ['verified', isAr ? 'الموثوقة 65%+' : 'Verified 65%+'],
+                          ['elite', isAr ? '★ مضمونة النخبة' : '★ Elite 78%+'],
+                        ] as const
+                      ).map(([mode, lbl]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => {
+                            setCardsReliabilityFilter(mode);
+                            setVisibleCardsCount(Math.max(300, results.length));
+                          }}
+                          className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                            cardsReliabilityFilter === mode
+                              ? mode === 'elite'
+                                ? 'bg-[#10B981]/20 text-[#10B981] font-bold'
+                                : 'bg-[#162238] text-white font-semibold'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
 
                     <select
                       value={cardsSort}
@@ -2001,7 +2351,7 @@ export default function App() {
                       </option>
                     </select>
 
-                    <div className="relative min-w-[200px]">
+                    <div className="relative flex-1 sm:flex-initial min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                       <Search className="w-4 h-4 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                       <input
                         type="text"
@@ -2014,16 +2364,59 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="text-xs text-slate-400">
-                  {isAr
-                    ? `عرض ${Math.min(visibleCardsCount, filteredCards.length)} من أصل ${filteredCards.length} عملة · الترتيب التنازلي مفعل`
-                    : `Showing ${Math.min(visibleCardsCount, filteredCards.length)} of ${filteredCards.length} pairs · Descending sort active`}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-2 border-t border-[#152036]">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>
+                      {isAr
+                        ? `عرض ${Math.min(visibleCardsCount, filteredCards.length)} من أصل ${results.length} عملة مفحوصة · الترتيب التنازلي مفعل`
+                        : `Showing ${Math.min(visibleCardsCount, filteredCards.length)} of ${results.length} scanned pairs · Descending sort active`}
+                    </span>
+                    {filteredCards.length < results.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveStrategyTab('all');
+                          setCardsReliabilityFilter('all');
+                          setCardSearch('');
+                          setVisibleCardsCount(Math.max(300, results.length));
+                          if (settings && settings.minScoreFilter > 0) {
+                            handleUpdateSettings({ minScoreFilter: 0 });
+                          }
+                        }}
+                        className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-[#F0B90B] font-semibold border border-[#F0B90B]/40 transition-colors"
+                      >
+                        {isAr
+                          ? `إظهار كل النتائج (${results.length})`
+                          : `Show All Results (${results.length})`}
+                      </button>
+                    )}
+                  </div>
+                  <ImportanceLegend lang={lang} />
                 </div>
               </div>
 
               {filteredCards.length === 0 ? (
-                <div className="bg-[#0D1424] border border-[#1E2D47] rounded-xl p-10 text-center text-sm text-slate-400">
-                  {results.length === 0 ? dict.runFirstScan : dict.noResults}
+                <div className="bg-[#0D1424] border border-[#1E2D47] rounded-xl p-10 text-center space-y-3 text-sm text-slate-400">
+                  <div>{results.length === 0 ? dict.runFirstScan : dict.noResults}</div>
+                  {results.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStrategyTab('all');
+                        setCardsReliabilityFilter('all');
+                        setCardSearch('');
+                        setVisibleCardsCount(Math.max(300, results.length));
+                        if (settings && settings.minScoreFilter > 0) {
+                          handleUpdateSettings({ minScoreFilter: 0 });
+                        }
+                      }}
+                      className="px-4 py-2 rounded-lg bg-[#F0B90B] text-[#060A13] font-bold text-xs"
+                    >
+                      {isAr
+                        ? `إظهار كل النتائج (${results.length})`
+                        : `Show All Results (${results.length})`}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -2049,12 +2442,12 @@ export default function App() {
                     <div className="flex justify-center pt-2">
                       <button
                         type="button"
-                        onClick={() => setVisibleCardsCount((c) => c + 24)}
+                        onClick={() => setVisibleCardsCount(filteredCards.length)}
                         className="px-5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs font-semibold text-white border border-[#283B5E]"
                       >
                         {isAr
-                          ? `عرض 24 عملة إضافية (${filteredCards.length - visibleCardsCount} متبقية)`
-                          : `Load 24 More (${filteredCards.length - visibleCardsCount} remaining)`}
+                          ? `إظهار كل البطاقات المتبقية (${filteredCards.length})`
+                          : `Show All ${filteredCards.length} Pairs`}
                       </button>
                     </div>
                   )}
@@ -2070,6 +2463,10 @@ export default function App() {
               lang={lang}
               onOpenChart={handleOpenChart}
               onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              onOpenAnalyst={(sym) => {
+                setAnalystSymbol(sym);
+                setPage('analyst');
+              }}
             />
           )}
 
@@ -2111,6 +2508,7 @@ export default function App() {
               availableSymbols={availableSymbols}
               lang={lang}
               onUpdateSettings={handleUpdateSettings}
+              onResetSettings={handleResetSettings}
               onRefreshAlerts={fetchAllData}
               onClearAlerts={handleClearAlerts}
               soundEnabled={soundEnabled}
@@ -2143,6 +2541,7 @@ export default function App() {
               diagnostics={diagnostics}
               lang={lang}
               onUpdateSettings={handleUpdateSettings}
+              onResetSettings={handleResetSettings}
               onToggleScheduler={handleToggleScheduler}
               onRefreshDiagnostics={fetchAllData}
             />
@@ -2310,6 +2709,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Offline Status Indicator */}
+      <OfflineIndicator lang={lang} />
 
       {/* Quiet Footer */}
       <footer className="border-t border-[#1E2D47] px-6 py-4 text-center text-[11px] text-slate-500">

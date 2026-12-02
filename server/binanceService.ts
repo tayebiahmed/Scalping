@@ -69,6 +69,10 @@ export class BinanceService {
   private exchangeCache: CacheEntry<Map<string, ExchangeSymbolMeta>> | null = null;
   private bookTickerCache: CacheEntry<Map<string, BookTickerSnapshot>> | null = null;
   private klineCache = new Map<string, CacheEntry<Candle[]>>();
+  private depthCache = new Map<
+    string,
+    CacheEntry<{ bids: Array<[number, number]>; asks: Array<[number, number]> }>
+  >();
   private liveTickers = new Map<string, BinanceTicker24h>();
   private ws: WebSocket | null = null;
   private wsEndpointIndex = 0;
@@ -564,6 +568,43 @@ export class BinanceService {
     });
 
     return finalClosed;
+  }
+
+  async getOrderBookDepth(
+    symbol: string,
+    limit = 100
+  ): Promise<{ bids: Array<[number, number]>; asks: Array<[number, number]> }> {
+    const upper = symbol.trim().toUpperCase();
+    const safeLimit = [20, 50, 100, 500].includes(limit) ? limit : 100;
+    const key = `${upper}:${safeLimit}`;
+    const now = Date.now();
+    const cached = this.depthCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+
+    const raw = await this.fetchWithFailover<{
+      bids?: Array<[string, string]>;
+      asks?: Array<[string, string]>;
+    }>(`/api/v3/depth?symbol=${encodeURIComponent(upper)}&limit=${safeLimit}`);
+
+    const parseSide = (rows?: Array<[string, string]>): Array<[number, number]> =>
+      Array.isArray(rows)
+        ? rows
+            .map(([p, q]) => [Number(p), Number(q)] as [number, number])
+            .filter(([p, q]) => Number.isFinite(p) && Number.isFinite(q) && p > 0 && q > 0)
+        : [];
+
+    const value = {
+      bids: parseSide(raw?.bids),
+      asks: parseSide(raw?.asks),
+    };
+
+    this.depthCache.set(key, {
+      value,
+      expiresAt: now + 8_000,
+    });
+    return value;
   }
 
   getConnectionInfo() {

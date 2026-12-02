@@ -1,4 +1,5 @@
 import { calcIndicators } from '../src/engine/indicators.ts';
+import { evaluateSignalMilestoneStep } from '../src/engine/outcomes.ts';
 import {
   compareSignalsDescending,
   computeSignalReliability,
@@ -72,27 +73,46 @@ export class ScannerRunner {
   };
   private abortScanFlag = false;
   private scanListeners = new Set<() => void>();
+  private outcomeListeners = new Set<() => void>();
+  private lastOutcomeEvalAt = 0;
+  private outcomeEvalBusy = false;
   private cachedSymbolCandles = new Map<
     string,
     { scalp: Candle[]; primary: Candle[] }
   >();
-  private alertPipelineDiagnostics = {
-    lastEvaluatedAt: null as number | null,
-    scannedResults: 0,
-    passedReliabilityGate: 0,
-    rejectedReliabilityGate: 0,
-    failureWarningsEligible: 0,
-  };
-
-  getAlertPipelineDiagnostics() {
-    return { ...this.alertPipelineDiagnostics };
-  }
 
   onScanComplete(listener: () => void): () => void {
     this.scanListeners.add(listener);
     return () => {
       this.scanListeners.delete(listener);
     };
+  }
+
+  getAlertPipelineDiagnostics() {
+    return {
+      lastEvaluatedAt: this.progress.lastCompletedAt,
+      scannedResults: this.results.length,
+      passedReliabilityGate: this.results.filter(r => (r.reliabilityScore ?? r.totalScore) >= 65).length,
+      rejectedReliabilityGate: this.results.filter(r => (r.reliabilityScore ?? r.totalScore) < 65).length,
+      failureWarningsEligible: this.results.filter(r => (r.negativeFactorsAr?.length ?? 0) > 0).length,
+    };
+  }
+
+  onOutcomesUpdate(listener: () => void): () => void {
+    this.outcomeListeners.add(listener);
+    return () => {
+      this.outcomeListeners.delete(listener);
+    };
+  }
+
+  emitOutcomesUpdate(): void {
+    for (const fn of this.outcomeListeners) {
+      try {
+        fn();
+      } catch {
+        // Ignore listener error
+      }
+    }
   }
 
   private emitScanComplete(): void {
@@ -207,6 +227,20 @@ export class ScannerRunner {
     return kind === 'scalp' ? entry.scalp : entry.primary;
   }
 
+  getCachedCandleEntries(): Array<{
+    symbol: string;
+    scalp: Candle[];
+    primary: Candle[];
+  }> {
+    return Array.from(this.cachedSymbolCandles.entries()).map(
+      ([symbol, entry]) => ({
+        symbol,
+        scalp: entry.scalp,
+        primary: entry.primary,
+      })
+    );
+  }
+
   buildPreviewPayload(symbol?: string): TelegramAlertPayload | undefined {
     const results = this.getResults();
     if (!results.length) return undefined;
@@ -231,6 +265,10 @@ export class ScannerRunner {
         target.ignition?.stage === 'ignition_entry'
           ? 'IGNITION ENTRY (ALL STRATEGIES)'
           : target.ignition?.stageEn?.toUpperCase() || 'SIGNAL CARD PREVIEW',
+      alertTypeAr:
+        target.ignition?.stage === 'ignition_entry'
+          ? 'بداية انفجار وتوافق جميع الاستراتيجيات'
+          : target.ignition?.stageAr || target.gradeAr || 'معاينة بطاقة الإشارة',
       score: Math.max(target.totalScore, target.ignition?.score ?? 0),
       price: target.price,
       priceChangePercent: target.priceChangePercent,
@@ -256,12 +294,18 @@ export class ScannerRunner {
       candles,
       timeframe: target.scalpingExplosion?.timeframe || target.earlyDetection.timeframe,
       status: target.ignition?.stageEn || target.gradeEn,
+      statusAr: target.ignition?.stageAr || target.gradeAr,
       indicatorsSummary: `RSI ${target.primaryIndicators.rsi.toFixed(1)} | BB P${Math.round(target.primaryIndicators.bollinger.widthPercentile)} | Vol ${target.primaryIndicators.volumeRatio20.toFixed(2)}x`,
       reason:
         target.ignition?.reasonsEn.slice(0, 3).join(' + ') ||
         target.appearanceReasonsEn.slice(0, 2).join(' + '),
+      reasonAr:
+        target.ignition?.reasonsAr.slice(0, 3).join(' + ') ||
+        target.appearanceReasonsAr.slice(0, 2).join(' + '),
       riskFactors:
         target.negativeFactorsEn.slice(0, 2).join('; ') || target.riskLevelEn,
+      riskFactorsAr:
+        target.negativeFactorsAr.slice(0, 2).join('؛ ') || target.riskLevelAr,
       binanceUrl: target.binanceUrl,
     };
   }
@@ -564,73 +608,165 @@ export class ScannerRunner {
     }
   }
 
+  private alertRecheckInFlight: Promise<{
+    evaluated: number;
+    eligible: number;
+    sent: number;
+    failed: number;
+    deduplicated: number;
+  }> | null = null;
+
+  async recheckCurrentAlerts(customSettings?: ScannerSettings): Promise<{
+    evaluated: number;
+    eligible: number;
+    sent: number;
+    failed: number;
+    deduplicated: number;
+  }> {
+    if (!this.results.length) {
+      return { evaluated: 0, eligible: 0, sent: 0, failed: 0, deduplicated: 0 };
+    }
+    if (this.alertRecheckInFlight) {
+      return this.alertRecheckInFlight;
+    }
+    const settings = customSettings || storage.getSettings();
+    this.alertRecheckInFlight = this.processSignalsAndAlerts(
+      this.results,
+      settings,
+      { recordTransitions: false }
+    ).finally(() => {
+      this.alertRecheckInFlight = null;
+    });
+    return this.alertRecheckInFlight;
+  }
+
   private async processSignalsAndAlerts(
     results: UnifiedScanResult[],
-    settings: ScannerSettings
-  ): Promise<void> {
+    settings: ScannerSettings,
+    options?: { recordTransitions?: boolean; maxPerScan?: number }
+  ): Promise<{
+    evaluated: number;
+    eligible: number;
+    sent: number;
+    failed: number;
+    deduplicated: number;
+  }> {
     const tg = settings.telegram;
-    this.alertPipelineDiagnostics = {
-      lastEvaluatedAt: Date.now(),
-      scannedResults: results.length,
-      passedReliabilityGate: 0,
-      rejectedReliabilityGate: 0,
-      failureWarningsEligible: 0,
+    const recordTransitions = options?.recordTransitions !== false;
+    const maxPerScan = options?.maxPerScan ?? 12;
+
+    const summary = {
+      evaluated: results.length,
+      eligible: 0,
+      sent: 0,
+      failed: 0,
+      deduplicated: 0,
+    };
+
+    const dispatchWithStats = async (
+      payload: TelegramAlertPayload,
+      dispatchOpts?: { forceOnStateChange?: boolean }
+    ): Promise<boolean> => {
+      const entry = await telegramService.dispatchAlert(payload, dispatchOpts);
+      if (!entry) {
+        summary.deduplicated++;
+        return false;
+      }
+      if (entry.telegramSent) {
+        summary.sent++;
+        if (
+          payload.entryPrice &&
+          payload.stopLoss &&
+          payload.tp1 &&
+          payload.tp2 &&
+          payload.tp3
+        ) {
+          storage.registerTrackedSignal({
+            symbol: payload.symbol,
+            baseAsset: payload.symbol.replace(/USDT$/, ''),
+            strategy: payload.strategy,
+            timeframe: payload.timeframe,
+            source: 'telegram',
+            score: payload.score,
+            reliabilityScore: payload.reliabilityScore ?? payload.score,
+            alertType: payload.alertType,
+            alertTypeAr: payload.alertTypeAr || payload.alertType,
+            entryPrice: payload.entryPrice,
+            stopLoss: payload.stopLoss,
+            tp1: payload.tp1,
+            tp2: payload.tp2,
+            tp3: payload.tp3,
+            riskRewardRatio: payload.riskRewardRatio ?? 1.8,
+            currentPrice: payload.price,
+            telegramMessageId: entry.telegramMessageId,
+          });
+        }
+        return true;
+      }
+      if (tg.enabled) {
+        summary.failed++;
+      }
+      return false;
     };
 
     for (const r of results) {
       const prevClass = this.previousEarlyClass.get(r.symbol);
       const curClass = r.earlyDetection.classification;
-      this.previousEarlyClass.set(r.symbol, curClass);
+      if (recordTransitions) {
+        this.previousEarlyClass.set(r.symbol, curClass);
 
-      // Record state transitions in persistent Signal History
-      if (prevClass && prevClass !== curClass) {
-        storage.addSignalHistory({
-          id: `sig-${r.symbol}-${Date.now()}`,
-          timestamp: Date.now(),
-          symbol: r.symbol,
-          strategy: 'earlyDetection',
-          status: curClass,
-          previousStatus: prevClass,
-          score: r.earlyDetection.score,
-          price: r.price,
-          timeframe: r.earlyDetection.timeframe,
-        });
+        // Record state transitions in persistent Signal History
+        if (prevClass && prevClass !== curClass) {
+          storage.addSignalHistory({
+            id: `sig-${r.symbol}-${Date.now()}`,
+            timestamp: Date.now(),
+            symbol: r.symbol,
+            strategy: 'earlyDetection',
+            status: curClass,
+            previousStatus: prevClass,
+            score: r.earlyDetection.score,
+            price: r.price,
+            timeframe: r.earlyDetection.timeframe,
+          });
+        }
       }
 
-      // Check Telegram Alert Triggers
+      if (summary.sent >= maxPerScan) {
+        continue;
+      }
+
       const minScore = tg.minScore;
       const indicatorsSummary = `RSI ${r.primaryIndicators.rsi.toFixed(1)} | BB P${Math.round(r.earlyDetection.bbWidthPercentile)} | Vol ${r.primaryIndicators.volumeRatio20.toFixed(2)}x | MACD ${r.primaryIndicators.macd.histogram.toFixed(6)}`;
       const riskSummary =
         r.negativeFactorsEn.slice(0, 2).join('; ') || r.riskLevelEn;
+      const riskSummaryAr =
+        r.negativeFactorsAr.slice(0, 2).join('؛ ') || r.riskLevelAr;
 
       const refs = r.referenceLevels;
       const symbolCandles = this.cachedSymbolCandles.get(r.symbol);
       const strategySummary = `ScalpExp ${r.scalpingExplosion.score} · Scalp ${r.scalping.score} · PreBrk ${r.preBreakout.score} · Early ${r.earlyDetection.score} · Rebound ${r.explosion.score} · Mom ${r.momentum.score} · Brk ${r.breakout.score} · MTF ${r.mtf.score}`;
-      // Strict High-Reliability Gate: send only dependable, verified multi-factor setups when enabled
+
+      const isFailedBreakoutWarning =
+        curClass === 'Failed Breakout' &&
+        tg.enabledStrategies.earlyDetection &&
+        tg.alertOnFailure &&
+        Boolean(prevClass);
+
+      // High-Reliability Gate: send only dependable, verified multi-factor setups when enabled
       const strictReliabilityGate = tg.highReliabilityOnly !== false;
-      const minReliabilityRequired = Math.max(66, Math.min(76, minScore));
-      // A failed-breakout notification is a risk warning, not an actionable
-      // bullish entry. Do not suppress it with the entry-quality gate.
-      const isFailureWarning =
-        curClass === 'Failed Breakout' && tg.alertOnFailure && Boolean(prevClass);
+      const minReliabilityRequired = Math.max(65, Math.min(72, minScore));
       const passesDependableGate =
-        isFailureWarning ||
         !strictReliabilityGate ||
         ((r.reliabilityScore ?? 0) >= minReliabilityRequired &&
           r.riskLevel !== 'high' &&
           r.ignition.stage !== 'late_chasing' &&
           curClass !== 'Failed Breakout' &&
           (r.mtf.aligned || r.ignition.alignedStrategiesCount >= 4) &&
-          refs.riskRewardRatio >= 1.5);
+          refs.riskRewardRatio >= 1.4);
 
-      if (isFailureWarning) {
-        this.alertPipelineDiagnostics.failureWarningsEligible++;
-      }
-      if (!passesDependableGate) {
-        this.alertPipelineDiagnostics.rejectedReliabilityGate++;
+      if (!passesDependableGate && !isFailedBreakoutWarning) {
         continue;
       }
-      this.alertPipelineDiagnostics.passedReliabilityGate++;
 
       const baseRichFields = {
         priceChangePercent: r.priceChangePercent,
@@ -657,32 +793,46 @@ export class ScannerRunner {
         candles: symbolCandles?.scalp || symbolCandles?.primary,
       };
 
+      // Build candidate alerts in priority order so each coin sends at most one rich card per pass (unless failure/state transition)
+      const stateChanged = Boolean(prevClass && prevClass !== curClass);
+      let dispatchedForSymbol = false;
+
       // 0a. Multi-Strategy Ignition Entry Alert (beginning of explosion)
       if (
+        passesDependableGate &&
         (tg.enabledStrategies.scalpingExplosion || tg.enabledStrategies.scalping) &&
         tg.alertOnNewStrong &&
         r.ignition.stage === 'ignition_entry' &&
         r.ignition.score >= minScore
       ) {
-        await telegramService.dispatchAlert({
+        summary.eligible++;
+        await dispatchWithStats({
           symbol: r.symbol,
           strategy: 'scalpingExplosion',
           alertType: 'IGNITION ENTRY (ALL STRATEGIES)',
+          alertTypeAr: 'بداية انفجار وتوافق جميع الاستراتيجيات',
           score: r.ignition.score,
           price: r.price,
           timeframe: r.scalpingExplosion.timeframe,
           status: `${r.ignition.stageEn} (${r.ignition.alignedStrategiesCount}/${r.ignition.totalStrategies})`,
+          statusAr: `${r.ignition.stageAr} (${r.ignition.alignedStrategiesCount}/${r.ignition.totalStrategies})`,
           indicatorsSummary: `TakerBuy ${r.ignition.takerBuyPct}% | Trades ${r.ignition.tradesSurgeRatio}x | Entry ${refs.entryPrice} | SL ${refs.stopLoss} | TP1 ${refs.tp1} | TP2 ${refs.tp2}`,
           reason: r.ignition.reasonsEn.slice(0, 3).join(' + '),
+          reasonAr: r.ignition.reasonsAr.slice(0, 3).join(' + '),
           riskFactors:
             r.ignition.warningsEn.slice(0, 2).join('; ') || riskSummary,
+          riskFactorsAr:
+            r.ignition.warningsAr.slice(0, 2).join('؛ ') || riskSummaryAr,
           binanceUrl: r.binanceUrl,
           ...baseRichFields,
         });
+        dispatchedForSymbol = true;
       }
 
       // 0b. Scalping In-Explosion Alert
       if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
         tg.enabledStrategies.scalpingExplosion &&
         tg.alertOnNewStrong &&
         r.scalpingExplosion &&
@@ -690,29 +840,42 @@ export class ScannerRunner {
         (r.scalpingExplosion.phase === 'exploding_now' ||
           r.scalpingExplosion.phase === 'ignition_starting')
       ) {
-        await telegramService.dispatchAlert({
+        summary.eligible++;
+        await dispatchWithStats({
           symbol: r.symbol,
           strategy: 'scalpingExplosion',
           alertType:
             r.scalpingExplosion.phase === 'exploding_now'
               ? 'SCALPING EXPLODING NOW'
               : 'SCALPING IGNITION',
+          alertTypeAr:
+            r.scalpingExplosion.phase === 'exploding_now'
+              ? 'سكالبينغ قيد الانفجار الآن'
+              : 'شرارة انفجار سكالبينغ',
           score: r.scalpingExplosion.score,
           price: r.price,
           timeframe: r.scalpingExplosion.timeframe,
           status: r.scalpingExplosion.phaseEn,
+          statusAr: r.scalpingExplosion.phaseAr,
           indicatorsSummary: `Vol ${r.scalpingExplosion.volumeSurgeRatio.toFixed(2)}x | Impulse ${r.scalpingExplosion.impulseAtrMultiple.toFixed(2)}x ATR | Bar +${r.scalpingExplosion.priceExpansionPct.toFixed(2)}% | RSI ${r.scalpingExplosion.rsi.toFixed(1)}`,
           reason:
             r.scalpingExplosion.reasonsEn.slice(0, 2).join(' + ') ||
             r.scalpingExplosion.phaseEn,
+          reasonAr:
+            r.scalpingExplosion.reasonsAr.slice(0, 2).join(' + ') ||
+            r.scalpingExplosion.phaseAr,
           riskFactors:
             r.scalpingExplosion.negativeFactorsEn.slice(0, 2).join('; ') ||
             riskSummary,
+          riskFactorsAr:
+            r.scalpingExplosion.negativeFactorsAr.slice(0, 2).join('؛ ') ||
+            riskSummaryAr,
           binanceUrl: r.binanceUrl,
           ...baseRichFields,
           rsi: r.scalpingExplosion.rsi,
           volumeRatio: r.scalpingExplosion.volumeSurgeRatio,
         });
+        dispatchedForSymbol = true;
       }
 
       // 1. Early Detection State Change / Breakout Confirmed / Failed Breakout
@@ -722,13 +885,15 @@ export class ScannerRunner {
         const isNewStrong =
           r.earlyDetection.score >= minScore &&
           (curClass === 'Near Breakout' || curClass === 'Building Momentum');
-        const stateChanged = Boolean(prevClass && prevClass !== curClass);
+
+        const allowStateAlert =
+          (isConfirmedBreakout && r.earlyDetection.score >= minScore - 10) ||
+          (isFailedBreakout && tg.alertOnFailure && Boolean(prevClass)) ||
+          (stateChanged && tg.alertOnStateChange && r.earlyDetection.score >= minScore);
 
         if (
-          (isConfirmedBreakout && r.earlyDetection.score >= minScore - 10) ||
-          (isFailedBreakout && tg.alertOnFailure && prevClass) ||
-          (isNewStrong && tg.alertOnNewStrong) ||
-          (stateChanged && tg.alertOnStateChange && r.earlyDetection.score >= minScore)
+          allowStateAlert ||
+          (!dispatchedForSymbol && passesDependableGate && isNewStrong && tg.alertOnNewStrong)
         ) {
           const alertType = isConfirmedBreakout
             ? 'BREAKOUT CONFIRMED'
@@ -737,105 +902,373 @@ export class ScannerRunner {
               : curClass === 'Near Breakout'
                 ? 'PRE-BREAKOUT'
                 : 'EARLY DETECTION';
+          const alertTypeAr = isConfirmedBreakout
+            ? 'اختراق مؤكد'
+            : isFailedBreakout
+              ? 'تحذير: فشل اختراق'
+              : curClass === 'Near Breakout'
+                ? 'ما قبل الاختراق'
+                : 'كشف مبكر للزخم';
 
-          await telegramService.dispatchAlert(
+          summary.eligible++;
+          await dispatchWithStats(
             {
               symbol: r.symbol,
               strategy: 'earlyDetection',
               alertType,
+              alertTypeAr,
               score: r.earlyDetection.score,
               price: r.price,
               timeframe: r.earlyDetection.timeframe,
               status: curClass,
+              statusAr: r.earlyDetection.classificationAr,
               indicatorsSummary,
               reason:
                 r.earlyDetection.reasonsEn.slice(0, 2).join(' + ') || curClass,
+              reasonAr:
+                r.earlyDetection.reasonsAr.slice(0, 2).join(' + ') ||
+                r.earlyDetection.classificationAr,
               riskFactors: riskSummary,
+              riskFactorsAr: riskSummaryAr,
               binanceUrl: r.binanceUrl,
               ...baseRichFields,
             },
             { forceOnStateChange: stateChanged }
           );
+          dispatchedForSymbol = true;
         }
       }
 
-      // 2. Pre-Breakout Strong Candidate
+      // 2. Pre-Breakout / Pre-Pump Strong Candidate
       if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
         tg.enabledStrategies.preBreakout &&
         tg.alertOnNewStrong &&
-        r.preBreakout.score >= minScore
+        (r.preBreakout.score >= minScore ||
+          (r.pumpCandidate?.stage === 'imminent_pump_setup' &&
+            r.pumpCandidate.score >= minScore))
       ) {
-        await telegramService.dispatchAlert({
+        const isPrePump = r.pumpCandidate?.stage === 'imminent_pump_setup';
+        summary.eligible++;
+        await dispatchWithStats({
           symbol: r.symbol,
           strategy: 'preBreakout',
-          alertType:
-            r.pumpCandidate?.stage === 'imminent_pump_setup'
-              ? 'PRE-PUMP CANDIDATE'
-              : 'PRE-BREAKOUT',
+          alertType: isPrePump ? 'PRE-PUMP CANDIDATE' : 'PRE-BREAKOUT',
+          alertTypeAr: isPrePump ? 'تهيؤ ما قبل الضخ' : 'ما قبل الاختراق',
           score: Math.max(r.preBreakout.score, r.pumpCandidate?.score ?? 0),
           price: r.price,
           timeframe: r.preBreakout.timeframe,
-          status:
-            r.pumpCandidate?.stage === 'imminent_pump_setup'
-              ? r.pumpCandidate.stageEn
-              : r.preBreakout.phaseEn,
+          status: isPrePump ? r.pumpCandidate!.stageEn : r.preBreakout.phaseEn,
+          statusAr: isPrePump ? r.pumpCandidate!.stageAr : r.preBreakout.phaseAr,
           indicatorsSummary,
           reason:
-            (r.pumpCandidate?.stage === 'imminent_pump_setup'
-              ? r.pumpCandidate.reasonsEn.slice(0, 2).join(' + ')
+            (isPrePump
+              ? r.pumpCandidate!.reasonsEn.slice(0, 2).join(' + ')
               : r.preBreakout.reasonsEn.slice(0, 2).join(' + ')) ||
             r.preBreakout.phaseEn,
+          reasonAr:
+            (isPrePump
+              ? r.pumpCandidate!.reasonsAr.slice(0, 2).join(' + ')
+              : r.preBreakout.reasonsAr.slice(0, 2).join(' + ')) ||
+            r.preBreakout.phaseAr,
           riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
           binanceUrl: r.binanceUrl,
           ...baseRichFields,
         });
+        dispatchedForSymbol = true;
       }
 
       // 3. Strong Momentum + MTF Alignment
       if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
         tg.enabledStrategies.momentum &&
         tg.alertOnNewStrong &&
         r.momentum.score >= minScore &&
         r.mtf.aligned
       ) {
-        await telegramService.dispatchAlert({
+        summary.eligible++;
+        await dispatchWithStats({
           symbol: r.symbol,
           strategy: 'momentum',
           alertType: 'STRONG MOMENTUM',
+          alertTypeAr: 'زخم صاعد قوي ومتوافق',
           score: r.momentum.score,
           price: r.price,
           timeframe: r.momentum.timeframe,
           status: `${r.momentum.phaseEn} (${r.mtf.primaryTimeframe}+${r.mtf.confirmTimeframe})`,
+          statusAr: `${r.momentum.phaseAr} (${r.mtf.primaryTimeframe}+${r.mtf.confirmTimeframe})`,
           indicatorsSummary,
           reason: r.momentum.reasonsEn.slice(0, 2).join(' + '),
+          reasonAr: r.momentum.reasonsAr.slice(0, 2).join(' + '),
           riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
+          binanceUrl: r.binanceUrl,
+          ...baseRichFields,
+        });
+        dispatchedForSymbol = true;
+      }
+
+      // 4. Breakout Strategy Strong Candidate
+      if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
+        tg.enabledStrategies.breakout &&
+        tg.alertOnNewStrong &&
+        r.breakout.score >= minScore &&
+        r.breakout.phase !== 'false_breakout_risk'
+      ) {
+        summary.eligible++;
+        await dispatchWithStats({
+          symbol: r.symbol,
+          strategy: 'breakout',
+          alertType: 'BREAKOUT SIGNAL',
+          alertTypeAr: 'إشارة اختراق فني',
+          score: r.breakout.score,
+          price: r.price,
+          timeframe: r.breakout.timeframe,
+          status: r.breakout.phaseEn,
+          statusAr: r.breakout.phaseAr,
+          indicatorsSummary,
+          reason: r.breakout.reasonsEn.slice(0, 2).join(' + ') || r.breakout.phaseEn,
+          reasonAr: r.breakout.reasonsAr.slice(0, 2).join(' + ') || r.breakout.phaseAr,
+          riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
+          binanceUrl: r.binanceUrl,
+          ...baseRichFields,
+        });
+        dispatchedForSymbol = true;
+      }
+
+      // 5. Scalping Strategy Strong Candidate
+      if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
+        tg.enabledStrategies.scalping &&
+        tg.alertOnNewStrong &&
+        r.scalping.score >= minScore
+      ) {
+        summary.eligible++;
+        await dispatchWithStats({
+          symbol: r.symbol,
+          strategy: 'scalping',
+          alertType: 'SCALPING SETUP',
+          alertTypeAr: 'فرصة سكالبينغ قوية',
+          score: r.scalping.score,
+          price: r.price,
+          timeframe: r.scalping.timeframe,
+          status: r.scalping.phaseEn,
+          statusAr: r.scalping.phaseAr,
+          indicatorsSummary,
+          reason: r.scalping.reasonsEn.slice(0, 2).join(' + ') || r.scalping.phaseEn,
+          reasonAr: r.scalping.reasonsAr.slice(0, 2).join(' + ') || r.scalping.phaseAr,
+          riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
+          binanceUrl: r.binanceUrl,
+          ...baseRichFields,
+        });
+        dispatchedForSymbol = true;
+      }
+
+      // 6. Explosion / Rebound Alert
+      if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
+        tg.enabledStrategies.explosion &&
+        tg.alertOnNewStrong &&
+        r.explosion.score >= minScore
+      ) {
+        summary.eligible++;
+        await dispatchWithStats({
+          symbol: r.symbol,
+          strategy: 'explosion',
+          alertType: 'REBOUND / OVERSOLD',
+          alertTypeAr: 'تشبع بيعي وارتداد محتمل',
+          score: r.explosion.score,
+          price: r.price,
+          timeframe: r.explosion.timeframe,
+          status: r.explosion.phaseEn,
+          statusAr: r.explosion.phaseAr,
+          indicatorsSummary,
+          reason: r.explosion.reasonsEn.slice(0, 2).join(' + '),
+          reasonAr: r.explosion.reasonsAr.slice(0, 2).join(' + ') || r.explosion.phaseAr,
+          riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
+          binanceUrl: r.binanceUrl,
+          ...baseRichFields,
+          candles: symbolCandles?.primary || symbolCandles?.scalp,
+        });
+        dispatchedForSymbol = true;
+      }
+
+      // 7. Unified High-Reliability Confluence Fallback when totalScore >= minScore
+      const anyStrategyEnabled = Object.values(tg.enabledStrategies).some(Boolean);
+      if (
+        !dispatchedForSymbol &&
+        passesDependableGate &&
+        anyStrategyEnabled &&
+        tg.alertOnNewStrong &&
+        r.totalScore >= minScore &&
+        (r.reliabilityScore ?? 0) >= 65
+      ) {
+        summary.eligible++;
+        await dispatchWithStats({
+          symbol: r.symbol,
+          strategy: 'earlyDetection',
+          alertType:
+            (r.reliabilityScore ?? 0) >= 78
+              ? 'ELITE HIGH-RELIABILITY SETUP'
+              : 'STRONG VERIFIED CONFLUENCE',
+          alertTypeAr:
+            (r.reliabilityScore ?? 0) >= 78
+              ? 'صفقة مميزة عالية الاعتمادية'
+              : 'توافق فني قوي وموثوق',
+          score: r.totalScore,
+          price: r.price,
+          timeframe: r.earlyDetection.timeframe,
+          status: `${r.gradeEn} (${r.ignition.alignedStrategiesCount}/${r.ignition.totalStrategies})`,
+          statusAr: `${r.gradeAr} (${r.ignition.alignedStrategiesCount}/${r.ignition.totalStrategies})`,
+          indicatorsSummary,
+          reason:
+            r.appearanceReasonsEn.slice(0, 2).join(' + ') ||
+            r.ignition.reasonsEn.slice(0, 2).join(' + ') ||
+            r.gradeEn,
+          reasonAr:
+            r.appearanceReasonsAr.slice(0, 2).join(' + ') ||
+            r.ignition.reasonsAr.slice(0, 2).join(' + ') ||
+            r.gradeAr,
+          riskFactors: riskSummary,
+          riskFactorsAr: riskSummaryAr,
           binanceUrl: r.binanceUrl,
           ...baseRichFields,
         });
       }
 
-      // 4. Explosion / Rebound Alert
+      // Register qualified verified setups from app scanner for live outcome tracking
       if (
-        tg.enabledStrategies.explosion &&
-        tg.alertOnNewStrong &&
-        r.explosion.score >= minScore
+        (r.reliabilityScore ?? r.totalScore) >= 65 &&
+        r.riskLevel !== 'high' &&
+        r.ignition.stage !== 'late_chasing' &&
+        curClass !== 'Failed Breakout' &&
+        refs.tp1 > refs.entryPrice &&
+        refs.stopLoss > 0 &&
+        refs.stopLoss < refs.entryPrice
       ) {
-        await telegramService.dispatchAlert({
+        storage.registerTrackedSignal({
           symbol: r.symbol,
-          strategy: 'explosion',
-          alertType: 'REBOUND / OVERSOLD',
-          score: r.explosion.score,
-          price: r.price,
-          timeframe: r.explosion.timeframe,
-          status: r.explosion.phaseEn,
-          indicatorsSummary,
-          reason: r.explosion.reasonsEn.slice(0, 2).join(' + '),
-          riskFactors: riskSummary,
-          binanceUrl: r.binanceUrl,
-          ...baseRichFields,
-          candles: symbolCandles?.primary || symbolCandles?.scalp,
+          baseAsset: r.baseAsset,
+          strategy:
+            r.ignition.stage === 'ignition_entry'
+              ? 'scalpingExplosion'
+              : 'earlyDetection',
+          timeframe: r.earlyDetection.timeframe,
+          source: 'scanner',
+          score: r.totalScore,
+          reliabilityScore: r.reliabilityScore ?? r.totalScore,
+          alertType:
+            r.ignition.stage === 'ignition_entry'
+              ? 'IGNITION CONFLUENCE'
+              : r.gradeEn,
+          alertTypeAr:
+            r.ignition.stage === 'ignition_entry'
+              ? 'بداية انفجار وتوافق استراتيجيات'
+              : r.gradeAr,
+          entryPrice: refs.entryPrice,
+          stopLoss: refs.stopLoss,
+          tp1: refs.tp1,
+          tp2: refs.tp2,
+          tp3: refs.tp3,
+          riskRewardRatio: refs.riskRewardRatio,
+          currentPrice: r.price,
         });
       }
+    }
+
+    await this.evaluateTrackedSignalOutcomes(true);
+    return summary;
+  }
+
+  async evaluateTrackedSignalOutcomes(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.lastOutcomeEvalAt < 2500) return;
+    if (this.outcomeEvalBusy) return;
+
+    this.outcomeEvalBusy = true;
+    this.lastOutcomeEvalAt = now;
+
+    try {
+      const records = storage.getTrackedSignals();
+      if (!records.length) return;
+
+      const liveTickers = new Map(
+        binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t.lastPrice])
+      );
+      for (const r of this.results) {
+        if (!liveTickers.has(r.symbol) && r.price > 0) {
+          liveTickers.set(r.symbol, r.price);
+        }
+      }
+
+      let anyChanged = false;
+      const pendingReplies: Array<{
+        record: (typeof records)[number];
+        milestone: 'tp1' | 'tp2' | 'tp3' | 'sl';
+        hitPrice: number;
+      }> = [];
+
+      for (const record of records) {
+        if (record.closedAt) continue;
+        const livePrice = liveTickers.get(record.symbol);
+        if (!livePrice || livePrice <= 0) continue;
+
+        const { updated, milestone } = evaluateSignalMilestoneStep(
+          record,
+          livePrice,
+          now
+        );
+
+        const changed =
+          updated.status !== record.status ||
+          updated.closedAt !== record.closedAt ||
+          Math.abs(updated.currentPnlPct - record.currentPnlPct) >= 0.05 ||
+          updated.highestPrice !== record.highestPrice;
+
+        if (changed) {
+          storage.upsertTrackedSignal(updated);
+          anyChanged = true;
+        }
+
+        if (milestone) {
+          anyChanged = true;
+          if (updated.source === 'telegram') {
+            pendingReplies.push({
+              record: updated,
+              milestone,
+              hitPrice: livePrice,
+            });
+          }
+        }
+      }
+
+      for (const item of pendingReplies) {
+        try {
+          await telegramService.sendOutcomeMilestoneReply(
+            item.record,
+            item.milestone,
+            item.hitPrice
+          );
+        } catch {
+          // Do not abort outcome loop if Telegram reply fails
+        }
+      }
+
+      if (anyChanged) {
+        this.emitOutcomesUpdate();
+      }
+    } finally {
+      this.outcomeEvalBusy = false;
     }
   }
 }

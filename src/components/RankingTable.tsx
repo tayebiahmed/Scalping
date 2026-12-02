@@ -1,9 +1,10 @@
-import { ArrowUpDown, ExternalLink, LineChart, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpDown, Camera, ExternalLink, LineChart, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { compareSignalsDescending } from '../engine/scoring.ts';
+import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, RiskLevel, UnifiedScanResult } from '../engine/types.ts';
 import { t } from '../i18n.ts';
 import { formatCompactUsd, formatPct, formatPrice } from '../utils/format.ts';
+import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
 export type SortPreset =
   | 'reliability'
@@ -24,6 +25,7 @@ interface RankingTableProps {
   lang: Language;
   onOpenChart: (symbol: string) => void;
   onInspectSignal: (symbol: string) => void;
+  onOpenAnalyst?: (symbol: string) => void;
 }
 
 const RISK_ORDER: Record<RiskLevel, number> = {
@@ -37,6 +39,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   lang,
   onOpenChart,
   onInspectSignal,
+  onOpenAnalyst,
 }) => {
   const dict = t(lang);
   const isAr = lang === 'ar';
@@ -46,6 +49,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
   const [minScore, setMinScore] = useState<number>(0);
   const [dependableOnly, setDependableOnly] = useState<boolean>(false);
+  const [bulkSnapshotOpen, setBulkSnapshotOpen] = useState<boolean>(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -112,20 +116,31 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={dict.searchPlaceholder}
-            className="w-full bg-[#060A13] border border-[#1B2942] rounded-lg ps-9 pe-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#F0B90B]"
-          />
-        </div>
+      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={dict.searchPlaceholder}
+              className="w-full bg-[#060A13] border border-[#1B2942] rounded-lg ps-9 pe-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#F0B90B]"
+            />
+          </div>
 
-        <div className="flex items-center gap-2">
-          <ArrowUpDown className="w-4 h-4 text-[#F0B90B]" />
+          <button
+            type="button"
+            onClick={() => setBulkSnapshotOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white text-xs font-semibold border border-[#283B5E] transition-colors shrink-0"
+            title={isAr ? 'لقطة الشاشة لكل البطاقات' : 'All Cards Snapshots'}
+          >
+            <Camera className="w-4 h-4 text-[#F0B90B]" />
+            <span className="hidden sm:inline">{isAr ? `لقطة لكل البطاقات (${filtered.length})` : `All Cards (${filtered.length})`}</span>
+          </button>
+
+          <div className="flex items-center gap-2 max-w-full">
+            <ArrowUpDown className="w-4 h-4 text-[#F0B90B] shrink-0" />
           <select
             value={sortPreset}
             onChange={(e) => setSortPreset(e.target.value as SortPreset)}
@@ -201,6 +216,32 @@ export const RankingTable: React.FC<RankingTableProps> = ({
           <option value={70}>70+ ({isAr ? 'مراقبة قوية' : 'Strong Watch'})</option>
           <option value={80}>80+ ({isAr ? 'توافق مرتفع' : 'High Alignment'})</option>
         </select>
+
+          <div className="ms-auto flex items-center gap-2 text-xs text-slate-400">
+            <span>
+              {isAr
+                ? `عرض ${filtered.length} / ${results.length}`
+                : `${filtered.length} / ${results.length}`}
+            </span>
+            {filtered.length < results.length && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setRiskFilter('all');
+                  setMinScore(0);
+                  setDependableOnly(false);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-[#F0B90B] font-semibold border border-[#F0B90B]/40 transition-colors"
+              >
+                {isAr ? `إظهار الكل (${results.length})` : `Show All (${results.length})`}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="pt-2 border-t border-[#152036]">
+          <ImportanceLegend lang={lang} />
+        </div>
       </div>
 
       {/* Dense Data Table */}
@@ -253,10 +294,17 @@ export const RankingTable: React.FC<RankingTableProps> = ({
               {filtered.map((r, idx) => {
                 const ind = r.primaryIndicators;
                 const refs = r.referenceLevels;
+                const glowTier = getSetupGlowTier(r);
                 return (
                   <tr
                     key={r.symbol}
-                    className="hover:bg-[#131E34] transition-colors h-10"
+                    className={`hover:bg-[#131E34] transition-colors h-10 ${
+                      glowTier === 'elite'
+                        ? 'row-glow-elite'
+                        : glowTier === 'verified'
+                          ? 'row-glow-verified'
+                          : ''
+                    }`}
                   >
                     <td className="px-2.5 py-2 font-mono tabular-nums text-slate-400">
                       {idx + 1}
@@ -266,8 +314,9 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                         href={r.binanceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-[#F0B90B]"
+                        className="inline-flex items-center gap-1.5 hover:text-[#F0B90B]"
                       >
+                        <SetupImportanceIcon item={r} lang={lang} size="sm" />
                         <span>{r.symbol}</span>
                         <ExternalLink className="w-3 h-3 text-slate-500" />
                       </a>
@@ -387,6 +436,17 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                     </td>
                     <td className="px-2.5 py-2 text-end">
                       <div className="inline-flex items-center gap-1">
+                        {onOpenAnalyst && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAnalyst(r.symbol)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#121E36] hover:bg-[#1B2B4B] text-[#F0B90B] border border-[#283B5E]"
+                            title={isAr ? 'فتح في وضع المحلل' : 'Analyst Mode'}
+                          >
+                            <Sparkles className="w-3 h-3 text-[#F0B90B]" />
+                            <span>{isAr ? 'محلل' : 'Analyst'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onInspectSignal(r.symbol)}
@@ -423,6 +483,92 @@ export const RankingTable: React.FC<RankingTableProps> = ({
           </table>
         </div>
       </div>
+
+      {bulkSnapshotOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto"
+          onClick={() => setBulkSnapshotOpen(false)}
+        >
+          <div
+            className="bg-[#0B1220] border border-[#1E2D47] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#1E2D47] pb-4 sticky top-0 bg-[#0B1220] z-10">
+              <div className="flex items-center gap-2.5">
+                <Camera className="w-5 h-5 text-[#F0B90B]" />
+                <h3 className="text-base font-bold text-white">
+                  {isAr ? `معرض لقطات شاشة جميع البطاقات النشطة (${filtered.length})` : `Active Cards HD Snapshots Gallery (${filtered.length})`}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    for (const item of filtered.slice(0, 15)) {
+                      try {
+                        const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`);
+                        const blob = await res.blob();
+                        const blobUrl = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = blobUrl;
+                        a.download = `${item.symbol}_Signal_Card.png`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(blobUrl);
+                        await new Promise((r) => setTimeout(r, 350));
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تحميل الكل دفعة واحدة' : 'Batch Download All'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSnapshotOpen(false)}
+                  className="p-1.5 rounded-lg border border-[#1E2D47] text-slate-400 hover:text-white"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filtered.map((item) => (
+                <div key={item.symbol} className="bg-[#060A13] border border-[#1E2D47] rounded-xl overflow-hidden p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-[#F0B90B] font-bold">#{item.rank} {item.symbol}</span>
+                    <span className="text-slate-400">${formatPrice(item.price)}</span>
+                  </div>
+                  <div className="rounded-lg overflow-hidden border border-[#1E2D47]">
+                    <img
+                      src={`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`}
+                      alt={item.symbol}
+                      className="w-full h-auto block"
+                    />
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <a
+                      href={`/api/telegram/preview-card?symbol=${encodeURIComponent(item.symbol)}&theme=emerald_gold&lang=${lang}`}
+                      download={`${item.symbol}_Signal_Card.png`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded bg-[#162238] hover:bg-[#1E2E4A] text-white text-[11px] font-medium border border-[#283B5E] inline-flex items-center gap-1"
+                    >
+                      <Camera className="w-3 h-3 text-[#10B981]" />
+                      <span>{isAr ? 'تحميل هذه البطاقة' : 'Download Card'}</span>
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

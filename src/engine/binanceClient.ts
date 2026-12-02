@@ -356,7 +356,7 @@ export async function runClientScan(
   }
 
   usdtTickers.sort((a, b) => b.quoteVolume - a.quoteVolume);
-  const targetTickers = settings.pairLimit > 0 ? usdtTickers.slice(0, settings.pairLimit) : usdtTickers.slice(0, 40);
+  const targetTickers = settings.pairLimit > 0 ? usdtTickers.slice(0, settings.pairLimit) : usdtTickers.slice(0, 250);
 
   const total = targetTickers.length;
   let scanned = 0;

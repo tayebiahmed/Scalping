@@ -1,11 +1,13 @@
 import { ExternalLink, LineChart, SlidersHorizontal } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
+import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type {
   EarlyDetectionClass,
   Language,
   UnifiedScanResult,
 } from '../engine/types.ts';
 import { formatPrice } from '../utils/format.ts';
+import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
 interface EarlyDetectionViewProps {
   results: UnifiedScanResult[];
@@ -53,7 +55,15 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
           ? true
           : r.earlyDetection.classification === selectedClass
       )
-      .sort((a, b) => b.earlyDetection.score - a.earlyDetection.score);
+      .sort((a, b) => {
+        const tierOrder = { elite: 2, verified: 1, none: 0 };
+        const td = tierOrder[getSetupGlowTier(b)] - tierOrder[getSetupGlowTier(a)];
+        if (td !== 0) return td;
+        return (
+          b.earlyDetection.score - a.earlyDetection.score ||
+          compareSignalsDescending(a, b)
+        );
+      });
   }, [results, selectedClass]);
 
   return (
@@ -87,12 +97,33 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
             </button>
           ))}
         </div>
+
+        <div className="mt-3 pt-3 border-t border-[#152036]">
+          <ImportanceLegend lang={lang} />
+        </div>
       </div>
 
       {/* Results Grid */}
+      {items.length === 0 && results.length > 0 ? (
+        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-8 text-center space-y-3">
+          <div className="text-sm text-slate-400">
+            {isAr
+              ? `لا توجد عملات ضمن التصنيف المحدد حالياً من أصل ${results.length} عملة.`
+              : `No pairs currently match this class out of ${results.length} scanned pairs.`}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedClass('all')}
+            className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#F0B90B] text-[#060A13] hover:bg-[#d8a609]"
+          >
+            {isAr ? `إظهار كل النتائج (${results.length})` : `Show All Results (${results.length})`}
+          </button>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {items.map((r) => {
           const ed = r.earlyDetection;
+          const glowTier = getSetupGlowTier(r);
           const statusColor =
             ed.classification === 'Breakout Confirmed'
               ? 'text-[#10B981]'
@@ -106,24 +137,35 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
           return (
             <div
               key={r.symbol}
-              className="bg-[#0B1220] border border-[#1B2942] hover:border-[#324B75] transition-colors rounded-xl p-4 flex flex-col gap-3"
+              className={`bg-[#0B1220] border transition-all rounded-xl p-4 flex flex-col gap-3 ${
+                glowTier === 'elite'
+                  ? 'setup-glow-elite'
+                  : glowTier === 'verified'
+                    ? 'setup-glow-verified'
+                    : 'border-[#1B2942] hover:border-[#324B75]'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className={`text-xs font-semibold ${statusColor}`}>
-                    {isAr ? ed.classificationAr : ed.classification}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className={`font-semibold ${statusColor}`}>
+                      {isAr ? ed.classificationAr : ed.classification}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <SetupImportanceIcon item={r} lang={lang} size="xs" showLabel />
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
+                    <SetupImportanceIcon item={r} lang={lang} size="md" />
                     <a
                       href={r.binanceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-base font-bold text-white hover:text-[#F0B90B] inline-flex items-center gap-1"
+                      className="text-base font-bold text-white hover:text-[#F0B90B] inline-flex items-center gap-1 truncate"
                     >
-                      {r.symbol}
-                      <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                      <span className="truncate">{r.symbol}</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     </a>
-                    <span className="text-xs text-slate-500 font-mono">
+                    <span className="text-xs text-slate-500 font-mono shrink-0">
                       {ed.timeframe} / {ed.confirmTimeframe}
                     </span>
                   </div>
@@ -234,6 +276,7 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

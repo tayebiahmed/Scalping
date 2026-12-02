@@ -1,17 +1,23 @@
 import {
   AlertTriangle,
   Bell,
+  Check,
   CheckCircle2,
   ExternalLink,
+  Image as ImageIcon,
+  MessageSquareText,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
+  Sparkles,
   Trash2,
   Volume2,
   XCircle,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { safeFetchJson } from '../engine/binanceClient.ts';
+import { DEFAULT_TELEGRAM_FORMAT } from '../engine/defaultSettings.ts';
 import type {
   AlertLogEntry,
   ConnectionDiagnostics,
@@ -19,7 +25,10 @@ import type {
   ScannerSettings,
   SignalHistoryEntry,
   StrategyId,
+  TelegramCardTheme,
+  TelegramDeliveryMode,
   TelegramMessageFormatSettings,
+  TelegramMessageLanguage,
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
 
@@ -33,6 +42,14 @@ interface BotDiscoveryInfo {
   error?: string;
 }
 
+interface TextPreviewResponse {
+  ok: boolean;
+  symbol: string;
+  captionHtml: string;
+  fullHtml: string;
+  charCount: number;
+}
+
 interface AlertsAndTelegramViewProps {
   settings: ScannerSettings;
   diagnostics: ConnectionDiagnostics | null;
@@ -41,6 +58,7 @@ interface AlertsAndTelegramViewProps {
   availableSymbols?: string[];
   lang: Language;
   onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
+  onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
   onRefreshAlerts: () => Promise<void>;
   onClearAlerts: () => Promise<void>;
   soundEnabled?: boolean;
@@ -57,6 +75,146 @@ const STRATEGY_LABELS: Array<{ id: StrategyId; ar: string; en: string }> = [
   { id: 'scalping', ar: 'السكالبينج', en: 'Scalping' },
 ];
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * Deterministic, XSS-safe parser for Telegram's tiny HTML subset
+ * (<b>, <u>, <i>, <code>, <pre>, <blockquote>, <a href="...">)
+ */
+function renderTelegramHtmlNodes(html: string): React.ReactNode[] {
+  const tokenRegex = /(<\/?(?:b|u|i|code|pre|blockquote|a)(?:\s+href="([^"]*)")?>)/gi;
+  let keyCounter = 0;
+
+  interface Frame {
+    tag: string;
+    href?: string;
+    children: React.ReactNode[];
+  }
+
+  const root: Frame = { tag: 'root', children: [] };
+  const stack: Frame[] = [root];
+
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  const pushText = (raw: string) => {
+    if (!raw) return;
+    const decoded = decodeHtmlEntities(raw);
+    stack[stack.length - 1].children.push(decoded);
+  };
+
+  const wrapFrame = (frame: Frame): React.ReactNode => {
+    const k = `tg-${keyCounter++}`;
+    switch (frame.tag) {
+      case 'b':
+        return (
+          <strong key={k} className="font-bold text-white">
+            {frame.children}
+          </strong>
+        );
+      case 'u':
+        return (
+          <span key={k} className="underline decoration-[#10B981]/80 underline-offset-2 text-[#10B981]">
+            {frame.children}
+          </span>
+        );
+      case 'i':
+        return (
+          <em key={k} className="italic text-slate-300">
+            {frame.children}
+          </em>
+        );
+      case 'code':
+        return (
+          <code
+            key={k}
+            className="px-1 py-0.5 rounded bg-[#0D1829] text-[#F0B90B] font-mono text-[11px] tabular-nums"
+          >
+            {frame.children}
+          </code>
+        );
+      case 'pre':
+        return (
+          <pre
+            key={k}
+            dir="ltr"
+            className="my-1.5 p-2.5 rounded-lg bg-[#050911] border border-[#1E2D47] font-mono text-[11px] leading-relaxed text-[#E2E8F0] overflow-x-auto tabular-nums text-left"
+          >
+            {frame.children}
+          </pre>
+        );
+      case 'blockquote':
+        return (
+          <blockquote
+            key={k}
+            className="my-1.5 ps-2.5 py-1 border-s-2 border-[#38BDF8] bg-[#0B1526] rounded-e text-slate-200 text-[11px]"
+          >
+            {frame.children}
+          </blockquote>
+        );
+      case 'a': {
+        const safeHref =
+          frame.href && /^https:\/\/(www\.)?binance\.com\//i.test(frame.href)
+            ? frame.href
+            : undefined;
+        if (!safeHref) return <span key={k} className="text-[#38BDF8]">{frame.children}</span>;
+        return (
+          <a
+            key={k}
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#38BDF8] hover:underline font-medium"
+          >
+            {frame.children}
+          </a>
+        );
+      }
+      default:
+        return <React.Fragment key={k}>{frame.children}</React.Fragment>;
+    }
+  };
+
+  while ((match = tokenRegex.exec(html)) !== null) {
+    if (match.index > lastIndex) {
+      pushText(html.slice(lastIndex, match.index));
+    }
+    const rawTag = match[1];
+    const isClose = rawTag.startsWith('</');
+    const tagNameMatch = /^<\/?([a-z]+)/i.exec(rawTag);
+    const tagName = (tagNameMatch?.[1] || '').toLowerCase();
+
+    if (!isClose) {
+      stack.push({ tag: tagName, href: match[2], children: [] });
+    } else if (stack.length > 1) {
+      const top = stack[stack.length - 1];
+      if (top.tag === tagName) {
+        stack.pop();
+        stack[stack.length - 1].children.push(wrapFrame(top));
+      }
+    }
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  if (lastIndex < html.length) {
+    pushText(html.slice(lastIndex));
+  }
+
+  while (stack.length > 1) {
+    const popped = stack.pop()!;
+    stack[stack.length - 1].children.push(wrapFrame(popped));
+  }
+
+  return root.children;
+}
+
 export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   settings,
   diagnostics,
@@ -65,6 +223,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   availableSymbols = [],
   lang,
   onUpdateSettings,
+  onResetSettings,
   onRefreshAlerts,
   onClearAlerts,
   soundEnabled = true,
@@ -73,13 +232,31 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const isAr = lang === 'ar';
   const tg = settings.telegram;
 
+  const savedFormat: TelegramMessageFormatSettings = useMemo(
+    () => ({
+      ...DEFAULT_TELEGRAM_FORMAT,
+      ...(tg.format || {}),
+    }),
+    [tg.format]
+  );
+
   const [chatId, setChatId] = useState(tg.chatId);
   const [minScore, setMinScore] = useState(tg.minScore);
   const [cooldownMinutes, setCooldownMinutes] = useState(tg.cooldownMinutes);
   const [maxAlertsPerHour, setMaxAlertsPerHour] = useState(tg.maxAlertsPerHour);
+
+  const [headerTagDraft, setHeaderTagDraft] = useState(savedFormat.customHeaderTag || '');
+  const [footerNoteDraft, setFooterNoteDraft] = useState(savedFormat.customFooterNote || '');
+  const [textPreviewTab, setTextPreviewTab] = useState<'active' | 'caption' | 'full'>('active');
+  const [textPreview, setTextPreview] = useState<TextPreviewResponse | null>(null);
+  const [loadingTextPreview, setLoadingTextPreview] = useState(false);
+
   const [saving, setSaving] = useState(false);
+  const [confirmGlobalReset, setConfirmGlobalReset] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [formatSaveMsg, setFormatSaveMsg] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
@@ -116,6 +293,59 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     fetchBotInfo();
   }, [fetchBotInfo]);
 
+  useEffect(() => {
+    setChatId(tg.chatId);
+    setMinScore(tg.minScore);
+    setCooldownMinutes(tg.cooldownMinutes);
+    setMaxAlertsPerHour(tg.maxAlertsPerHour);
+  }, [tg.chatId, tg.minScore, tg.cooldownMinutes, tg.maxAlertsPerHour]);
+
+  useEffect(() => {
+    setHeaderTagDraft(savedFormat.customHeaderTag || '');
+    setFooterNoteDraft(savedFormat.customFooterNote || '');
+  }, [savedFormat.customHeaderTag, savedFormat.customFooterNote]);
+
+  const effectivePreviewFormat: TelegramMessageFormatSettings = useMemo(
+    () => ({
+      ...savedFormat,
+      customHeaderTag: headerTagDraft,
+      customFooterNote: footerNoteDraft,
+    }),
+    [savedFormat, headerTagDraft, footerNoteDraft]
+  );
+
+  const fetchTextPreview = useCallback(async () => {
+    setLoadingTextPreview(true);
+    try {
+      const res = await safeFetchJson<TextPreviewResponse>(
+        '/api/telegram/preview-text',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: previewSymbol || undefined,
+            format: effectivePreviewFormat,
+          }),
+        },
+        4000
+      );
+      if (res.ok && res.data?.ok) {
+        setTextPreview(res.data);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setLoadingTextPreview(false);
+    }
+  }, [previewSymbol, effectivePreviewFormat]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchTextPreview();
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [fetchTextPreview, previewNonce]);
+
   const handleRequestBrowserNotif = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const perm = await Notification.requestPermission();
@@ -139,8 +369,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
       });
       setSaveMsg(
         isAr
-          ? `تم اختيار Chat ID (${detectedId}) وتفعيل تنبيهات Telegram.`
-          : `Selected Chat ID (${detectedId}) and enabled Telegram alerts.`
+          ? `تم ربط Chat ID (${detectedId}) وتفعيل تنبيهات Telegram.`
+          : `Linked Chat ID (${detectedId}) and enabled Telegram alerts.`
       );
     } finally {
       setSaving(false);
@@ -158,11 +388,15 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           minScore,
           cooldownMinutes,
           maxAlertsPerHour,
+          format: effectivePreviewFormat,
         },
       });
       setSaveMsg(
-        isAr ? 'تم حفظ إعدادات Telegram بأمان على الخادم.' : 'Telegram settings saved securely on server.'
+        isAr
+          ? 'تم حفظ إعدادات Telegram وتنسيق الرسائل بنجاح.'
+          : 'Telegram controls & message format saved.'
       );
+      setPreviewNonce(Date.now());
     } catch (err) {
       setSaveMsg(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -170,27 +404,103 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     }
   };
 
-  const handleUpdateFormat = async (patch: Partial<TelegramMessageFormatSettings>) => {
-    const existing: TelegramMessageFormatSettings = {
-      deliveryMode: tg.format?.deliveryMode || 'photo_and_caption',
-      messageLanguage: tg.format?.messageLanguage || 'ar',
-      cardTheme: tg.format?.cardTheme || 'obsidian_gold',
-      includeEntryExitMatrix: tg.format?.includeEntryExitMatrix ?? true,
-      includeIndicators: tg.format?.includeIndicators ?? true,
-      includeStrategyConfluence: tg.format?.includeStrategyConfluence ?? true,
-      includeRiskAndReasons: tg.format?.includeRiskAndReasons ?? true,
-      includeBinanceButton: tg.format?.includeBinanceButton ?? true,
-      customHeaderTag: tg.format?.customHeaderTag || '',
-      customFooterNote: tg.format?.customFooterNote || '',
-      ...(tg.format || {}),
+  const handleUpdateFormat = async (
+    patch: Partial<TelegramMessageFormatSettings>,
+    note?: string
+  ) => {
+    const nextFormat: TelegramMessageFormatSettings = {
+      ...savedFormat,
+      customHeaderTag: headerTagDraft,
+      customFooterNote: footerNoteDraft,
       ...patch,
     };
+    setFormatSaveMsg(null);
     await onUpdateSettings({
       telegram: {
         ...tg,
-        format: existing,
+        format: nextFormat,
       },
     });
+    setPreviewNonce(Date.now());
+    if (note) {
+      setFormatSaveMsg(note);
+    }
+  };
+
+  const applyFormatPreset = async (
+    preset: 'global_balanced' | 'institutional_ar' | 'fast_scalp'
+  ) => {
+    if (preset === 'global_balanced') {
+      setHeaderTagDraft('');
+      setFooterNoteDraft('');
+      await handleUpdateFormat(
+        {
+          ...DEFAULT_TELEGRAM_FORMAT,
+          deliveryMode: 'photo_and_caption',
+          messageLanguage: 'ar',
+          cardTheme: 'obsidian_gold',
+        },
+        isAr ? 'تم تطبيق قالب «عالمي متوازن».' : 'Applied Global Balanced format.'
+      );
+    } else if (preset === 'institutional_ar') {
+      setHeaderTagDraft(isAr ? 'تقرير الرادار المؤسسي' : 'INSTITUTIONAL RADAR');
+      setFooterNoteDraft(
+        isAr ? 'مراقبة كمية فورية عبر الشموع المغلقة' : 'Closed-candle quantitative telemetry'
+      );
+      await handleUpdateFormat(
+        {
+          deliveryMode: 'photo_then_full_text',
+          messageLanguage: 'ar',
+          cardTheme: 'emerald_pro',
+          includeEntryExitMatrix: true,
+          includeIndicators: true,
+          includeStrategyConfluence: true,
+          includeRiskAndReasons: true,
+          includeBinanceButton: true,
+          customHeaderTag: isAr ? 'تقرير الرادار المؤسسي' : 'INSTITUTIONAL RADAR',
+          customFooterNote: isAr
+            ? 'مراقبة كمية فورية عبر الشموع المغلقة'
+            : 'Closed-candle quantitative telemetry',
+        },
+        isAr ? 'تم تطبيق قالب «التقرير العربي المؤسسي».' : 'Applied Institutional Full AR format.'
+      );
+    } else {
+      setHeaderTagDraft(isAr ? 'انفجار سكالبينغ سريع' : 'FAST SCALP');
+      setFooterNoteDraft('');
+      await handleUpdateFormat(
+        {
+          deliveryMode: 'photo_and_caption',
+          messageLanguage: 'ar',
+          cardTheme: 'terminal_slate',
+          includeEntryExitMatrix: true,
+          includeIndicators: true,
+          includeStrategyConfluence: false,
+          includeRiskAndReasons: false,
+          includeBinanceButton: true,
+          customHeaderTag: isAr ? 'انفجار سكالبينغ سريع' : 'FAST SCALP',
+          customFooterNote: '',
+        },
+        isAr ? 'تم تطبيق قالب «سكالبينغ سريع وموجز».' : 'Applied Compact Fast Scalp format.'
+      );
+    }
+  };
+
+  const handleGlobalReset = async () => {
+    setSaving(true);
+    setSaveMsg(null);
+    setFormatSaveMsg(null);
+    try {
+      await onResetSettings(true);
+      setConfirmGlobalReset(false);
+      setPreviewNonce(Date.now());
+      setSaveMsg(
+        isAr
+          ? 'تمت إعادة ضبط كافة الإعدادات للوضع العالمي الافتراضي مع الإبقاء على ربط البوت نشطاً.'
+          : 'All settings reset to Global Pro Defaults with your Telegram bot kept connected.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleTestTelegram = async () => {
@@ -215,8 +525,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           ok: Boolean(res.data.ok),
           message: res.data.ok
             ? isAr
-              ? 'تم إرسال بطاقة الإشارة بالصورة بنجاح إلى Telegram.'
-              : 'Signal photo card test delivered successfully via Telegram API.'
+              ? 'تم إرسال بطاقة الإشارة المنسّقة بالصورة والرسالة العربية إلى Telegram بنجاح.'
+              : 'Formatted PNG Signal Card + message delivered via Telegram API.'
             : res.data.error || 'Telegram API rejected request',
         });
         await onRefreshAlerts();
@@ -224,8 +534,8 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
         setTestResult({
           ok: false,
           message: isAr
-            ? 'يتطلب اختبار الإرسال تشغيل خادم Node.js مع توكن البوت. في النسخ الثابتة (GitHub Pages)، انسخ نص البطاقة مباشرة.'
-            : 'Telegram bot testing requires the Node.js backend. On static hosts, use Copy Signal.',
+            ? 'يتطلب اختبار الإرسال تشغيل خادم Node.js مع توكن البوت.'
+            : 'Telegram testing requires the Node.js backend with Bot Token configured.',
         });
       }
     } catch (err) {
@@ -235,6 +545,64 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
       });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleDispatchEligible = async () => {
+    setDispatching(true);
+    setTestResult(null);
+    try {
+      const res = await safeFetchJson<{
+        ok: boolean;
+        error?: string;
+        eligible?: number;
+        sent?: number;
+        deduplicated?: number;
+        failed?: number;
+        scannedPairs?: number;
+      }>(
+        '/api/telegram/dispatch-now',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearDedup: true }),
+        },
+        15000
+      );
+
+      if (res.ok && res.data?.ok) {
+        const sent = res.data.sent ?? 0;
+        const eligible = res.data.eligible ?? 0;
+        const scanned = res.data.scannedPairs ?? 0;
+        setTestResult({
+          ok: sent > 0 || eligible === 0,
+          message: isAr
+            ? sent > 0
+              ? `تم تقييم ${scanned} عملة وإرسال ${sent} تنبيه منسّق إلى Telegram بنجاح.`
+              : `تم تقييم ${scanned} عملة: لم تطابق أي عملة شروط الإرسال الحالية (الدرجة ≥ ${minScore}).`
+            : sent > 0
+              ? `Evaluated ${scanned} pairs and sent ${sent} alert(s) to Telegram.`
+              : `Evaluated ${scanned} pairs: 0 setups matched current rules (Min Score ≥ ${minScore}).`,
+        });
+        await onRefreshAlerts();
+      } else {
+        setTestResult({
+          ok: false,
+          message:
+            res.data?.error ||
+            res.error ||
+            (isAr
+              ? 'تعذّر إرسال التنبيهات — تأكد من تفعيل التنبيهات وصحة Chat ID.'
+              : 'Failed to dispatch alerts — verify Telegram is enabled and Chat ID is valid.'),
+        });
+      }
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Network error',
+      });
+    } finally {
+      setDispatching(false);
     }
   };
 
@@ -253,17 +621,44 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     });
   }, [alerts, search, strategyFilter, deliveryFilter]);
 
-  const previewUrl = `/api/telegram/preview-card?${
-    previewSymbol ? `symbol=${encodeURIComponent(previewSymbol)}&` : ''
-  }v=${previewNonce}`;
+  const previewUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (previewSymbol) params.set('symbol', previewSymbol);
+    params.set('theme', effectivePreviewFormat.cardTheme);
+    params.set('lang', effectivePreviewFormat.messageLanguage);
+    params.set('showLevels', String(effectivePreviewFormat.includeEntryExitMatrix));
+    params.set('showIndicators', String(effectivePreviewFormat.includeIndicators));
+    params.set('showConfluence', String(effectivePreviewFormat.includeStrategyConfluence));
+    if (headerTagDraft.trim()) params.set('headerTag', headerTagDraft.trim());
+    if (footerNoteDraft.trim()) params.set('footerNote', footerNoteDraft.trim());
+    params.set('v', String(previewNonce));
+    return `/api/telegram/preview-card?${params.toString()}`;
+  }, [
+    previewSymbol,
+    effectivePreviewFormat,
+    headerTagDraft,
+    footerNoteDraft,
+    previewNonce,
+  ]);
+
+  const activeHtmlPreview = useMemo(() => {
+    if (!textPreview) return '';
+    if (textPreviewTab === 'full') return textPreview.fullHtml;
+    if (textPreviewTab === 'caption') return textPreview.captionHtml;
+    return savedFormat.deliveryMode === 'text_only'
+      ? textPreview.fullHtml
+      : textPreview.captionHtml;
+  }, [textPreview, textPreviewTab, savedFormat.deliveryMode]);
+
+  const activeSymbolName = textPreview?.symbol || previewSymbol || 'SOLUSDT';
 
   return (
     <div className="space-y-5">
-      {/* Telegram Status Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+      {/* 1. Unified Telegram Status Strip */}
+      <section className="grid grid-cols-2 md:grid-cols-5 bg-[#0B1220] border border-[#1B2942] rounded-xl divide-y md:divide-y-0 md:divide-x divide-[#1B2942] rtl:md:divide-x-reverse overflow-hidden">
+        <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'حالة Token الخادم' : 'Server Token Status'}
+            {isAr ? 'توكن البوت على الخادم' : 'Server Bot Token'}
           </div>
           <div
             className={`text-sm font-bold mt-1 ${
@@ -274,17 +669,17 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           >
             {diagnostics?.telegramTokenConfigured
               ? isAr
-                ? 'مُعدّ في البيئة الآمنة'
-                : 'Configured in Server Env'
+                ? 'مُعدّ وآمن'
+                : 'Configured'
               : isAr
-                ? 'غير مُعدّ (TELEGRAM_BOT_TOKEN)'
-                : 'Not Set (TELEGRAM_BOT_TOKEN)'}
+                ? 'غير مُعدّ'
+                : 'Not Configured'}
           </div>
         </div>
 
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+        <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'حالة الإشعارات' : 'Alerts Delivery'}
+            {isAr ? 'حالة الإرسال' : 'Delivery State'}
           </div>
           <div
             className={`text-sm font-bold mt-1 ${
@@ -293,58 +688,62 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
           >
             {tg.enabled
               ? isAr
-                ? 'مفعّلة'
+                ? 'مفعّل'
                 : 'Enabled'
               : isAr
-                ? 'متوقفة'
+                ? 'متوقف مؤقتاً'
                 : 'Paused'}
           </div>
         </div>
 
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+        <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'تنبيهات اليوم المرسلة' : "Today's Sent Alerts"}
+            {isAr ? 'رسائل اليوم' : "Today's Sent"}
           </div>
-          <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
+          <div className="text-xl font-bold font-mono tabular-nums text-white mt-0.5">
             {diagnostics?.telegramTodayCount ?? 0}
           </div>
         </div>
 
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+        <div className="p-4">
           <div className="text-xs text-slate-400">
-            {isAr ? 'آخر رسالة ناجحة' : 'Last Successful Send'}
+            {isAr ? 'آخر رسالة ناجحة' : 'Last Sent'}
           </div>
-          <div className="text-xs font-mono text-slate-200 mt-1.5">
+          <div className="text-xs font-mono tabular-nums text-slate-200 mt-1.5">
             {formatDateTime(diagnostics?.telegramLastSuccessAt || null, lang)}
           </div>
         </div>
 
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4">
+        <div className="p-4 col-span-2 md:col-span-1">
           <div className="text-xs text-slate-400">
-            {isAr ? 'المعلق / آخر خطأ' : 'Pending / Last Error'}
+            {isAr ? 'قائمة الانتظار / الأخطاء' : 'Queue / Errors'}
           </div>
-          <div className="text-xs text-slate-300 mt-1 truncate">
+          <div className="text-xs text-slate-300 mt-1.5 truncate">
             {diagnostics?.telegramLastError ||
               `${isAr ? 'معلق:' : 'Queue:'} ${diagnostics?.telegramPendingQueue ?? 0}`}
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Live Visual Telegram PNG Card Preview */}
-      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* 2. World-Class Telegram Format Designer + Live Card & Message Studio */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2942] pb-4">
           <div>
-            <h2 className="text-sm font-bold text-white">
-              {isAr
-                ? 'معاينة حية لبطاقة Telegram الاحترافية (PNG Chart Card)'
-                : 'Live Telegram Visual Signal Card Preview (PNG Chart Card)'}
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#F0B90B] shrink-0" />
+              <span>
+                {isAr
+                  ? 'استوديو تنسيق ومعاينة رسائل وبطاقات تيليجرام'
+                  : 'Telegram Message & Card Formatting Studio'}
+              </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {isAr
-                ? 'يُرسل هذا القالب بالصورة مع الشارت والشموع ومستويات Entry / SL / TP1-3 وتوافق 8 استراتيجيات مع أزرار الفتح المباشر.'
-                : 'Delivered automatically as an HD candlestick PNG card with ATR levels, order-flow telemetry, 8-engine confluence bars, and instant Binance Spot button.'}
+                ? 'معاينة فورية حية لبطاقة الشارت عالية الدقة + نص رسالة تيليجرام العربية المنسّقة قبل الإرسال.'
+                : 'Real-time preview of both the HD candlestick PNG card and structured Telegram HTML message before dispatch.'}
             </p>
           </div>
+
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {availableSymbols.length > 0 && (
               <select
@@ -353,7 +752,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                   setPreviewSymbol(e.target.value);
                   setPreviewNonce(Date.now());
                 }}
-                className="bg-[#060A13] border border-[#1B2942] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
               >
                 <option value="">
                   {isAr ? 'أقوى إشارة حالية' : 'Top Live Signal'}
@@ -368,218 +767,406 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             <button
               type="button"
               onClick={() => setPreviewNonce(Date.now())}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E] whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تحديث الصورة' : 'Refresh Preview'}</span>
+              <span>{isAr ? 'تحديث المعاينة' : 'Refresh Preview'}</span>
             </button>
           </div>
         </div>
-        <div className="rounded-lg overflow-hidden border border-[#1B2942] bg-[#060A13]">
-          <img
-            src={previewUrl}
-            alt="Telegram Signal Card Preview"
-            className="w-full h-auto block"
-          />
-        </div>
-      </div>
 
-      {/* Actionable Diagnostic Banner if Telegram fails (e.g. chat not found) + In-App Alert Controls */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-white">
-              <AlertTriangle className="w-4 h-4 text-[#F0B90B]" />
-              <span>
-                {isAr
-                  ? 'تشخيص البوت واكتشاف Chat ID التلقائي'
-                  : 'Bot Verification & Automatic Chat ID Discovery'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={fetchBotInfo}
-              disabled={loadingBotInfo}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E]"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingBotInfo ? 'animate-spin' : ''}`} />
-              <span>{isAr ? 'فحص البوت والمحادثات' : 'Scan Bot & Chats'}</span>
-            </button>
-          </div>
-
-          {botInfo?.ok && botInfo.botUsername ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2">
-              <div className="text-slate-300">
-                {isAr ? 'البوت المرتبط:' : 'Connected Bot:'}{' '}
-                <span className="font-mono font-bold text-[#F0B90B]">
-                  @{botInfo.botUsername}
-                </span>
-              </div>
-              {botInfo.botUrl && (
-                <a
-                  href={botInfo.botUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40 font-semibold hover:bg-[#10B981]/25"
-                >
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Left / Start: Live HD PNG + Live Formatted Telegram Bubble Preview */}
+          <div className="xl:col-span-7 space-y-4">
+            {/* Live PNG Card Preview */}
+            <div className="rounded-xl overflow-hidden border border-[#1E2D47] bg-[#060A13]">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-[#1E2D47] text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#F0B90B]" />
                   <span>
-                    {isAr ? 'افتح البوت واضغط Start (/start)' : 'Open Bot & Tap /start'}
+                    {isAr
+                      ? 'بطاقة الشارت والمستويات (HD PNG)'
+                      : 'HD Candlestick & Levels Card (PNG)'}
                   </span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </div>
-          ) : botInfo?.error ? (
-            <div className="text-[#EF4444] bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg px-3 py-2">
-              {botInfo.error}
-            </div>
-          ) : null}
-
-          {(diagnostics?.telegramLastError?.toLowerCase().includes('chat not found') ||
-            testResult?.message?.toLowerCase().includes('chat not found')) && (
-            <div className="bg-[#F0B90B]/10 border border-[#F0B90B]/40 rounded-lg p-3 text-[#FDE68A] leading-relaxed">
-              {isAr
-                ? `سبب عدم وصول الرسائل: خطأ "chat not found" يعني أن البوت ${botInfo?.botUsername ? `@${botInfo.botUsername}` : ''} لم يسبق لك فتحه والضغط على زر Start (/start) منه، أو أن Chat ID يخص بوتاً أو حساباً آخر. افتح رابط البوت أعلاه واضغط /start ثم اضغط "فحص البوت والمحادثات".`
-                : `Why alerts aren't arriving: "chat not found" means you haven't opened ${botInfo?.botUsername ? `@${botInfo.botUsername}` : 'this bot'} and tapped /start yet, or the Chat ID belongs to a different bot/account. Open the bot link above, send /start, then click "Scan Bot & Chats".`}
-            </div>
-          )}
-
-          {botInfo?.detectedChats && botInfo.detectedChats.length > 0 ? (
-            <div className="space-y-1.5">
-              <div className="text-slate-400">
-                {isAr
-                  ? 'المحادثات المكتشفة لهذا البوت (اضغط لاختيار المعرف تلقائياً):'
-                  : 'Detected chats for this bot (click to apply automatically):'}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {botInfo.detectedChats.map((c) => (
-                  <button
-                    key={c.chatId}
-                    type="button"
-                    onClick={() => handleSelectDetectedChat(c.chatId)}
-                    className={`px-3 py-1.5 rounded-lg border font-mono text-xs transition-colors ${
-                      chatId.trim() === c.chatId
-                        ? 'bg-[#10B981]/15 border-[#10B981] text-[#10B981]'
-                        : 'bg-[#060A13] border-[#283B5E] text-white hover:border-[#F0B90B]'
-                    }`}
-                  >
-                    {c.label} · {c.chatId}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="text-slate-400">
-              {isAr
-                ? 'لم يرصد البوت أي رسائل /start حديثة بعد — أرسل /start للبوت في تيليجرام ثم اضغط "فحص البوت والمحادثات" ليظهر معرفك هنا تلقائياً.'
-                : 'No recent /start messages detected yet — send /start to the bot on Telegram then click "Scan Bot & Chats" to auto-detect your Chat ID.'}
-            </div>
-          )}
-        </div>
-
-        {/* In-App + Browser Notifications Control */}
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3 text-xs">
-          <div className="flex items-center gap-2 font-bold text-white">
-            <Volume2 className="w-4 h-4 text-[#3B82F6]" />
-            <span>
-              {isAr ? 'إشعارات المتصفح والصوت الفورية' : 'In-App & Browser Notifications'}
-            </span>
-          </div>
-          <p className="text-slate-400 leading-relaxed">
-            {isAr
-              ? 'تصلك التنبيهات مباشرة داخل التطبيق مع صوت تنبيه وإشعارات المتصفح فور رصد بداية انفجار أو إشارة قوية، حتى أثناء إعداد Telegram.'
-              : 'Receive instant in-app alert banners, subtle audio chime, and desktop notifications whenever signals fire.'}
-          </p>
-          <div className="space-y-2 pt-1">
-            {onToggleSound && (
-              <label className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] cursor-pointer">
-                <span className="text-slate-200">
-                  {isAr ? 'صوت التنبيه الفوري' : 'Alert Audio Chime'}
                 </span>
-                <input
-                  type="checkbox"
-                  checked={soundEnabled}
-                  onChange={(e) => onToggleSound(e.target.checked)}
-                  className="accent-[#F0B90B]"
-                />
-              </label>
-            )}
-            <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47]">
-              <span className="text-slate-300">
-                {isAr ? 'إشعارات المتصفح:' : 'Browser Push:'}{' '}
-                <strong
-                  className={
-                    notifPerm === 'granted'
-                      ? 'text-[#10B981]'
-                      : notifPerm === 'denied'
-                        ? 'text-[#EF4444]'
-                        : 'text-[#F0B90B]'
-                  }
-                >
-                  {notifPerm === 'granted'
-                    ? isAr
-                      ? 'مفعّلة'
-                      : 'Granted'
-                    : notifPerm === 'denied'
-                      ? isAr
-                        ? 'مرفوضة'
-                        : 'Blocked'
-                      : isAr
-                        ? 'غير مفعّلة'
-                        : 'Not Enabled'}
-                </strong>
-              </span>
-              {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                <span className="font-mono text-[#F0B90B]">{activeSymbolName}</span>
+              </div>
+              <img
+                src={previewUrl}
+                alt="Telegram Signal Card Preview"
+                className="w-full h-auto block"
+              />
+            </div>
+
+            {/* Live Rendered Telegram Message Bubble Preview */}
+            <div className="rounded-xl border border-[#1E2D47] bg-[#070E1A] overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#1E2D47] bg-[#0A1324] text-xs">
+                <div className="inline-flex items-center gap-2 font-bold text-white">
+                  <MessageSquareText className="w-4 h-4 text-[#38BDF8]" />
+                  <span>
+                    {isAr
+                      ? 'معاينة نص رسالة تيليجرام الحية'
+                      : 'Live Formatted Telegram Message Preview'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ['active', isAr ? 'الوضع النشط' : 'Active Mode'],
+                      ['caption', isAr ? 'وصف الصورة' : 'Photo Caption'],
+                      ['full', isAr ? 'النص الكامل' : 'Full Message'],
+                    ] as const
+                  ).map(([tabKey, tabLabel]) => (
+                    <button
+                      key={tabKey}
+                      type="button"
+                      onClick={() => setTextPreviewTab(tabKey)}
+                      className={`px-2 py-1 rounded border whitespace-nowrap shrink-0 ${
+                        textPreviewTab === tabKey
+                          ? 'bg-[#162238] border-[#38BDF8]/60 text-white'
+                          : 'bg-[#060A13] border-[#1E2D47] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tabLabel}
+                    </button>
+                  ))}
+                  {textPreview && (
+                    <span className="font-mono tabular-nums text-slate-400 ms-1">
+                      {activeHtmlPreview.length}/
+                      {textPreviewTab === 'full' ||
+                      (textPreviewTab === 'active' &&
+                        savedFormat.deliveryMode === 'text_only')
+                        ? '4096'
+                        : '1024'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4">
+                <div className="max-w-xl rounded-xl bg-[#0F1B2E] border border-[#223554] p-3.5 text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                  {loadingTextPreview && !activeHtmlPreview ? (
+                    <div className="text-slate-400 py-4 text-center">
+                      {isAr ? 'جارٍ تجهيز معاينة الرسالة...' : 'Rendering preview...'}
+                    </div>
+                  ) : activeHtmlPreview ? (
+                    renderTelegramHtmlNodes(activeHtmlPreview)
+                  ) : (
+                    <div className="text-slate-400">
+                      {isAr ? 'معاينة غير متاحة.' : 'Preview unavailable.'}
+                    </div>
+                  )}
+                </div>
+
+                {savedFormat.includeBinanceButton !== false && (
+                  <div className="max-w-xl mt-2">
+                    <div className="w-full text-center py-2 px-3 rounded-lg bg-[#162742] border border-[#2A456E] text-xs font-semibold text-[#38BDF8]">
+                      📈 {savedFormat.messageLanguage === 'en' ? 'Open' : 'فتح'}{' '}
+                      {activeSymbolName} · Binance Spot
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right / End: Format Presets + Organized Customization Controls */}
+          <div className="xl:col-span-5 space-y-4">
+            {/* 1-Click Format Presets */}
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-200">
+                {isAr ? 'قوالب تنسيق جاهزة (بضغطة واحدة)' : 'One-Click Format Presets'}
+              </div>
+              <div className="grid grid-cols-1 gap-2 text-xs">
                 <button
                   type="button"
-                  onClick={handleRequestBrowserNotif}
-                  className="px-2.5 py-1 rounded bg-[#3B82F6] text-white font-semibold hover:bg-[#2563EB]"
+                  onClick={() => applyFormatPreset('global_balanced')}
+                  className={`text-start p-3 rounded-lg border transition-colors ${
+                    savedFormat.deliveryMode === 'photo_and_caption' &&
+                    savedFormat.cardTheme === 'obsidian_gold' &&
+                    savedFormat.includeStrategyConfluence
+                      ? 'bg-[#121D33] border-[#F0B90B]/60'
+                      : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+                  }`}
                 >
-                  {isAr ? 'تفعيل' : 'Allow'}
+                  <div className="font-bold text-white">
+                    {isAr
+                      ? 'عالمي متوازن (صورة بطاقة + ملخص عربي منسّق)'
+                      : 'Global Balanced (PNG Card + Arabic Summary)'}
+                  </div>
+                  <div className="text-slate-400 mt-0.5 text-[11px]">
+                    {isAr
+                      ? 'يبرز اسم العملة، النسبة بشكل واضح، الأهداف TP1–TP3، ومؤشرات السيولة.'
+                      : 'Highlights pair lockup, prominent 24h %, TP1–TP3 ladder, and volume metrics.'}
+                  </div>
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  onClick={() => applyFormatPreset('institutional_ar')}
+                  className={`text-start p-3 rounded-lg border transition-colors ${
+                    savedFormat.deliveryMode === 'photo_then_full_text' &&
+                    savedFormat.cardTheme === 'emerald_pro'
+                      ? 'bg-[#121D33] border-[#10B981]/60'
+                      : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+                  }`}
+                >
+                  <div className="font-bold text-white">
+                    {isAr
+                      ? 'تقرير عربي مؤسسي كامل (صورة + رسالة تفصيلية)'
+                      : 'Institutional Full Report (PNG + Detailed HTML)'}
+                  </div>
+                  <div className="text-slate-400 mt-0.5 text-[11px]">
+                    {isAr
+                      ? 'يرسل البطاقة البصرية ويتبعها بتحليل كامل وتفاصيل الأسباب والمخاطر.'
+                      : 'Sends HD visual card followed by complete HTML breakdown & risk notes.'}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => applyFormatPreset('fast_scalp')}
+                  className={`text-start p-3 rounded-lg border transition-colors ${
+                    savedFormat.cardTheme === 'terminal_slate' &&
+                    !savedFormat.includeStrategyConfluence
+                      ? 'bg-[#121D33] border-[#38BDF8]/60'
+                      : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+                  }`}
+                >
+                  <div className="font-bold text-white">
+                    {isAr
+                      ? 'سكالبينغ سريع وموجز (الدخول والأهداف فقط)'
+                      : 'Compact Fast Scalp (Entry & TP Matrix Only)'}
+                  </div>
+                  <div className="text-slate-400 mt-0.5 text-[11px]">
+                    {isAr
+                      ? 'تركيز فوري على السعر والنسبة ومستويات الدخول والوقف و TP1–TP3.'
+                      : 'Focused snapshot on live price, %, Entry, Stop Loss, and TP1–TP3.'}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Delivery Mode / Language / Card Theme */}
+            <div className="pt-3 border-t border-[#1E2D47] grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3 text-xs">
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'طريقة التسليم' : 'Delivery Mode'}
+                </label>
+                <select
+                  value={savedFormat.deliveryMode}
+                  onChange={(e) =>
+                    handleUpdateFormat({
+                      deliveryMode: e.target.value as TelegramDeliveryMode,
+                    })
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="photo_and_caption">
+                    {isAr ? 'صورة بطاقة مع ملخص منسّق' : 'Photo Card + Caption'}
+                  </option>
+                  <option value="text_only">
+                    {isAr ? 'نص عربي منسّق فقط (HTML)' : 'Formatted Text Only'}
+                  </option>
+                  <option value="photo_then_full_text">
+                    {isAr ? 'صورة بطاقة ثم تقرير مفصّل' : 'Photo Card + Full Report'}
+                  </option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:col-span-2 xl:col-span-1">
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'لغة الرسالة' : 'Message Language'}
+                  </label>
+                  <select
+                    value={savedFormat.messageLanguage}
+                    onChange={(e) =>
+                      handleUpdateFormat({
+                        messageLanguage: e.target.value as TelegramMessageLanguage,
+                      })
+                    }
+                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                  >
+                    <option value="ar">{isAr ? 'العربية فقط' : 'Arabic Only'}</option>
+                    <option value="bilingual">
+                      {isAr ? 'عربي + إنجليزي' : 'Bilingual (AR / EN)'}
+                    </option>
+                    <option value="en">{isAr ? 'الإنجليزية فقط' : 'English Only'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'سمة البطاقة' : 'Card Theme'}
+                  </label>
+                  <select
+                    value={savedFormat.cardTheme}
+                    onChange={(e) =>
+                      handleUpdateFormat({
+                        cardTheme: e.target.value as TelegramCardTheme,
+                      })
+                    }
+                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                  >
+                    <option value="obsidian_gold">Obsidian Gold</option>
+                    <option value="emerald_pro">Emerald Pro</option>
+                    <option value="terminal_slate">Terminal Slate</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Custom Header Tag & Footer Note (drafted locally, persisted cleanly) */}
+            <div className="pt-3 border-t border-[#1E2D47] space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'وسم الترويسة المخصص (Header Tag)' : 'Custom Header Tag'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={48}
+                  value={headerTagDraft}
+                  onChange={(e) => setHeaderTagDraft(e.target.value)}
+                  placeholder={isAr ? 'مثال: رادار السيولة الفوري' : 'e.g. Institutional Flow'}
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'ملاحظة التذييل المخصصة (Footer Note)' : 'Custom Footer Note'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={footerNoteDraft}
+                  onChange={(e) => setFooterNoteDraft(e.target.value)}
+                  placeholder={
+                    isAr ? 'مثال: التزام صارم بوقف الخسارة' : 'e.g. Strict risk management'
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateFormat(
+                      {
+                        customHeaderTag: headerTagDraft.trim(),
+                        customFooterNote: footerNoteDraft.trim(),
+                      },
+                      isAr ? 'تم حفظ الترويسة والتذييل.' : 'Header & footer saved.'
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white border border-[#283B5E] font-semibold whitespace-nowrap shrink-0"
+                >
+                  {isAr ? 'حفظ الترويسة والتذييل' : 'Save Header & Footer'}
+                </button>
+                {formatSaveMsg && (
+                  <span className="text-[11px] text-[#10B981]">{formatSaveMsg}</span>
+                )}
+              </div>
+            </div>
+
+            {/* Component Visibility Switches */}
+            <div className="pt-3 border-t border-[#1E2D47] space-y-2 text-xs">
+              <div className="font-bold text-slate-200 mb-1">
+                {isAr ? 'العناصر الظاهرة في الرسالة' : 'Visible Message Elements'}
+              </div>
+              {(
+                [
+                  [
+                    'includeEntryExitMatrix',
+                    isAr
+                      ? 'مصفوفة الدخول والوقف والأهداف (TP1 / TP2 / TP3)'
+                      : 'Entry / Stop Loss / TP1–TP3 Matrix',
+                  ],
+                  [
+                    'includeIndicators',
+                    isAr
+                      ? 'المؤشرات وتدفق السيولة (RSI · BB · Vol · Buy%)'
+                      : 'Indicators & Order-Flow Metrics',
+                  ],
+                  [
+                    'includeStrategyConfluence',
+                    isAr
+                      ? 'ملخص توافق الاستراتيجيات (من 8 محركات)'
+                      : '8-Engine Strategy Confluence',
+                  ],
+                  [
+                    'includeRiskAndReasons',
+                    isAr
+                      ? 'سبب الظهور وعوامل المخاطر الفنية'
+                      : 'Signal Reason & Technical Risks',
+                  ],
+                  [
+                    'includeBinanceButton',
+                    isAr ? 'زر فتح Binance Spot المباشر' : 'Direct Binance Spot Button',
+                  ],
+                ] as const
+              ).map(([field, label]) => (
+                <label
+                  key={field}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] cursor-pointer hover:border-[#283B5E]"
+                >
+                  <span className="text-slate-200">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={savedFormat[field] !== false}
+                    onChange={(e) => handleUpdateFormat({ [field]: e.target.checked })}
+                    className="accent-[#F0B90B] shrink-0"
+                  />
+                </label>
+              ))}
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Secure Telegram Configuration + Setup Guide */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
+      {/* 3. Telegram Connection Controls + Bot Discovery & Browser Notifications */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Integration & Dispatch Controls */}
+        <section className="lg:col-span-7 bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-white">
                 {isAr
-                  ? 'إعدادات تكامل Telegram الآمنة'
-                  : 'Secure Telegram Integration Control'}
+                  ? 'ضوابط الإرسال التلقائي والربط الآمن'
+                  : 'Telegram Dispatch Rules & Security Control'}
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 {isAr
-                  ? 'يُخزّن Bot Token حصراً في متغيرات البيئة على الخادم (TELEGRAM_BOT_TOKEN) ولا يظهر أو يُحفظ في المتصفح مطلقاً.'
-                  : 'Bot Token is strictly held in server-side environment variables (TELEGRAM_BOT_TOKEN) and is never exposed to the browser.'}
+                  ? 'إدارة معرّف المحادثة، حدود الجودة والسرعة، وإعادة الضبط للوضع العالمي.'
+                  : 'Configure Chat ID, minimum quality thresholds, cooldowns, and global defaults.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({
-                  telegram: { ...tg, enabled: !tg.enabled },
-                })
-              }
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                tg.enabled
-                  ? 'bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/40'
-                  : 'bg-[#10B981] text-[#060A13]'
-              }`}
-            >
-              {tg.enabled
-                ? isAr
-                  ? 'إيقاف التنبيهات مؤقتاً'
-                  : 'Pause Telegram Alerts'
-                : isAr
-                  ? 'تفعيل التنبيهات'
-                  : 'Enable Telegram Alerts'}
-            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    telegram: { ...tg, enabled: !tg.enabled },
+                  })
+                }
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                  tg.enabled
+                    ? 'bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/40'
+                    : 'bg-[#10B981] text-[#060A13]'
+                }`}
+              >
+                {tg.enabled
+                  ? isAr
+                    ? 'إيقاف التنبيهات'
+                    : 'Pause Alerts'
+                  : isAr
+                    ? 'تفعيل التنبيهات'
+                    : 'Enable Alerts'}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -592,7 +1179,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 value={chatId}
                 onChange={(e) => setChatId(e.target.value)}
                 placeholder="e.g. 123456789 or -1001234567890"
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
               />
             </div>
 
@@ -606,13 +1193,13 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 max={99}
                 value={minScore}
                 onChange={(e) => setMinScore(Number(e.target.value))}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
               />
             </div>
 
             <div>
               <label className="block text-slate-400 mb-1">
-                {isAr ? 'فترة التهدئة (دقيقة)' : 'Cooldown (min)'}
+                {isAr ? 'التهدئة (دقيقة)' : 'Cooldown (min)'}
               </label>
               <input
                 type="number"
@@ -620,7 +1207,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 max={1440}
                 value={cooldownMinutes}
                 onChange={(e) => setCooldownMinutes(Number(e.target.value))}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
               />
             </div>
 
@@ -634,91 +1221,91 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 max={100}
                 value={maxAlertsPerHour}
                 onChange={(e) => setMaxAlertsPerHour(Number(e.target.value))}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
               />
+            </div>
+
+            <div className="sm:col-span-3 flex items-end">
+              <label className="w-full flex items-center gap-2.5 p-2.5 rounded-lg bg-[#060A13] border border-[#10B981]/40 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tg.highReliabilityOnly !== false}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      telegram: { ...tg, highReliabilityOnly: e.target.checked },
+                    })
+                  }
+                  className="accent-[#10B981] shrink-0"
+                />
+                <span>
+                  <strong className="text-[#10B981]">
+                    {isAr
+                      ? 'فلتر الصفقات عالية الاعتمادية فقط'
+                      : 'High-Reliability Verified Gate'}
+                  </strong>
+                  <span className="text-slate-400 ms-1.5">
+                    {isAr
+                      ? '(يستبعد الإشارات الضعيفة أو عالية المخاطر وR:R أقل من 1.4:1)'
+                      : '(Blocks high-risk, false breakouts, & low R:R setups)'}
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
 
-          {/* High-Reliability Gate + Event Trigger Checkboxes */}
-          <div className="space-y-3 pt-1">
-            <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#060A13] border border-[#10B981]/40 text-xs text-slate-200 cursor-pointer">
+          {/* Event Trigger Checkboxes */}
+          <div className="flex flex-wrap gap-4 text-xs pt-1">
+            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
               <input
                 type="checkbox"
-                checked={tg.highReliabilityOnly !== false}
+                checked={tg.alertOnNewStrong}
                 onChange={(e) =>
                   onUpdateSettings({
-                    telegram: { ...tg, highReliabilityOnly: e.target.checked },
+                    telegram: { ...tg, alertOnNewStrong: e.target.checked },
                   })
                 }
-                className="accent-[#10B981] mt-0.5"
+                className="accent-[#F0B90B]"
               />
-              <div>
-                <div className="font-bold text-[#10B981]">
-                  {isAr
-                    ? 'إرسال الصفقات الأكثر موثوقية واعتمادية فقط (فلتر الدقة العالية)'
-                    : 'Send High-Reliability Dependable Setups Only (Verified Gate)'}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {isAr
-                    ? 'يستبعد تلقائياً الإشارات عالية المخاطر، الاختراقات الفاشلة، المطاردة المتأخرة، والصفقات ذات العائد للمخاطرة الأقل من 1.5:1.'
-                    : 'Automatically blocks high-risk, false breakout, late-chasing, and low Risk:Reward (< 1.5:1) alerts before Telegram dispatch.'}
-                </div>
-              </div>
+              <span>
+                {isAr ? 'عند ظهور مرشح قوي جديد' : 'On new strong candidate'}
+              </span>
             </label>
 
-            <div className="flex flex-wrap gap-4 text-xs">
-              <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tg.alertOnNewStrong}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      telegram: { ...tg, alertOnNewStrong: e.target.checked },
-                    })
-                  }
-                  className="accent-[#F0B90B]"
-                />
-                <span>
-                  {isAr ? 'عند ظهور مرشح قوي جديد' : 'Alert on new strong candidate'}
-                </span>
-              </label>
+            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tg.alertOnStateChange}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    telegram: { ...tg, alertOnStateChange: e.target.checked },
+                  })
+                }
+                className="accent-[#F0B90B]"
+              />
+              <span>
+                {isAr
+                  ? 'عند تغير الحالة إلى اختراق مؤكد'
+                  : 'On Watch → Confirmed transition'}
+              </span>
+            </label>
 
-              <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tg.alertOnStateChange}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      telegram: { ...tg, alertOnStateChange: e.target.checked },
-                    })
-                  }
-                  className="accent-[#F0B90B]"
-                />
-                <span>
-                  {isAr
-                    ? 'عند تغير الحالة إلى اختراق مؤكد'
-                    : 'Alert on state change (e.g. Watch → Confirmed)'}
-                </span>
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tg.alertOnFailure}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      telegram: { ...tg, alertOnFailure: e.target.checked },
-                    })
-                  }
-                  className="accent-[#F0B90B]"
-                />
-                <span>
-                  {isAr
-                    ? 'عند تدهور الشروط أو فشل الاختراق'
-                    : 'Alert on condition failure / failed breakout'}
-                </span>
-              </label>
-            </div>
+            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tg.alertOnFailure}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    telegram: { ...tg, alertOnFailure: e.target.checked },
+                  })
+                }
+                className="accent-[#F0B90B]"
+              />
+              <span>
+                {isAr
+                  ? 'تنبيهات تحذير فشل الاختراق'
+                  : 'Failed breakout warning alerts'}
+              </span>
+            </label>
           </div>
 
           {/* Per-strategy toggles */}
@@ -746,7 +1333,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                         },
                       })
                     }
-                    className={`px-3 py-1.5 rounded-lg text-xs border transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-colors ${
                       enabled
                         ? 'bg-[#162238] border-[#F0B90B]/60 text-white'
                         : 'bg-[#060A13] border-[#1E2D47] text-slate-500'
@@ -759,12 +1346,12 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[#1E2D47]">
             <button
               type="button"
               onClick={handleSaveTelegram}
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs"
+              className="px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0"
             >
               {saving
                 ? isAr
@@ -772,14 +1359,14 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                   : 'Saving...'
                 : isAr
                   ? 'حفظ الإعدادات'
-                  : 'Save Telegram Settings'}
+                  : 'Save Settings'}
             </button>
 
             <button
               type="button"
               onClick={handleTestTelegram}
-              disabled={testing}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white border border-[#283B5E] text-xs font-medium"
+              disabled={testing || dispatching}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white border border-[#283B5E] text-xs font-medium whitespace-nowrap shrink-0"
             >
               <Send className="w-3.5 h-3.5 text-[#F0B90B]" />
               <span>
@@ -788,13 +1375,67 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                     ? 'جارٍ الإرسال...'
                     : 'Sending...'
                   : isAr
-                    ? 'اختبار الاتصال (Test Telegram)'
+                    ? 'اختبار الإرسال'
                     : 'Test Telegram'}
               </span>
             </button>
 
-            {saveMsg && <span className="text-xs text-[#10B981]">{saveMsg}</span>}
+            <button
+              type="button"
+              onClick={handleDispatchEligible}
+              disabled={dispatching || testing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 text-[#10B981] border border-[#10B981]/40 text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>
+                {dispatching
+                  ? isAr
+                    ? 'جارٍ الإرسال...'
+                    : 'Dispatching...'
+                  : isAr
+                    ? 'إرسال المؤهلة الآن'
+                    : 'Dispatch Eligible Now'}
+              </span>
+            </button>
+
+            {!confirmGlobalReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmGlobalReset(true)}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#060A13] hover:bg-[#162238] text-slate-300 border border-[#1E2D47] text-xs whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#F0B90B]" />
+                <span>
+                  {isAr ? 'إعادة ضبط الإعدادات العالمية' : 'Reset Global Defaults'}
+                </span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-[#060A13] border border-[#F0B90B]/50 rounded-lg px-2.5 py-1 text-xs">
+                <span className="text-slate-200 whitespace-nowrap">
+                  {isAr ? 'تأكيد الضبط العالمي؟' : 'Confirm reset?'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleGlobalReset}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#10B981] text-[#060A13] font-bold whitespace-nowrap"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>{isAr ? 'تأكيد' : 'Confirm'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmGlobalReset(false)}
+                  className="px-2 py-1 rounded bg-[#162238] text-slate-300 whitespace-nowrap"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+            )}
           </div>
+
+          {saveMsg && <div className="text-xs text-[#10B981]">{saveMsg}</div>}
 
           {testResult && (
             <div
@@ -812,164 +1453,171 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
               <span>{testResult.message}</span>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Telegram Message Format & Detailed Card Designer */}
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-bold text-white">
-            {isAr ? 'مصمم رسائل وبطاقات تيليجرام بالتفصيل (Message Format & Card Designer)' : 'Detailed Telegram Message & Card Designer'}
-          </h3>
-          <p className="text-xs text-slate-400">
-            {isAr
-              ? 'تحكم بشكل الرسائل والصور التي تصل إلى تيليجرام: نمط التسليم، لغة التنبيه، سمة البطاقة، وعرض المكونات بدقة.'
-              : 'Control exact Telegram message and photo card layout: delivery mode, language, card theme, and component visibility.'}
-          </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div>
-              <label className="block text-slate-400 mb-1">{isAr ? 'طريقة التسليم' : 'Delivery Mode'}</label>
-              <select
-                value={tg.format?.deliveryMode || 'photo_and_caption'}
-                onChange={(e) => handleUpdateFormat({ deliveryMode: e.target.value as any })}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+        {/* Bot Discovery + Browser Notifications + Concise Setup Guide */}
+        <section className="lg:col-span-5 space-y-4">
+          {/* Bot Discovery */}
+          <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-white">
+                <AlertTriangle className="w-4 h-4 text-[#F0B90B] shrink-0" />
+                <span>
+                  {isAr
+                    ? 'تشخيص البوت واكتشاف Chat ID'
+                    : 'Bot Verification & Chat ID Discovery'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={fetchBotInfo}
+                disabled={loadingBotInfo}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E] whitespace-nowrap shrink-0"
               >
-                <option value="photo_and_caption">{isAr ? 'صورة بطاقة مع ملخص' : 'Photo Card + Caption'}</option>
-                <option value="text_only">{isAr ? 'نص منسق فقط (HTML)' : 'Formatted Text Only'}</option>
-                <option value="photo_then_full_text">{isAr ? 'صورة بطاقة ثم نص مفصل' : 'Photo Card + Full Text'}</option>
-              </select>
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loadingBotInfo ? 'animate-spin' : ''}`}
+                />
+                <span>{isAr ? 'فحص البوت' : 'Scan Bot'}</span>
+              </button>
             </div>
 
-            <div>
-              <label className="block text-slate-400 mb-1">{isAr ? 'لغة الرسالة' : 'Message Language'}</label>
-              <select
-                value={tg.format?.messageLanguage || 'ar'}
-                onChange={(e) => handleUpdateFormat({ messageLanguage: e.target.value as any })}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
-              >
-                <option value="ar">{isAr ? 'العربية فقط' : 'Arabic Only'}</option>
-                <option value="en">{isAr ? 'الإنجليزية فقط' : 'English Only'}</option>
-                <option value="bilingual">{isAr ? 'ثنائي اللغة (عربي / إنجليزي)' : 'Bilingual (AR / EN)'}</option>
-              </select>
-            </div>
+            {botInfo?.ok && botInfo.botUsername ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2">
+                <div className="text-slate-300">
+                  {isAr ? 'البوت المرتبط:' : 'Connected Bot:'}{' '}
+                  <span className="font-mono font-bold text-[#F0B90B]">
+                    @{botInfo.botUsername}
+                  </span>
+                </div>
+                {botInfo.botUrl && (
+                  <a
+                    href={botInfo.botUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40 font-semibold hover:bg-[#10B981]/25 whitespace-nowrap shrink-0"
+                  >
+                    <span>{isAr ? 'فتح البوت (/start)' : 'Open Bot (/start)'}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            ) : botInfo?.error ? (
+              <div className="text-[#EF4444] bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg px-3 py-2">
+                {botInfo.error}
+              </div>
+            ) : null}
 
-            <div>
-              <label className="block text-slate-400 mb-1">{isAr ? 'سمة ألوان البطاقة' : 'Card Theme'}</label>
-              <select
-                value={tg.format?.cardTheme || 'obsidian_gold'}
-                onChange={(e) => handleUpdateFormat({ cardTheme: e.target.value as any })}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
-              >
-                <option value="obsidian_gold">Obsidian Gold</option>
-                <option value="emerald_pro">Emerald Pro</option>
-                <option value="terminal_slate">Terminal Slate</option>
-              </select>
-            </div>
+            {(diagnostics?.telegramLastError?.toLowerCase().includes('chat not found') ||
+              testResult?.message?.toLowerCase().includes('chat not found')) && (
+              <div className="bg-[#F0B90B]/10 border border-[#F0B90B]/40 rounded-lg p-3 text-[#FDE68A] leading-relaxed">
+                {isAr
+                  ? `افتح البوت ${botInfo?.botUsername ? `@${botInfo.botUsername}` : ''} واضغط Start (/start) ثم اضغط «فحص البوت» لاختيار معرفك.`
+                  : `Open ${botInfo?.botUsername ? `@${botInfo.botUsername}` : 'the bot'} and send /start, then click Scan Bot.`}
+              </div>
+            )}
+
+            {botInfo?.detectedChats && botInfo.detectedChats.length > 0 ? (
+              <div className="space-y-1.5">
+                <div className="text-slate-400">
+                  {isAr
+                    ? 'المحادثات المكتشفة (اضغط للاختيار الفوري):'
+                    : 'Detected chats (click to apply):'}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {botInfo.detectedChats.map((c) => (
+                    <button
+                      key={c.chatId}
+                      type="button"
+                      onClick={() => handleSelectDetectedChat(c.chatId)}
+                      className={`px-3 py-1.5 rounded-lg border font-mono text-xs transition-colors ${
+                        chatId.trim() === c.chatId
+                          ? 'bg-[#10B981]/15 border-[#10B981] text-[#10B981]'
+                          : 'bg-[#060A13] border-[#283B5E] text-white hover:border-[#F0B90B]'
+                      }`}
+                    >
+                      {c.label} · {c.chatId}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="text-slate-400">
+                {isAr
+                  ? 'أرسل /start للبوت في تيليجرام ثم اضغط «فحص البوت» ليظهر Chat ID هنا.'
+                  : 'Send /start to the bot on Telegram then click Scan Bot to detect your Chat ID.'}
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
-              <label className="block text-slate-400 mb-1">{isAr ? 'وسم مخصص في الترويسة (Header Tag)' : 'Custom Header Tag'}</label>
-              <input
-                type="text"
-                value={tg.format?.customHeaderTag || ''}
-                onChange={(e) => handleUpdateFormat({ customHeaderTag: e.target.value })}
-                placeholder={isAr ? 'مثال: 🔥 صفقات VIP مضمونة' : 'e.g. VIP Channel'}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
-              />
+          {/* Browser & Sound Notifications */}
+          <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3 text-xs">
+            <div className="flex items-center gap-2 font-bold text-white">
+              <Volume2 className="w-4 h-4 text-[#3B82F6] shrink-0" />
+              <span>
+                {isAr ? 'إشعارات المتصفح والصوت الفورية' : 'In-App & Browser Notifications'}
+              </span>
             </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">{isAr ? 'ملاحظة مخصصة في التذييل (Footer Note)' : 'Custom Footer Note'}</label>
-              <input
-                type="text"
-                value={tg.format?.customFooterNote || ''}
-                onChange={(e) => handleUpdateFormat({ customFooterNote: e.target.value })}
-                placeholder={isAr ? 'مثال: قناة التحليل الفني الرسمية' : 'e.g. Official Technical Channel'}
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
-              />
+            <div className="space-y-2">
+              {onToggleSound && (
+                <label className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] cursor-pointer">
+                  <span className="text-slate-200">
+                    {isAr ? 'صوت التنبيه الفوري داخل المنصة' : 'In-App Alert Chime'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={soundEnabled}
+                    onChange={(e) => onToggleSound(e.target.checked)}
+                    className="accent-[#F0B90B]"
+                  />
+                </label>
+              )}
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47]">
+                <span className="text-slate-300">
+                  {isAr ? 'إشعارات المتصفح:' : 'Browser Push:'}{' '}
+                  <strong
+                    className={
+                      notifPerm === 'granted'
+                        ? 'text-[#10B981]'
+                        : notifPerm === 'denied'
+                          ? 'text-[#EF4444]'
+                          : 'text-[#F0B90B]'
+                    }
+                  >
+                    {notifPerm === 'granted'
+                      ? isAr
+                        ? 'مفعّلة'
+                        : 'Granted'
+                      : notifPerm === 'denied'
+                        ? isAr
+                          ? 'مرفوضة'
+                          : 'Blocked'
+                        : isAr
+                          ? 'غير مفعّلة'
+                          : 'Not Enabled'}
+                  </strong>
+                </span>
+                {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                  <button
+                    type="button"
+                    onClick={handleRequestBrowserNotif}
+                    className="px-2.5 py-1 rounded bg-[#3B82F6] text-white font-semibold hover:bg-[#2563EB] whitespace-nowrap shrink-0"
+                  >
+                    {isAr ? 'تفعيل' : 'Allow'}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="pt-2 border-t border-[#1E2D47] text-[11px] text-slate-400 leading-relaxed">
+              {isAr
+                ? 'أمان الخادم: يُحفظ TELEGRAM_BOT_TOKEN في متغيرات البيئة على الخادم فقط ولا يُمرّر إلى المتصفح مطلقاً.'
+                : 'Server Security: TELEGRAM_BOT_TOKEN stays strictly in server environment variables and is never exposed to browsers.'}
             </div>
           </div>
-
-          <div className="flex flex-wrap gap-4 text-xs pt-1">
-            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={tg.format?.includeEntryExitMatrix !== false}
-                onChange={(e) => handleUpdateFormat({ includeEntryExitMatrix: e.target.checked })}
-                className="accent-[#F0B90B]"
-              />
-              <span>{isAr ? 'إظهار مصفوفة الدخول والهدف (Entry/SL/TP)' : 'Include Entry/Exit Matrix'}</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={tg.format?.includeIndicators !== false}
-                onChange={(e) => handleUpdateFormat({ includeIndicators: e.target.checked })}
-                className="accent-[#F0B90B]"
-              />
-              <span>{isAr ? 'إظهار المؤشرات وتدفق الأوامر' : 'Include Indicators & Order-Flow'}</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={tg.format?.includeStrategyConfluence !== false}
-                onChange={(e) => handleUpdateFormat({ includeStrategyConfluence: e.target.checked })}
-                className="accent-[#F0B90B]"
-              />
-              <span>{isAr ? 'إظهار توافق الاستراتيجيات' : 'Include Strategy Confluence'}</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={tg.format?.includeBinanceButton !== false}
-                onChange={(e) => handleUpdateFormat({ includeBinanceButton: e.target.checked })}
-                className="accent-[#F0B90B]"
-              />
-              <span>{isAr ? 'زر فتح Binance Spot مباشر' : 'Include Binance Spot Button'}</span>
-            </label>
-          </div>
-        </div>
-
-        {/* Setup Guide */}
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-white">
-            {isAr ? 'خطوات ربط Telegram بأمان' : 'Telegram Bot Setup Guide'}
-          </h3>
-          <ol className="space-y-2 text-slate-300 leading-relaxed list-decimal list-inside">
-            <li>
-              {isAr
-                ? 'أنشئ بوتاً جديداً عبر @BotFather في Telegram باستخدام الأمر /newbot واحصل على Token.'
-                : 'Message @BotFather on Telegram, run /newbot, and copy your Bot Token.'}
-            </li>
-            <li>
-              {isAr
-                ? 'أضف المتغير TELEGRAM_BOT_TOKEN إلى أسرار بيئة الاستضافة (Secrets / Environment Variables) ولا تضعه في الكود.'
-                : 'Add TELEGRAM_BOT_TOKEN to your hosting Secret Manager / Environment Variables (never in client code).'}
-            </li>
-            <li>
-              {isAr
-                ? 'ابدأ محادثة مع البوت ثم احصل على Chat ID الخاص بك عبر @userinfobot أو @RawDataBot.'
-                : 'Start a chat with your bot and get your Chat ID via @userinfobot or @RawDataBot.'}
-            </li>
-            <li>
-              {isAr
-                ? 'اختياري: حدد TELEGRAM_ALLOWED_CHAT_IDS على الخادم لمنع الإرسال إلى أي معرّف غير مصرح به.'
-                : 'Optional: set TELEGRAM_ALLOWED_CHAT_IDS on the server to restrict delivery strictly to approved IDs.'}
-            </li>
-            <li>
-              {isAr
-                ? 'أدخل Chat ID هنا واضغط Test Telegram للتحقق الفعلي من الإرسال.'
-                : 'Enter your Chat ID here and click Test Telegram to verify real delivery.'}
-            </li>
-          </ol>
-        </div>
+        </section>
       </div>
 
-      {/* Alert History Log */}
-      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
+      {/* 4. Alert History Log */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-[#F0B90B]" />
@@ -1018,7 +1666,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             <button
               type="button"
               onClick={onClearAlerts}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-slate-300 border border-[#283B5E]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-slate-300 border border-[#283B5E] whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{isAr ? 'مسح السجل' : 'Clear'}</span>
@@ -1044,7 +1692,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             <tbody className="divide-y divide-[#152036]">
               {filteredAlerts.map((a) => (
                 <tr key={a.id} className="hover:bg-[#131E34]">
-                  <td className="py-2 font-mono text-slate-400">
+                  <td className="py-2 font-mono tabular-nums text-slate-400">
                     {formatDateTime(a.timestamp, lang)}
                   </td>
                   <td className="py-2 font-bold text-white">{a.symbol}</td>
@@ -1089,11 +1737,11 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
       {/* Signal Transition History */}
       {signalHistory.length > 0 && (
-        <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5">
+        <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5">
           <h3 className="text-sm font-bold text-white mb-3">
             {isAr ? 'سجل تغير حالة الإشارات' : 'Historical Signal State Transitions'}
           </h3>
@@ -1109,11 +1757,11 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                     {s.previousStatus} → {s.status}
                   </span>
                 </div>
-                <span className="font-mono text-[#F0B90B]">{s.score}</span>
+                <span className="font-mono tabular-nums text-[#F0B90B]">{s.score}</span>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

@@ -225,7 +225,7 @@ export const AnalystModeView: React.FC<AnalystModeViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[240px]">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[240px]">
             <Search className="w-4 h-4 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
             <input
               type="text"

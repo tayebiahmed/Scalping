@@ -1,4 +1,5 @@
 import {
+  Camera,
   Check,
   Copy,
   ExternalLink,
@@ -11,6 +12,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { Language, UnifiedScanResult } from '../engine/types.ts';
 import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
+import { SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 import { SignalLadderBar } from './SignalLadderBar.tsx';
 
 interface SignalDetailDrawerProps {
@@ -53,6 +55,25 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
       setTimeout(() => setCopiedField(null), 1600);
     } catch {
       // Ignore clipboard failures
+    }
+  };
+
+  const handleDownloadSnapshot = async () => {
+    if (!coin) return;
+    try {
+      const url = `/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`;
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `${coin.symbol}_Signal_Card.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, '_blank');
     }
   };
 
@@ -168,7 +189,7 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
                       coin.reliabilityScore >= 78
                         ? 'text-[#10B981]'
                         : coin.reliabilityScore >= 65
-                          ? 'text-[#F0B90B]'
+                          ? 'text-[#3B82F6]'
                           : 'text-slate-300'
                     }`}
                   >
@@ -179,8 +200,13 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
                   </span>
                 </>
               )}
+              <span aria-hidden="true">·</span>
+              <SetupImportanceIcon item={coin} lang={lang} size="xs" showLabel />
             </div>
-            <div className="flex items-baseline gap-3 mt-1">
+            <div className="flex items-baseline gap-2.5 mt-1 flex-wrap">
+              <span className="self-center">
+                <SetupImportanceIcon item={coin} lang={lang} size="md" />
+              </span>
               <h2 className="text-xl font-bold text-white tracking-tight">
                 {coin.symbol}
               </h2>
@@ -219,6 +245,15 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
                     ? 'نسخ الإشارة'
                     : 'Copy Signal'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadSnapshot}
+              title={isAr ? 'لقطة شاشة لاطار الصفقة HD' : 'Download HD Signal Card PNG'}
+              className="p-2 rounded-lg bg-[#121D33] hover:bg-[#1B2B4B] border border-[#283B5E] text-slate-300 hover:text-[#10B981] transition-colors"
+            >
+              <Camera className="w-4 h-4 text-[#10B981]" />
             </button>
 
             <button

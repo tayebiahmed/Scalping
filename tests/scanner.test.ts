@@ -18,7 +18,16 @@ import {
   compareSignalsDescending,
   computeSignalReliability,
   computeUnifiedScore,
+  getSetupGlowTier,
 } from '../src/engine/scoring.ts';
+import {
+  computeTrackedOutcomeStats,
+  evaluateSignalMilestoneStep,
+} from '../src/engine/outcomes.ts';
+import {
+  analyzeOrderBookDepth,
+  computeCvdMetrics,
+} from '../src/engine/whales.ts';
 import {
   computeSignalLadderState,
   evaluateBreakout,
@@ -285,7 +294,31 @@ describe('Strategy Engines & Unified Scoring', () => {
     expect(refs.tp1).toBeGreaterThan(refs.entryPrice);
     expect(refs.tp2).toBeGreaterThan(refs.tp1);
     expect(refs.tp3).toBeGreaterThan(refs.tp2);
-    expect(refs.riskRewardRatio).toBeGreaterThan(0);
+    expect(refs.riskRewardRatio).toBeGreaterThanOrEqual(1.5);
+
+    // Distant swing support (e.g. 10% below entry) must NOT collapse R:R below 1.5:1
+    const distantSupportOutput = computeUnifiedScore({
+      quoteVolume24h: 25_000_000,
+      primaryIndicators: {
+        ...bullInd,
+        support: bullInd.lastClose * 0.88,
+      },
+      earlyDetection: early,
+      explosion: exp,
+      preBreakout: pre,
+      momentum: mom,
+      scalping: scalp,
+      breakout: brk,
+      mtf: mtfConflict,
+    });
+    expect(distantSupportOutput.referenceLevels.riskRewardRatio).toBeGreaterThanOrEqual(1.5);
+    expect(distantSupportOutput.referenceLevels.stopLoss).toBeLessThan(
+      distantSupportOutput.referenceLevels.entryPrice
+    );
+    expect(distantSupportOutput.referenceLevels.lowerRef1).toBeCloseTo(
+      bullInd.lastClose * 0.88,
+      4
+    );
   });
 
   it('detects ignition_entry when multiple strategies align with rising taker buy flow and trade surge', () => {
@@ -526,6 +559,39 @@ describe('Strategy Engines & Unified Scoring', () => {
       'MEDUSDT',
       'RISKYUSDT',
     ]);
+
+    expect(
+      getSetupGlowTier({
+        reliabilityTier: eliteRel.reliabilityTier,
+        reliabilityScore: eliteRel.reliabilityScore,
+        totalScore: 86,
+        riskLevel: 'low',
+      })
+    ).toBe('elite');
+    expect(
+      getSetupGlowTier({
+        reliabilityTier: 'strong_verified',
+        reliabilityScore: 70,
+        totalScore: 72,
+        riskLevel: 'medium',
+      })
+    ).toBe('verified');
+    expect(
+      getSetupGlowTier({
+        reliabilityTier: 'moderate_watch',
+        reliabilityScore: 58,
+        totalScore: 60,
+        riskLevel: 'medium',
+      })
+    ).toBe('none');
+    expect(
+      getSetupGlowTier({
+        reliabilityTier: 'elite_dependable',
+        reliabilityScore: 88,
+        totalScore: 88,
+        riskLevel: 'high',
+      })
+    ).toBe('none');
   });
 });
 
@@ -679,6 +745,33 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     expect(rec?.lastStatus).toBe('Near Breakout');
     store.clearDedupMap();
     expect(store.getDedupRecord('SOLUSDT:earlyDetection:1h')).toBeUndefined();
+
+    // Verify global settings reset preserves authorized Telegram connection by default
+    store.updateSettings({
+      pairLimit: 0,
+      refreshRateSec: 600,
+      telegram: {
+        ...store.getSettings().telegram,
+        enabled: true,
+        chatId: '6269605884',
+        minScore: 90,
+        highReliabilityOnly: false,
+      },
+    });
+    const resetKeepTg = store.resetSettings({ preserveTelegramConnection: true });
+    expect(resetKeepTg.pairLimit).toBe(150);
+    expect(resetKeepTg.refreshRateSec).toBe(90);
+    expect(resetKeepTg.telegram.minScore).toBe(70);
+    expect(resetKeepTg.telegram.cooldownMinutes).toBe(30);
+    expect(resetKeepTg.telegram.highReliabilityOnly).toBe(true);
+    expect(resetKeepTg.telegram.format?.messageLanguage).toBe('ar');
+    expect(resetKeepTg.telegram.chatId).toBe('6269605884');
+    expect(resetKeepTg.telegram.enabled).toBe(true);
+
+    const resetFull = store.resetSettings({ preserveTelegramConnection: false });
+    expect(resetFull.telegram.chatId).toBe('');
+    expect(resetFull.telegram.enabled).toBe(false);
+
     fs.rmSync(tmpDb, { force: true });
   });
 
@@ -732,6 +825,9 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     expect(svg).toContain('TP1');
     expect(svg).toContain('89%');
     expect(svg).toContain('8-ENGINE CONFLUENCE MATRIX');
+    expect(svg).toContain('+7.25%');
+    expect(svg).toContain('الهدف الأول');
+    expect(svg).toContain('الهدف الثالث');
 
     const png = renderTelegramSignalCardPng(payload);
     expect(png.length).toBeGreaterThan(10_000);
@@ -741,7 +837,12 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     const caption = formatTelegramCaptionHtml(payload);
     expect(caption.length).toBeLessThanOrEqual(1024);
     expect(caption).toContain('SOLUSDT');
+    expect(caption).toContain('SOL / USDT');
     expect(caption).toContain('89%');
+    expect(caption).toContain('+7.25%');
+    expect(caption).toContain('TP1');
+    expect(caption).toContain('TP2');
+    expect(caption).toContain('TP3');
 
     const photoFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -832,5 +933,161 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     expect(report.volumeProfile.pocPrice).toBeGreaterThan(0);
     expect(report.mtf.rows.length).toBeGreaterThan(0);
     expect(report.referenceLevels.entryPrice).toBeGreaterThan(0);
+  });
+});
+
+describe('Signal Outcomes Tracker & Telegram Reply Follow-Ups', () => {
+  it('tracks TP1 -> TP2 -> TP3 milestone progression, SL hits, and Win Rate metrics', () => {
+    const tmpDb = path.join(os.tmpdir(), `scanner-outcomes-${Date.now()}.json`);
+    const store = new StateStorage(tmpDb);
+
+    // Register scanner setup first
+    const scannerRec = store.registerTrackedSignal({
+      symbol: 'SOLUSDT',
+      baseAsset: 'SOL',
+      strategy: 'earlyDetection',
+      timeframe: '15m',
+      source: 'scanner',
+      score: 82,
+      reliabilityScore: 79,
+      alertType: 'PRE-BREAKOUT',
+      alertTypeAr: 'ما قبل الاختراق',
+      entryPrice: 100,
+      stopLoss: 96,
+      tp1: 104,
+      tp2: 108,
+      tp3: 112,
+      riskRewardRatio: 2.0,
+      currentPrice: 100.5,
+    });
+    expect(scannerRec.source).toBe('scanner');
+
+    // Upgrading same active symbol with Telegram alert preserves single entry & attaches messageId
+    const upgradedRec = store.registerTrackedSignal({
+      symbol: 'SOLUSDT',
+      baseAsset: 'SOL',
+      strategy: 'scalpingExplosion',
+      timeframe: '15m',
+      source: 'telegram',
+      score: 88,
+      reliabilityScore: 84,
+      alertType: 'IGNITION ENTRY',
+      alertTypeAr: 'بداية انفجار',
+      entryPrice: 100,
+      stopLoss: 96,
+      tp1: 104,
+      tp2: 108,
+      tp3: 112,
+      riskRewardRatio: 2.0,
+      currentPrice: 100.5,
+      telegramMessageId: 555,
+    });
+    expect(upgradedRec.id).toBe(scannerRec.id);
+    expect(upgradedRec.source).toBe('telegram');
+    expect(upgradedRec.telegramMessageId).toBe(555);
+
+    const stepTp1 = evaluateSignalMilestoneStep(upgradedRec, 104.2, 2000);
+    expect(stepTp1.milestone).toBe('tp1');
+    expect(stepTp1.updated.status).toBe('tp1_hit');
+    expect(stepTp1.updated.closedAt).toBeUndefined();
+
+    const stepTp2 = evaluateSignalMilestoneStep(stepTp1.updated, 108.5, 3000);
+    expect(stepTp2.milestone).toBe('tp2');
+    expect(stepTp2.updated.status).toBe('tp2_hit');
+
+    const stepTp3 = evaluateSignalMilestoneStep(stepTp2.updated, 112.4, 4000);
+    expect(stepTp3.milestone).toBe('tp3');
+    expect(stepTp3.updated.status).toBe('tp3_hit');
+    expect(stepTp3.updated.closedAt).toBe(4000);
+
+    // Register a second symbol hitting Stop-Loss
+    const lossRec = store.registerTrackedSignal({
+      symbol: 'ADAUSDT',
+      baseAsset: 'ADA',
+      strategy: 'scalping',
+      timeframe: '5m',
+      source: 'scanner',
+      score: 71,
+      reliabilityScore: 68,
+      alertType: 'SCALPING SETUP',
+      alertTypeAr: 'فرصة سكالبينغ',
+      entryPrice: 1.0,
+      stopLoss: 0.96,
+      tp1: 1.04,
+      tp2: 1.08,
+      tp3: 1.12,
+      riskRewardRatio: 2.0,
+      currentPrice: 1.0,
+    });
+    const stepSl = evaluateSignalMilestoneStep(lossRec, 0.955, 5000);
+    expect(stepSl.milestone).toBe('sl');
+    expect(stepSl.updated.status).toBe('sl_hit');
+    expect(stepSl.updated.closedAt).toBe(5000);
+
+    const stats = computeTrackedOutcomeStats([stepTp3.updated, stepSl.updated]);
+    expect(stats.totalTracked).toBe(2);
+    expect(stats.tp1ReachedCount).toBe(1);
+    expect(stats.tp3ReachedCount).toBe(1);
+    expect(stats.slHitCount).toBe(1);
+    expect(stats.overallWinRatePct).toBe(50);
+    expect(stats.telegramWinRatePct).toBe(100);
+
+    fs.rmSync(tmpDb, { force: true });
+  });
+
+  it('forwards reply_to_message_id when sending Telegram milestone follow-up replies', async () => {
+    const replyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, result: { message_id: 777 } }),
+    });
+
+    const res = await sendTelegramMessageWithFetch(
+      '123456:TOKEN_SECRET',
+      '6269605884',
+      '<b>TP1 Hit</b>',
+      replyFetch as unknown as typeof fetch,
+      { parseMode: 'HTML', replyToMessageId: 555 }
+    );
+    expect(res.ok).toBe(true);
+    const body = JSON.parse(
+      String((replyFetch.mock.calls[0]?.[1] as { body?: string })?.body || '{}')
+    );
+    expect(body.reply_to_message_id).toBe(555);
+    expect(body.allow_sending_without_reply).toBe(true);
+  });
+});
+
+describe('Standalone Whale Walls & CVD Engine', () => {
+  it('computes positive accumulation CVD metrics and identifies strongest Bid/Ask depth walls', () => {
+    const candles = generateCandles(60, 'uptrend').map((c) => ({
+      ...c,
+      takerBuyVol: c.v * 0.68,
+    }));
+    const cvd = computeCvdMetrics(candles);
+    expect(cvd.cvd20Usd).toBeGreaterThan(0);
+    expect(cvd.cvd50Usd).toBeGreaterThan(0);
+    expect(cvd.takerBuyPct).toBeCloseTo(68, 1);
+    expect(cvd.bias).toBe('accumulation');
+    expect(cvd.bars.length).toBe(12);
+
+    const depth = analyzeOrderBookDepth(
+      'BTCUSDT',
+      100,
+      [
+        [99.5, 50],
+        [98.8, 300], // Largest bid wall: $29,640 (-1.2%)
+        [95.0, 20],
+      ],
+      [
+        [100.5, 40],
+        [101.2, 120], // Largest ask wall: $12,144 (+1.2%)
+        [106.0, 20],
+      ]
+    );
+    expect(depth.strongestBidWall?.price).toBeCloseTo(98.8, 3);
+    expect(depth.strongestAskWall?.price).toBeCloseTo(101.2, 3);
+    expect(depth.imbalancePct).toBeGreaterThan(20);
+    expect(depth.wallBias).toBe('bid_dominant');
   });
 });

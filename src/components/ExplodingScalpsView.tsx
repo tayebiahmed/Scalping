@@ -10,6 +10,7 @@ import {
   Star,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
+import { getSetupGlowTier } from '../engine/scoring.ts';
 import type {
   Language,
   ScalpingExplosionPhase,
@@ -19,6 +20,7 @@ import type {
 } from '../engine/types.ts';
 import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
+import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 import { SignalLadderBar } from './SignalLadderBar.tsx';
 
 interface ExplodingScalpsViewProps {
@@ -37,6 +39,7 @@ interface ExplodingScalpsViewProps {
 const SCALP_TFS: Timeframe[] = ['1m', '3m', '5m', '15m'];
 
 type RadarFilterId =
+  | 'all_scanned'
   | 'ignition_ready'
   | 'pre_ignition'
   | 'active_all'
@@ -47,6 +50,7 @@ const PHASES: Array<{
   ar: string;
   en: string;
 }> = [
+  { id: 'all_scanned', ar: 'كل النتائج (الكل)', en: 'All Scanned Pairs' },
   {
     id: 'ignition_ready',
     ar: 'بداية الانفجار — توافق الاستراتيجيات',
@@ -57,7 +61,7 @@ const PHASES: Array<{
     ar: 'ما قبل الانفجار (تجميع مسبق)',
     en: 'Pre-Ignition (Coiled)',
   },
-  { id: 'active_all', ar: 'جميع الإشارات النشطة', en: 'All Active Signals' },
+  { id: 'active_all', ar: 'الإشارات النشطة فقط', en: 'Active Signals Only' },
   { id: 'exploding_now', ar: 'قيد الانفجار الآن', en: 'Exploding Now' },
   { id: 'ignition_starting', ar: 'بداية انفجار زخم', en: 'Ignition Starting' },
   {
@@ -81,9 +85,9 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const currentTf = settings.timeframes.scalping;
-  const [phaseFilter, setPhaseFilter] = useState<RadarFilterId>('active_all');
-  const [minVolSurge, setMinVolSurge] = useState<number>(1.2);
-  const [minScore, setMinScore] = useState<number>(40);
+  const [phaseFilter, setPhaseFilter] = useState<RadarFilterId>('all_scanned');
+  const [minVolSurge, setMinVolSurge] = useState<number>(0);
+  const [minScore, setMinScore] = useState<number>(0);
   const [dependableOnly, setDependableOnly] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -151,6 +155,9 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
             return false;
           }
         }
+        if (phaseFilter === 'all_scanned') {
+          return true;
+        }
         if (phaseFilter === 'active_all') {
           return (
             se.phase !== 'consolidating' ||
@@ -162,7 +169,11 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
         return se.phase === phaseFilter;
       })
       .sort((a, b) => {
-        // Always sort strictly descending: Most reliable first, then strongest setup
+        // Always sort strictly descending: Elite/Verified glow tier first, then reliability, then strongest setup
+        const glowRank = (t: ReturnType<typeof getSetupGlowTier>) =>
+          t === 'elite' ? 2 : t === 'verified' ? 1 : 0;
+        const glowDiff = glowRank(getSetupGlowTier(b)) - glowRank(getSetupGlowTier(a));
+        if (glowDiff !== 0) return glowDiff;
         const relDiff = (b.reliabilityScore ?? b.totalScore) - (a.reliabilityScore ?? a.totalScore);
         if (relDiff !== 0) return relDiff;
         const combinedA = Math.max(a.scalpingExplosion?.score ?? 0, a.ignition?.score ?? 0);
@@ -308,6 +319,7 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                 onChange={(e) => setMinVolSurge(Number(e.target.value))}
                 className="bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
               >
+                <option value={0}>{isAr ? 'الكل (0x+)' : 'All (0x+)'}</option>
                 <option value={1.0}>1.0x+</option>
                 <option value={1.2}>1.2x+</option>
                 <option value={1.35}>1.35x+</option>
@@ -323,13 +335,38 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                 onChange={(e) => setMinScore(Number(e.target.value))}
                 className="bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
               >
-                <option value={0}>0+</option>
+                <option value={0}>{isAr ? 'الكل (0+)' : 'All (0+)'}</option>
                 <option value={40}>40+</option>
                 <option value={55}>55+</option>
                 <option value={70}>70+</option>
               </select>
             </label>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-2 border-t border-[#152036]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              {isAr
+                ? `عرض ${filtered.length} من أصل ${results.length} عملة`
+                : `Showing ${filtered.length} of ${results.length} pairs`}
+            </span>
+            {filtered.length < results.length && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPhaseFilter('all_scanned');
+                  setMinVolSurge(0);
+                  setMinScore(0);
+                  setDependableOnly(false);
+                }}
+                className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-[#F0B90B] font-semibold border border-[#F0B90B]/40 transition-colors"
+              >
+                {isAr ? `إظهار كل النتائج (${results.length})` : `Show All Results (${results.length})`}
+              </button>
+            )}
+          </div>
+          <ImportanceLegend lang={lang} />
         </div>
       </div>
 
@@ -357,10 +394,18 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                     ? 'text-[#EF4444]'
                     : 'text-[#F0B90B]';
 
+            const glowTier = getSetupGlowTier(coin);
+
             return (
               <article
                 key={coin.symbol}
-                className="bg-[#0B1220] border border-[#1B2942] hover:border-[#324B75] rounded-xl flex flex-col divide-y divide-[#162238] transition-colors"
+                className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-all duration-200 ${
+                  glowTier === 'elite'
+                    ? 'setup-glow-elite'
+                    : glowTier === 'verified'
+                      ? 'setup-glow-verified'
+                      : 'border-[#1B2942] hover:border-[#324B75]'
+                }`}
               >
                 {/* Header */}
                 <div className="p-4 space-y-3">
@@ -388,16 +433,21 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                             </span>
                           </>
                         )}
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <SetupImportanceIcon item={coin} lang={lang} size="xs" showLabel />
                       </div>
-                      <a
-                        href={coin.binanceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B]"
-                      >
-                        <span>{coin.symbol}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <SetupImportanceIcon item={coin} lang={lang} size="md" />
+                        <a
+                          href={coin.binanceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-lg font-bold text-white hover:text-[#F0B90B] truncate"
+                        >
+                          <span className="truncate">{coin.symbol}</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        </a>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -654,11 +704,11 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                 </div>
 
                 {/* Footer */}
-                <div className="px-4 py-3 flex items-center justify-between gap-2 mt-auto">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
                   <span className="text-[10px] text-slate-500 font-mono tabular-nums truncate">
                     {formatTime(coin.updatedAt, lang)}
                   </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {onOpenAnalyst && (
                       <button
                         type="button"

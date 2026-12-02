@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { buildAnalystReport } from './src/engine/analyst.ts';
 import { runBacktest } from './src/engine/backtest.ts';
+import { computeTrackedOutcomeStats } from './src/engine/outcomes.ts';
 import { ALL_TIMEFRAMES } from './src/engine/types.ts';
 import type {
   BacktestConfig,
@@ -14,7 +15,10 @@ import type {
   TelegramMessageFormatSettings,
   TelegramMessageLanguage,
   Timeframe,
+  WhaleInspectionReport,
+  WhaleOverviewItem,
 } from './src/engine/types.ts';
+import { analyzeOrderBookDepth, computeCvdMetrics } from './src/engine/whales.ts';
 import { binanceService } from './server/binanceService.ts';
 import { scannerRunner } from './server/scannerRunner.ts';
 import { scheduler } from './server/scheduler.ts';
@@ -130,6 +134,15 @@ app.get('/api/stream', (req, res) => {
     });
   });
 
+  const unsubOutcomes = scannerRunner.onOutcomesUpdate(() => {
+    const outcomes = storage.getTrackedSignals();
+    sendEvent('outcomes_update', {
+      ts: Date.now(),
+      outcomes,
+      stats: computeTrackedOutcomeStats(outcomes),
+    });
+  });
+
   const heartbeat = setInterval(() => {
     if (res.writableEnded) return;
     res.write(': keepalive\n\n');
@@ -139,6 +152,7 @@ app.get('/api/stream', (req, res) => {
     clearInterval(heartbeat);
     unsubTicker();
     unsubScan();
+    unsubOutcomes();
   });
 });
 
@@ -320,17 +334,48 @@ app.put('/api/settings', (req, res) => {
 
   const prev = storage.getSettings();
   const updated = storage.updateSettings(body);
-  if (
+  const telegramRelaxedOrActivated =
     (body.telegram?.chatId !== undefined &&
       body.telegram.chatId.trim() !== prev.telegram.chatId.trim()) ||
-    (!prev.telegram.enabled && updated.telegram.enabled)
-  ) {
+    (!prev.telegram.enabled && updated.telegram.enabled) ||
+    updated.telegram.minScore < prev.telegram.minScore ||
+    (prev.telegram.highReliabilityOnly && !updated.telegram.highReliabilityOnly) ||
+    updated.telegram.cooldownMinutes < prev.telegram.cooldownMinutes;
+
+  if (telegramRelaxedOrActivated) {
     storage.clearDedupMap();
+    telegramService.clearLocalDedup();
   }
   scheduler.reschedule();
+
+  if (
+    telegramRelaxedOrActivated &&
+    updated.telegram.enabled &&
+    updated.telegram.chatId.trim() &&
+    telegramService.isTokenConfigured() &&
+    scannerRunner.getResults().length > 0
+  ) {
+    scannerRunner.recheckCurrentAlerts(updated).catch(() => {});
+  }
+
   res.json({
     ok: true,
     settings: updated,
+    telegramTokenConfigured: telegramService.isTokenConfigured(),
+  });
+});
+
+// Reset scanner & Telegram format settings to global pro defaults (preserving connected Chat ID by default)
+app.post('/api/settings/reset', (req, res) => {
+  const preserveTelegramConnection =
+    req.body?.preserveTelegramConnection !== false;
+  const reset = storage.resetSettings({ preserveTelegramConnection });
+  telegramService.clearLocalDedup();
+  scheduler.reschedule();
+
+  res.json({
+    ok: true,
+    settings: reset,
     telegramTokenConfigured: telegramService.isTokenConfigured(),
   });
 });
@@ -363,6 +408,127 @@ app.delete('/api/alerts', (_req, res) => {
   res.json({ ok: true });
 });
 
+// Tracked Signal Outcomes & App Target-Achievement Stats
+app.get('/api/outcomes', (_req, res) => {
+  const outcomes = storage.getTrackedSignals();
+  res.json({
+    ok: true,
+    outcomes,
+    stats: computeTrackedOutcomeStats(outcomes),
+  });
+});
+
+app.delete('/api/outcomes', (_req, res) => {
+  storage.clearTrackedSignals();
+  scannerRunner.emitOutcomesUpdate();
+  res.json({
+    ok: true,
+    outcomes: [],
+    stats: computeTrackedOutcomeStats([]),
+  });
+});
+
+// Standalone Whale Walls & Cumulative Volume Delta (CVD) Market Overview
+app.get('/api/whales/overview', (_req, res) => {
+  const results = scannerRunner.getResults();
+  const resultMap = new Map(results.map((r) => [r.symbol, r]));
+  const books = binanceService.getCachedBookTickers();
+  const cachedEntries = scannerRunner.getCachedCandleEntries();
+
+  const items: WhaleOverviewItem[] = [];
+  for (const entry of cachedEntries) {
+    const r = resultMap.get(entry.symbol);
+    if (!r) continue;
+    const candles = entry.scalp.length >= 10 ? entry.scalp : entry.primary;
+    const cvd = computeCvdMetrics(candles);
+    const book = books?.get(entry.symbol);
+
+    items.push({
+      symbol: r.symbol,
+      baseAsset: r.baseAsset,
+      price: r.price,
+      priceChangePercent: r.priceChangePercent,
+      quoteVolume: r.quoteVolume,
+      cvd20Usd: cvd.cvd20Usd,
+      cvd50Usd: cvd.cvd50Usd,
+      recentDeltaUsd: cvd.recentDeltaUsd,
+      takerBuyPct: cvd.takerBuyPct,
+      orderbookBuyPct: book
+        ? Number(book.orderbookBuyPct.toFixed(1))
+        : r.ignition.orderbookBuyPct,
+      spreadPct: book
+        ? Number(book.spreadPct.toFixed(3))
+        : r.ignition.spreadPct,
+      pressureScore: cvd.pressureScore,
+      bias: cvd.bias,
+      biasLabelAr: cvd.biasLabelAr,
+      biasLabelEn: cvd.biasLabelEn,
+    });
+  }
+
+  items.sort((a, b) => Math.abs(b.cvd20Usd) - Math.abs(a.cvd20Usd));
+
+  res.json({
+    ok: true,
+    items,
+  });
+});
+
+// Live L2 Order-Book Whale Liquidity Walls + Multi-Candle CVD Inspection
+app.get('/api/whales/inspect', async (req, res) => {
+  const symbol = String(req.query.symbol || 'BTCUSDT')
+    .trim()
+    .toUpperCase();
+  const tfRaw = String(req.query.timeframe || '15m').trim();
+
+  if (!isValidSymbol(symbol)) {
+    res.status(400).json({ ok: false, error: 'Invalid USDT symbol' });
+    return;
+  }
+  if (!isValidTimeframe(tfRaw)) {
+    res.status(400).json({ ok: false, error: 'Invalid timeframe' });
+    return;
+  }
+  const timeframe: Timeframe = tfRaw;
+
+  try {
+    const [{ ticker }, candles, depth] = await Promise.all([
+      binanceService.loadSingleSymbolSnapshot(symbol),
+      binanceService.getClosedKlines(symbol, timeframe, 80),
+      binanceService.getOrderBookDepth(symbol, 100),
+    ]);
+
+    const cvd = computeCvdMetrics(candles);
+    const orderBook = analyzeOrderBookDepth(
+      symbol,
+      ticker.lastPrice,
+      depth.bids,
+      depth.asks
+    );
+
+    const report: WhaleInspectionReport = {
+      symbol,
+      timeframe,
+      analyzedAt: Date.now(),
+      spotPrice: ticker.lastPrice,
+      priceChangePercent: ticker.priceChangePercent,
+      quoteVolume: ticker.quoteVolume,
+      cvd,
+      orderBook,
+    };
+
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : `Failed to inspect order book & CVD for ${symbol}`,
+    });
+  }
+});
+
 // Telegram Bot Discovery (returns public @username & recent authorized chats, never exposes token)
 app.get('/api/telegram/bot-info', async (_req, res) => {
   const discovery = await telegramService.getBotDiscovery();
@@ -376,6 +542,7 @@ function buildSampleTelegramPayload(symbolQuery?: string): TelegramAlertPayload 
     symbol: sym,
     strategy: 'scalpingExplosion',
     alertType: 'IGNITION ENTRY (ALL STRATEGIES)',
+    alertTypeAr: 'بداية انفجار وتوافق شامل',
     score: 91,
     price: 185.4,
     priceChangePercent: 6.42,
@@ -395,13 +562,16 @@ function buildSampleTelegramPayload(symbolQuery?: string): TelegramAlertPayload 
     alignedStrategiesCount: 6,
     totalStrategies: 8,
     reliabilityScore: 87,
-    reliabilityLabel: 'Elite High-Reliability',
-    entryProximity: 'جاهز ضمن نطاق الدخول (+0.24%)',
+    reliabilityLabel: 'الأكثر نجاحاً واعتمادية',
+    entryProximity: 'ضمن الدخول (+0.24%)',
     timeframe: '5m',
     status: 'Ignition Entry Ready',
+    statusAr: 'جاهز ضمن نطاق الدخول',
     indicatorsSummary: 'RSI 61.2 | BB P14 | Vol 2.38x',
     reason: 'BB squeeze release + 2.4x volume surge + 6/8 strategy confluence',
+    reasonAr: 'انفراج ضغط بولينجر + قفزة سيولة 2.4x + توافق 6 من 8 استراتيجيات',
     riskFactors: 'Technical monitoring only — not financial advice',
+    riskFactorsAr: 'إشارة مراقبة فنية فقط — ليست توصية تداول',
     binanceUrl: `https://www.binance.com/en/trade/${sym.replace('USDT', '')}_USDT?type=spot`,
   };
 }
@@ -560,6 +730,7 @@ app.post('/api/telegram/send-symbol', async (req, res) => {
         symbol: report.symbol,
         strategy: 'scalpingExplosion',
         alertType: `ANALYST MODE · ${report.bias.toUpperCase()}`,
+        alertTypeAr: `تحليل فني متقدم · ${report.verdictTitleAr}`,
         score: report.totalScore,
         price: report.price,
         priceChangePercent: report.priceChangePercent,
@@ -585,14 +756,46 @@ app.post('/api/telegram/send-symbol', async (req, res) => {
         candles: candlesByTf[focusTf]?.slice(-45),
         timeframe: focusTf,
         status: `${report.verdictTitleEn}`,
+        statusAr: `${report.verdictTitleAr}`,
         indicatorsSummary: `RSI ${report.focusIndicators.rsi.toFixed(1)} | ADX ${report.structure.adx} | Vol ${report.focusIndicators.volumeRatio20.toFixed(2)}x`,
         reason: report.strengthsEn.slice(0, 3).join(' + ') || report.verdictSummaryEn,
+        reasonAr: report.strengthsAr.slice(0, 3).join(' + ') || report.verdictSummaryAr,
         riskFactors: report.risksEn.slice(0, 2).join('; ') || report.riskLevelEn,
+        riskFactorsAr: report.risksAr.slice(0, 2).join('؛ ') || report.riskLevelAr,
         binanceUrl: report.binanceUrl,
       };
     }
 
     const result = await telegramService.sendCustomSignal(payload, chatId);
+    if (
+      result.ok &&
+      payload.entryPrice &&
+      payload.stopLoss &&
+      payload.tp1 &&
+      payload.tp2 &&
+      payload.tp3
+    ) {
+      storage.registerTrackedSignal({
+        symbol: payload.symbol,
+        baseAsset: payload.symbol.replace(/USDT$/, ''),
+        strategy: payload.strategy,
+        timeframe: payload.timeframe,
+        source: 'telegram',
+        score: payload.score,
+        reliabilityScore: payload.reliabilityScore ?? payload.score,
+        alertType: payload.alertType,
+        alertTypeAr: payload.alertTypeAr || payload.alertType,
+        entryPrice: payload.entryPrice,
+        stopLoss: payload.stopLoss,
+        tp1: payload.tp1,
+        tp2: payload.tp2,
+        tp3: payload.tp3,
+        riskRewardRatio: payload.riskRewardRatio ?? 1.8,
+        currentPrice: payload.price,
+        telegramMessageId: result.messageId,
+      });
+      scannerRunner.emitOutcomesUpdate();
+    }
     res.status(result.ok ? 200 : 400).json(result);
   } catch (err) {
     res.status(502).json({
@@ -621,6 +824,64 @@ app.post('/api/telegram/test', async (req, res) => {
   const preview = scannerRunner.buildPreviewPayload(symbol);
   const result = await telegramService.sendTestMessage(chatId, preview);
   res.status(result.ok ? 200 : 400).json(result);
+});
+
+// Evaluate & Dispatch all currently qualifying scan signals to Telegram immediately
+app.post('/api/telegram/dispatch-now', async (req, res) => {
+  const settings = storage.getSettings();
+  const chatId = settings.telegram.chatId.trim();
+
+  if (!telegramService.isTokenConfigured()) {
+    res.status(400).json({
+      ok: false,
+      error: 'TELEGRAM_BOT_TOKEN is not configured on the server',
+    });
+    return;
+  }
+  if (!settings.telegram.enabled) {
+    res.status(400).json({
+      ok: false,
+      error: 'Telegram alerts are currently paused — enable Telegram Alerts first',
+    });
+    return;
+  }
+  if (!isValidChatId(chatId)) {
+    res.status(400).json({
+      ok: false,
+      error: 'Valid Telegram Chat ID is required before dispatching alerts',
+    });
+    return;
+  }
+
+  try {
+    if (req.body?.clearDedup === true) {
+      storage.clearDedupMap();
+      telegramService.clearLocalDedup();
+    }
+    const forceScan = req.body?.rescan === true || scannerRunner.getResults().length === 0;
+    if (forceScan) {
+      await scannerRunner.runScan();
+      res.json({
+        ok: true,
+        rescanned: true,
+        scannedPairs: scannerRunner.getResults().length,
+        results: scannerRunner.getResults().length,
+      });
+      return;
+    }
+    const summary = await scannerRunner.recheckCurrentAlerts(settings);
+    res.json({
+      ok: true,
+      rescanned: false,
+      scannedPairs: scannerRunner.getResults().length,
+      ...summary,
+    });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to dispatch Telegram alerts',
+    });
+  }
 });
 
 // Historical Backtest endpoint (uses real closed Binance Klines)
@@ -696,6 +957,12 @@ async function bootstrap() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  binanceService.onTickerPulse(() => {
+    scannerRunner.evaluateTrackedSignalOutcomes(false).catch(() => {
+      // Non-blocking background TP/SL milestone watcher
+    });
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`BINANCE SMART SCANNER AI server running on port ${PORT}`);

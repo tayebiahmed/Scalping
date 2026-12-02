@@ -148,13 +148,13 @@ export function computeUnifiedScore(
     });
   }
 
-  // Weak liquidity penalty (< $1.5M 24h quote volume)
-  if (quoteVolume24h < 1_500_000) {
+  // Weak liquidity penalty (< $600K 24h quote volume)
+  if (quoteVolume24h < 600_000) {
     penalties.push({
       key: 'low_liquidity',
       deduction: 10,
-      reasonAr: 'سيولة 24 ساعة منخفضة (< 1.5M USDT) قد تزيد الانزلاق',
-      reasonEn: 'Low 24h liquidity (< $1.5M USDT) increases slippage risk',
+      reasonAr: 'سيولة 24 ساعة منخفضة (< 600K USDT) قد تزيد الانزلاق',
+      reasonEn: 'Low 24h liquidity (< $600K USDT) increases slippage risk',
     });
   }
 
@@ -193,7 +193,7 @@ export function computeUnifiedScore(
   let riskScore = 0;
   if (ind.atrPct > 3.8) riskScore += 2;
   else if (ind.atrPct > 2.2) riskScore += 1;
-  if (quoteVolume24h < 3_000_000) riskScore += 2;
+  if (quoteVolume24h < 1_000_000) riskScore += 2;
   if (penalties.length >= 2) riskScore += 2;
   else if (penalties.length === 1) riskScore += 1;
 
@@ -303,15 +303,18 @@ export function computeUnifiedScore(
   }
 
   const entryPrice = (watchZoneLow + watchZoneHigh) / 2;
-  const stopLoss = Math.max(
-    0,
-    Math.min(ind.support * 0.996, entryPrice - atrSafe * 1.15)
-  );
+  const maxStop = Math.max(0, entryPrice - atrSafe * 1.0);
+  const minStop = Math.max(0, entryPrice - atrSafe * 1.65);
+  const structuralStop =
+    Number.isFinite(ind.support) && ind.support > 0
+      ? ind.support * 0.996
+      : maxStop;
+  const stopLoss = Math.max(minStop, Math.min(structuralStop, maxStop));
   const invalidationLevel = stopLoss;
-  const tp1 = entryPrice + atrSafe * 1.0;
-  const tp2 = entryPrice + atrSafe * 1.8;
-  const tp3 = entryPrice + atrSafe * 2.6;
   const riskDist = Math.max(1e-12, entryPrice - stopLoss);
+  const tp1 = entryPrice + Math.max(atrSafe * 1.15, riskDist * 1.1);
+  const tp2 = entryPrice + Math.max(atrSafe * 2.15, riskDist * 1.85);
+  const tp3 = entryPrice + Math.max(atrSafe * 3.2, riskDist * 2.75);
   const riskRewardRatio = Number(((tp2 - entryPrice) / riskDist).toFixed(2));
   const upperRef1 = tp1;
   const upperRef2 = tp2;
@@ -388,41 +391,44 @@ export interface SignalReliabilityOutput {
 export function computeSignalReliability(
   input: SignalReliabilityInput
 ): SignalReliabilityOutput {
-  let score = input.totalScore * 0.34; // Up to 34 pts from core unified strength
+  let score = input.totalScore * 0.45; // Up to 45 pts from core unified strength
 
   const aligned = input.alignedStrategiesCount ?? 0;
-  score += Math.min(18, aligned * 3); // Up to 18 pts from 6+/8 strategy agreement
+  score += Math.min(20, aligned * 3.5); // Up to 20 pts from 6+/8 strategy agreement
 
   if (input.mtfAligned) {
     score += 14;
     if (input.mtfScore >= 75) score += 4;
-  } else {
-    score -= 10;
+  } else if (input.mtfScore < 45) {
+    score -= 8; // Penalize genuine higher-timeframe bearish conflict only
   }
 
   if (input.quoteVolume24h >= 25_000_000) score += 10;
-  else if (input.quoteVolume24h >= 5_000_000) score += 6;
-  else if (input.quoteVolume24h < 1_500_000) score -= 14;
+  else if (input.quoteVolume24h >= 5_000_000) score += 7;
+  else if (input.quoteVolume24h >= 1_000_000) score += 4;
+  else if (input.quoteVolume24h < 500_000) score -= 12;
 
   const taker = input.takerBuyPct ?? 50;
-  if (taker >= 56) score += 10;
-  else if (taker >= 52.5) score += 5;
+  if (taker >= 55) score += 10;
+  else if (taker >= 51.5) score += 6;
+  else if (taker >= 48.5) score += 2;
   else if (taker < 46) score -= 8;
 
   if (input.spreadPct !== null && input.spreadPct !== undefined) {
     if (input.spreadPct <= 0.08) score += 4;
+    else if (input.spreadPct <= 0.18) score += 2;
     else if (input.spreadPct > 0.35) score -= 6;
   }
 
   if (input.riskRewardRatio >= 2.0) score += 6;
-  else if (input.riskRewardRatio >= 1.6) score += 3;
+  else if (input.riskRewardRatio >= 1.5) score += 4;
   else if (input.riskRewardRatio < 1.25) score -= 8;
 
   if (input.riskLevel === 'low') score += 5;
-  else if (input.riskLevel === 'high') score -= 16;
+  else if (input.riskLevel === 'high') score -= 18;
 
   if (input.lateChasing || input.failedBreakout || input.rsi > 77) {
-    score -= 22;
+    score -= 24;
   }
 
   const reliabilityScore = Math.max(0, Math.min(100, Math.round(score)));
@@ -490,5 +496,31 @@ export function compareSignalsDescending(
   if (igDiff !== 0) return igDiff;
 
   return b.quoteVolume - a.quoteVolume;
+}
+
+export type SetupGlowTier = 'elite' | 'verified' | 'none';
+
+export function getSetupGlowTier(item: {
+  reliabilityTier?: string;
+  reliabilityScore?: number;
+  totalScore: number;
+  riskLevel?: RiskLevel;
+  ignition?: { stage?: string };
+  earlyDetection?: { classification?: string };
+}): SetupGlowTier {
+  const rel = item.reliabilityScore ?? item.totalScore;
+  const hazard =
+    item.riskLevel === 'high' ||
+    item.ignition?.stage === 'late_chasing' ||
+    item.earlyDetection?.classification === 'Failed Breakout';
+
+  if (hazard) return 'none';
+  if (item.reliabilityTier === 'elite_dependable' || rel >= 78) {
+    return 'elite';
+  }
+  if (item.reliabilityTier === 'strong_verified' || rel >= 65) {
+    return 'verified';
+  }
+  return 'none';
 }
 

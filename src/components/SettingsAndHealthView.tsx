@@ -1,4 +1,13 @@
-import { Pause, Play, Plus, RefreshCw, X } from 'lucide-react';
+import {
+  Check,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  X,
+} from 'lucide-react';
 import React, { useState } from 'react';
 import {
   ALL_TIMEFRAMES,
@@ -15,6 +24,7 @@ interface SettingsAndHealthViewProps {
   diagnostics: ConnectionDiagnostics | null;
   lang: Language;
   onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
+  onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
   onToggleScheduler: (pause: boolean) => Promise<void>;
   onRefreshDiagnostics: () => Promise<void>;
 }
@@ -24,20 +34,117 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   diagnostics,
   lang,
   onUpdateSettings,
+  onResetSettings,
   onToggleScheduler,
   onRefreshDiagnostics,
 }) => {
   const isAr = lang === 'ar';
   const [newExcluded, setNewExcluded] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const savePatch = async (patch: Partial<ScannerSettings>) => {
+  const savePatch = async (patch: Partial<ScannerSettings>, label?: string) => {
     setSaving(true);
     setStatusMsg(null);
     try {
       await onUpdateSettings(patch);
-      setStatusMsg(isAr ? 'تم تحديث الإعدادات.' : 'Settings saved.');
+      setStatusMsg(label || (isAr ? 'تم تحديث الإعدادات بنجاح.' : 'Settings saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyGlobalPreset = async (presetId: 'balanced' | 'scalping' | 'full_market') => {
+    if (presetId === 'balanced') {
+      await savePatch(
+        {
+          pairLimit: 150,
+          minQuoteVolume: 500_000,
+          refreshRateSec: 90,
+          minScoreFilter: 0,
+          timeframes: {
+            ...settings.timeframes,
+            earlyDetection: '1h',
+            earlyConfirm: '4h',
+            explosion: '1h',
+            preBreakout: '4h',
+            momentum: '1h',
+            scalping: '5m',
+            breakout: '1h',
+            mtfPrimary: '1h',
+            mtfConfirm: '4h',
+          },
+          telegram: {
+            ...settings.telegram,
+            minScore: 70,
+            cooldownMinutes: 30,
+            maxAlertsPerHour: 25,
+            highReliabilityOnly: true,
+          },
+        },
+        isAr ? 'تم تطبيق الوضع العالمي المتوازن.' : 'Applied Global Balanced Profile.'
+      );
+    } else if (presetId === 'scalping') {
+      await savePatch(
+        {
+          pairLimit: 120,
+          minQuoteVolume: 1_000_000,
+          refreshRateSec: 60,
+          minScoreFilter: 0,
+          timeframes: {
+            ...settings.timeframes,
+            earlyDetection: '15m',
+            earlyConfirm: '1h',
+            explosion: '15m',
+            preBreakout: '1h',
+            momentum: '15m',
+            scalping: '5m',
+            breakout: '15m',
+            mtfPrimary: '15m',
+            mtfConfirm: '1h',
+          },
+          telegram: {
+            ...settings.telegram,
+            minScore: 68,
+            cooldownMinutes: 20,
+            maxAlertsPerHour: 35,
+            highReliabilityOnly: true,
+          },
+        },
+        isAr ? 'تم تطبيق وضع السكالبينغ العالمي السريع.' : 'Applied Fast Global Scalping Profile.'
+      );
+    } else {
+      await savePatch(
+        {
+          pairLimit: 0,
+          minQuoteVolume: 500_000,
+          refreshRateSec: 120,
+          minScoreFilter: 0,
+          telegram: {
+            ...settings.telegram,
+            minScore: 72,
+            cooldownMinutes: 45,
+            maxAlertsPerHour: 25,
+            highReliabilityOnly: true,
+          },
+        },
+        isAr ? 'تم تطبيق وضع الفحص الشامل لجميع أزواج السوق.' : 'Applied Full Market Sweep Profile.'
+      );
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      await onResetSettings(true);
+      setConfirmReset(false);
+      setStatusMsg(
+        isAr
+          ? 'تمت إعادة ضبط كافة الإعدادات للوضع العالمي الافتراضي مع الحفاظ على ربط تيليجرام.'
+          : 'All settings reset to Global Pro Defaults (Telegram connection preserved).'
+      );
     } finally {
       setSaving(false);
     }
@@ -60,37 +167,35 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Live API & Scheduler Health Diagnostics */}
-      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
+      {/* 1. Live API & Scheduler Health Diagnostics */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-white">
               {isAr
-                ? 'تشخيص الاتصال وآخر وقت لجلب البيانات'
-                : 'API Health, WebSocket & Last Fetch Diagnostics'}
+                ? 'تشخيص الاتصال والمراقبة الخلفية'
+                : 'API Health, WebSocket & Scheduler Telemetry'}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {isAr
-                ? 'تعرض هذه الصفحة الحالة الفعلية لواجهة Binance API وWebSocket والمجدول الخلفي بدون بيانات تجريبية.'
-                : 'Displays real Binance REST/WebSocket telemetry and backend scheduler status without mock data.'}
+                ? 'حالة الربط المباشر مع Binance Spot والمجدول التلقائي في الوقت الفعلي.'
+                : 'Live Binance Spot REST/WebSocket telemetry and background scheduler state.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onRefreshDiagnostics}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-white border border-[#283B5E]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-white border border-[#283B5E] whitespace-nowrap shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تحديث الحالة' : 'Refresh'}</span>
+              <span>{isAr ? 'تحديث' : 'Refresh'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() =>
-                onToggleScheduler(!diagnostics?.schedulerPaused)
-              }
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+              onClick={() => onToggleScheduler(!diagnostics?.schedulerPaused)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
                 diagnostics?.schedulerPaused
                   ? 'bg-[#10B981] text-[#060A13]'
                   : 'bg-[#162238] text-[#F0B90B] border border-[#F0B90B]/40'
@@ -99,7 +204,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               {diagnostics?.schedulerPaused ? (
                 <>
                   <Play className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'استئناف المراقبة المستمرة' : 'Resume Scheduler'}</span>
+                  <span>{isAr ? 'استئناف المجدول' : 'Resume Scheduler'}</span>
                 </>
               ) : (
                 <>
@@ -111,17 +216,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-          <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47]">
-            <div className="text-slate-500">Binance REST Endpoint</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 border border-[#1E2D47] rounded-lg bg-[#060A13] divide-y md:divide-y-0 md:divide-x divide-[#1E2D47] rtl:md:divide-x-reverse text-xs">
+          <div className="p-3.5">
+            <div className="text-slate-500">Binance REST</div>
             <div className="font-mono text-slate-200 mt-1 truncate">
               {diagnostics?.binanceEndpoint || '—'}
             </div>
             <div
               className={`mt-1 font-semibold ${
-                diagnostics?.binanceRestConnected
-                  ? 'text-[#10B981]'
-                  : 'text-[#EF4444]'
+                diagnostics?.binanceRestConnected ? 'text-[#10B981]' : 'text-[#EF4444]'
               }`}
             >
               {diagnostics?.binanceRestConnected
@@ -134,41 +237,41 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47]">
-            <div className="text-slate-500">Stream Mode</div>
+          <div className="p-3.5">
+            <div className="text-slate-500">Stream & Weight</div>
             <div className="font-mono text-slate-200 mt-1">
               {diagnostics?.wsMode || '—'}
             </div>
-            <div className="text-slate-400 mt-1 font-mono">
-              Weight: {diagnostics?.rateLimitUsedWeight ?? '—'}/1200
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
+              {diagnostics?.rateLimitUsedWeight ?? '—'} / 1200
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47]">
+          <div className="p-3.5">
             <div className="text-slate-500">
               {isAr ? 'آخر جلب للأسعار' : 'Last Ticker Update'}
             </div>
-            <div className="font-mono text-slate-200 mt-1">
+            <div className="font-mono tabular-nums text-slate-200 mt-1">
               {formatDateTime(diagnostics?.lastTickerUpdateAt || null, lang)}
             </div>
-            <div className="text-slate-400 mt-1">
-              {isAr ? 'آخر مسح مكتمل:' : 'Last Scan:'}{' '}
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
+              {isAr ? 'آخر مسح:' : 'Scan:'}{' '}
               {formatDateTime(diagnostics?.lastScanCompletedAt || null, lang)}
             </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47]">
+          <div className="p-3.5">
             <div className="text-slate-500">
               {isAr ? 'المسح المجدول القادم' : 'Next Scheduled Scan'}
             </div>
-            <div className="font-mono text-slate-200 mt-1">
+            <div className="font-mono tabular-nums text-slate-200 mt-1">
               {diagnostics?.schedulerPaused
                 ? isAr
                   ? 'متوقف مؤقتاً'
                   : 'Paused'
                 : formatDateTime(diagnostics?.nextScheduledScanAt || null, lang)}
             </div>
-            <div className="text-slate-400 mt-1 font-mono">
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
               {diagnostics?.lastScanDurationMs
                 ? `${(diagnostics.lastScanDurationMs / 1000).toFixed(1)}s`
                 : '—'}
@@ -181,18 +284,140 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             {isAr ? 'آخر خطأ API:' : 'Last API Error:'} {diagnostics.lastApiError}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* General Scanner & Universe Settings */}
-      <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-white">
-            {isAr ? 'إعدادات الماسح والأزواج' : 'Scanner Universe & Refresh Settings'}
-          </h3>
-          {statusMsg && <span className="text-xs text-[#10B981]">{statusMsg}</span>}
+      {/* 2. Global Operating Profiles & Reset Control */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Sliders className="w-4 h-4 text-[#F0B90B] mt-0.5 shrink-0" />
+            <div>
+              <h3 className="text-base font-bold text-white">
+                {isAr
+                  ? 'أوضاع التشغيل العالمية وإعادة الضبط'
+                  : 'Global Operating Profiles & Factory Reset'}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isAr
+                  ? 'اختر ملف تشغيل جاهز بمقاييس مؤسسية أو أعد ضبط جميع الإعدادات للوضع العالمي الموصى به دون فقدان ربط تيليجرام.'
+                  : 'Switch between institutional scanner presets or reset all settings to global defaults while preserving Telegram bot connection.'}
+              </p>
+            </div>
+          </div>
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-[#F0B90B] border border-[#F0B90B]/40 text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>
+                {isAr ? 'إعادة ضبط للوضع العالمي' : 'Reset to Global Defaults'}
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 bg-[#060A13] border border-[#F0B90B]/50 rounded-lg px-3 py-1.5">
+              <span className="text-xs text-slate-200 whitespace-nowrap">
+                {isAr ? 'تأكيد إعادة الضبط؟' : 'Confirm reset?'}
+              </span>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleConfirmReset}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#10B981] text-[#060A13] text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{isAr ? 'نعم، أعد الضبط' : 'Reset'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmReset(false)}
+                className="px-2.5 py-1 rounded bg-[#162238] text-slate-300 text-xs whitespace-nowrap shrink-0"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => applyGlobalPreset('balanced')}
+            className={`text-start p-3.5 rounded-lg border transition-colors ${
+              settings.pairLimit === 150 && settings.refreshRateSec === 90
+                ? 'bg-[#121D33] border-[#F0B90B]/60'
+                : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+            }`}
+          >
+            <div className="font-bold text-white">
+              {isAr ? 'الوضع العالمي المتوازن (موصى به)' : 'Global Balanced (Recommended)'}
+            </div>
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
+              150 Pairs · $500K+ · 90s · Score ≥ 70
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => applyGlobalPreset('scalping')}
+            className={`text-start p-3.5 rounded-lg border transition-colors ${
+              settings.pairLimit === 120 && settings.refreshRateSec === 60
+                ? 'bg-[#121D33] border-[#10B981]/60'
+                : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+            }`}
+          >
+            <div className="font-bold text-white">
+              {isAr ? 'وضع السكالبينغ الفائق السريع' : 'Ultra-Fast Global Scalping'}
+            </div>
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
+              120 Pairs · $1M+ · 60s · 5m/15m
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => applyGlobalPreset('full_market')}
+            className={`text-start p-3.5 rounded-lg border transition-colors ${
+              settings.pairLimit === 0
+                ? 'bg-[#121D33] border-[#38BDF8]/60'
+                : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+            }`}
+          >
+            <div className="font-bold text-white">
+              {isAr ? 'مسح السوق الكامل (كل الأزواج)' : 'Full Market Sweep (All USDT)'}
+            </div>
+            <div className="text-slate-400 mt-1 font-mono tabular-nums">
+              All Pairs · $500K+ · 120s · Score ≥ 72
+            </div>
+          </button>
+        </div>
+
+        {statusMsg && (
+          <div className="text-xs text-[#10B981] font-medium">{statusMsg}</div>
+        )}
+      </section>
+
+      {/* 3. Universe, Independent Strategy Timeframes & Engine Parameters */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-5">
+        <div>
+          <h3 className="text-base font-bold text-white">
+            {isAr ? 'نطاق المسح والأطر الزمنية والمعاملات' : 'Scanner Universe, Timeframes & Engine Calibration'}
+          </h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {isAr
+              ? 'إعدادات دقيقة تتحكم بحجم السيولة، سرعة التحديث الخلفي، والإطار الزمني لكل محرك.'
+              : 'Granular controls for market liquidity depth, scan cadence, and per-engine timeframe assignment.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div>
             <label className="block text-slate-400 mb-1">
               {isAr ? 'عدد الأزواج المفحوصة' : 'Pairs to Scan'}
@@ -201,13 +426,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               value={settings.pairLimit}
               disabled={saving}
               onChange={(e) => savePatch({ pairLimit: Number(e.target.value) })}
-              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
             >
               <option value={30}>30</option>
               <option value={50}>50</option>
               <option value={80}>80</option>
               <option value={120}>120</option>
+              <option value={150}>150</option>
               <option value={200}>200</option>
+              <option value={250}>250</option>
               <option value={0}>
                 {isAr ? 'الكل (مع احترام حدود API)' : 'All USDT Pairs (Rate-Limited)'}
               </option>
@@ -224,9 +451,11 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               onChange={(e) =>
                 savePatch({ minQuoteVolume: Number(e.target.value) })
               }
-              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
             >
+              <option value={250000}>$250K+</option>
               <option value={500000}>$500K+</option>
+              <option value={1000000}>$1M+</option>
               <option value={1500000}>$1.5M+</option>
               <option value={5000000}>$5M+</option>
               <option value={15000000}>$15M+</option>
@@ -248,6 +477,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             >
               <option value={0}>{isAr ? 'يدوي فقط' : 'Manual Only'}</option>
               <option value={60}>{isAr ? 'كل 1 دقيقة' : 'Every 1 min'}</option>
+              <option value={90}>{isAr ? 'كل 90 ثانية (عالمي)' : 'Every 90 sec (Global)'}</option>
               <option value={120}>{isAr ? 'كل 2 دقيقة' : 'Every 2 min'}</option>
               <option value={180}>{isAr ? 'كل 3 دقائق' : 'Every 3 min'}</option>
               <option value={300}>{isAr ? 'كل 5 دقائق' : 'Every 5 min'}</option>
@@ -267,33 +497,33 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               onChange={(e) =>
                 savePatch({ minScoreFilter: Number(e.target.value) })
               }
-              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono"
+              className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono tabular-nums"
             />
           </div>
         </div>
 
         {/* Timeframes per Engine */}
-        <div className="pt-2 border-t border-[#1E2D47]">
+        <div className="pt-4 border-t border-[#1E2D47]">
           <h4 className="text-xs font-bold text-slate-200 mb-3">
             {isAr
               ? 'الأطر الزمنية المستقلة لكل استراتيجية'
               : 'Independent Timeframes per Strategy Engine'}
           </h4>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
             {(
               [
-                ['earlyDetection', isAr ? 'الكشف المبكر' : 'Early Detection'],
-                ['earlyConfirm', isAr ? 'تأكيد الكشف المبكر' : 'Early Confirm TF'],
+                ['earlyDetection', isAr ? 'الكشف المبكر' : 'Early Detect'],
+                ['earlyConfirm', isAr ? 'تأكيد الكشف' : 'Early Confirm'],
                 ['preBreakout', isAr ? 'ما قبل الاختراق' : 'Pre-Breakout'],
                 ['momentum', isAr ? 'الزخم' : 'Momentum'],
                 ['scalping', isAr ? 'السكالبينج' : 'Scalping'],
                 ['breakout', isAr ? 'الاختراق' : 'Breakout'],
-                ['mtfPrimary', isAr ? 'MTF الرئيسي' : 'MTF Primary'],
-                ['mtfConfirm', isAr ? 'MTF التأكيد' : 'MTF Confirm'],
+                ['mtfPrimary', isAr ? 'MTF رئيسي' : 'MTF Primary'],
+                ['mtfConfirm', isAr ? 'MTF تأكيد' : 'MTF Confirm'],
               ] as const
             ).map(([key, label]) => (
               <div key={key}>
-                <label className="block text-slate-400 mb-1">{label}</label>
+                <label className="block text-slate-400 mb-1 truncate">{label}</label>
                 <select
                   value={settings.timeframes[key]}
                   onChange={(e) =>
@@ -318,7 +548,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
         </div>
 
         {/* Explosion / Rebound Tunable Parameters */}
-        <div className="pt-2 border-t border-[#1E2D47]">
+        <div className="pt-4 border-t border-[#1E2D47]">
           <h4 className="text-xs font-bold text-slate-200 mb-3">
             {isAr
               ? 'معاملات محرك الانفجارات والارتداد (Explosion / Rebound)'
@@ -363,7 +593,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     },
                   })
                 }
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
             <div>
@@ -381,7 +611,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     },
                   })
                 }
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
             <div>
@@ -400,7 +630,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     },
                   })
                 }
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
             <div>
@@ -418,7 +648,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     },
                   })
                 }
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
             <div>
@@ -437,15 +667,17 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     },
                   })
                 }
-                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono"
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white font-mono tabular-nums"
               />
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Strategy Enable/Disable */}
-        <div className="pt-2 border-t border-[#1E2D47]">
-          <h4 className="text-xs font-bold text-slate-200 mb-2">
+      {/* 4. Enabled Strategies & Excluded Assets */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-5">
+        <div>
+          <h4 className="text-xs font-bold text-slate-200 mb-2.5">
             {isAr ? 'تشغيل / إيقاف الاستراتيجيات' : 'Enable / Disable Strategies'}
           </h4>
           <div className="flex flex-wrap gap-2">
@@ -474,7 +706,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       },
                     })
                   }
-                  className={`px-3 py-1.5 rounded-lg text-xs border ${
+                  className={`px-3 py-1.5 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-colors ${
                     active
                       ? 'bg-[#162238] border-[#10B981]/60 text-white'
                       : 'bg-[#060A13] border-[#1E2D47] text-slate-500'
@@ -487,8 +719,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           </div>
         </div>
 
-        {/* Excluded Assets */}
-        <div className="pt-2 border-t border-[#1E2D47] space-y-2">
+        <div className="pt-4 border-t border-[#1E2D47] space-y-2.5">
           <h4 className="text-xs font-bold text-slate-200">
             {isAr
               ? 'العملات المستقرة والأزواج المستبعدة'
@@ -505,7 +736,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             <button
               type="button"
               onClick={addExcludedAsset}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-white border border-[#283B5E]"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs text-white border border-[#283B5E] whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{isAr ? 'إضافة' : 'Add'}</span>
@@ -526,7 +757,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             ))}
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };
