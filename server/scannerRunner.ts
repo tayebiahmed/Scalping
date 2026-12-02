@@ -76,6 +76,17 @@ export class ScannerRunner {
     string,
     { scalp: Candle[]; primary: Candle[] }
   >();
+  private alertPipelineDiagnostics = {
+    lastEvaluatedAt: null as number | null,
+    scannedResults: 0,
+    passedReliabilityGate: 0,
+    rejectedReliabilityGate: 0,
+    failureWarningsEligible: 0,
+  };
+
+  getAlertPipelineDiagnostics() {
+    return { ...this.alertPipelineDiagnostics };
+  }
 
   onScanComplete(listener: () => void): () => void {
     this.scanListeners.add(listener);
@@ -558,6 +569,13 @@ export class ScannerRunner {
     settings: ScannerSettings
   ): Promise<void> {
     const tg = settings.telegram;
+    this.alertPipelineDiagnostics = {
+      lastEvaluatedAt: Date.now(),
+      scannedResults: results.length,
+      passedReliabilityGate: 0,
+      rejectedReliabilityGate: 0,
+      failureWarningsEligible: 0,
+    };
 
     for (const r of results) {
       const prevClass = this.previousEarlyClass.get(r.symbol);
@@ -591,7 +609,12 @@ export class ScannerRunner {
       // Strict High-Reliability Gate: send only dependable, verified multi-factor setups when enabled
       const strictReliabilityGate = tg.highReliabilityOnly !== false;
       const minReliabilityRequired = Math.max(66, Math.min(76, minScore));
+      // A failed-breakout notification is a risk warning, not an actionable
+      // bullish entry. Do not suppress it with the entry-quality gate.
+      const isFailureWarning =
+        curClass === 'Failed Breakout' && tg.alertOnFailure && Boolean(prevClass);
       const passesDependableGate =
+        isFailureWarning ||
         !strictReliabilityGate ||
         ((r.reliabilityScore ?? 0) >= minReliabilityRequired &&
           r.riskLevel !== 'high' &&
@@ -600,9 +623,14 @@ export class ScannerRunner {
           (r.mtf.aligned || r.ignition.alignedStrategiesCount >= 4) &&
           refs.riskRewardRatio >= 1.5);
 
+      if (isFailureWarning) {
+        this.alertPipelineDiagnostics.failureWarningsEligible++;
+      }
       if (!passesDependableGate) {
+        this.alertPipelineDiagnostics.rejectedReliabilityGate++;
         continue;
       }
+      this.alertPipelineDiagnostics.passedReliabilityGate++;
 
       const baseRichFields = {
         priceChangePercent: r.priceChangePercent,
