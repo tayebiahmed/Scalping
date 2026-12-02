@@ -1,58 +1,91 @@
-
-name: Build CryptoScanner APK
+name: Build BINANCE SMART SCANNER AI Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Public HTTPS URL of the deployed Express app (for example https://your-app.example.com)"
+        required: true
+        type: string
   push:
     branches:
       - main
+    paths:
+      - "src/**"
+      - "server/**"
+      - "server.ts"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "capacitor.config.ts"
+      - ".github/workflows/main.yml"
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 40
+    env:
+      APP_URL: ${{ github.event.inputs.app_url || secrets.APP_URL }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Validate deployed app URL
+        shell: bash
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "::error::APP_URL is missing. Run this workflow manually and enter the deployed HTTPS app URL, or add APP_URL as a repository Actions secret."
+            exit 1
+          fi
+          case "$APP_URL" in
+            https://*) ;;
+            *) echo "::error::APP_URL must start with https://"; exit 1 ;;
+          esac
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "22"
+          cache: npm
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
+        run: npm install
 
-      - name: Build React app
+      - name: Build web application
         run: npm run build
 
-      - name: Setup Android project
-        run: |
-          npx cap sync android
-          chmod +x android/gradlew
+      - name: Create Android project
+        run: npx cap add android
 
-      - name: Build APK
+      - name: Configure Capacitor with hosted application URL
+        run: npx cap sync android
+        env:
+          CAPACITOR_SERVER_URL: ${{ env.APP_URL }}
+
+      - name: Build installable debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScanner-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: BINANCE-SMART-SCANNER-AI-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
