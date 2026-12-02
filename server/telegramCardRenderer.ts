@@ -1,4 +1,5 @@
 import { Resvg } from '@resvg/resvg-js';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { calculateBollingerSeries, emaSeries } from '../src/engine/indicators.ts';
@@ -649,6 +650,12 @@ export function renderTelegramSignalCardPng(
   payload: TelegramAlertPayload,
   format?: Partial<TelegramMessageFormatSettings>
 ): Buffer {
+  for (const fontFile of TELEGRAM_CARD_FONT_FILES) {
+    if (!existsSync(fontFile)) {
+      throw new Error(`Required Telegram card font is missing: ${fontFile}`);
+    }
+  }
+
   const svg = renderTelegramSignalCardSvg(payload, format);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: 1200 },

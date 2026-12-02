@@ -718,6 +718,13 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
       candles,
     };
 
+    expect(
+      fs.existsSync(new URL('../assets/fonts/Roboto-Regular.ttf', import.meta.url))
+    ).toBe(true);
+    expect(
+      fs.existsSync(new URL('../assets/fonts/Roboto-Bold.ttf', import.meta.url))
+    ).toBe(true);
+
     const svg = renderTelegramSignalCardSvg(payload);
     expect(svg).toContain('BINANCE SMART SCANNER AI');
     expect(svg).toContain('SOL');
