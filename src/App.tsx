@@ -4,15 +4,11 @@ import {
   Bell,
   BookOpen,
   Compass,
-  Database,
   ExternalLink,
-  FileClock,
   Flame,
-  FlaskConical,
   Globe,
   Layers,
   LayoutDashboard,
-  LayoutTemplate,
   LineChart,
   LogOut,
   Menu,
@@ -23,7 +19,6 @@ import {
   Rocket,
   Search,
   Settings,
-  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -31,7 +26,6 @@ import {
   Table2,
   Target,
   TrendingUp,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -59,11 +53,10 @@ import { ImportanceLegend, SetupImportanceIcon } from './components/SetupImporta
 import { SignalDetailDrawer } from './components/SignalDetailDrawer.tsx';
 import { SignalLadderBar } from './components/SignalLadderBar.tsx';
 import { WhaleWallsView } from './components/WhaleWallsView.tsx';
-import { AdminMarketsAndSignalsView } from './components/platform/AdminMarketsAndSignalsView.tsx';
-import { AdminMemberPageEditorView } from './components/platform/AdminMemberPageEditorView.tsx';
-import { AdminPlatformOpsView } from './components/platform/AdminPlatformOpsView.tsx';
-import { AdminStrategyIntelligenceView } from './components/platform/AdminStrategyIntelligenceView.tsx';
-import { AdminUsersView } from './components/platform/AdminUsersView.tsx';
+import {
+  AdminConsoleShell,
+  type AdminConsolePageId,
+} from './components/platform/AdminConsoleShell.tsx';
 import { LoginView } from './components/platform/LoginView.tsx';
 import { MemberPortalView } from './components/platform/MemberPortalView.tsx';
 import {
@@ -123,19 +116,9 @@ type PageId =
   | 'alerts'
   | 'guide'
   | 'settings'
-  | 'analyst'
-  | 'adminUsers'
-  | 'adminMarkets'
-  | 'adminSignals'
-  | 'adminMemberPage'
-  | 'adminStrategyIntel'
-  | 'adminDemo'
-  | 'adminAudit'
-  | 'adminData'
-  | 'adminPlatSettings';
+  | 'analyst';
 
-const ADMIN_ROUTE_BY_PAGE: Partial<Record<PageId, string>> = {
-  dashboard: '/admin',
+const ADMIN_CONSOLE_ROUTE_BY_PAGE: Record<AdminConsolePageId, string> = {
   adminUsers: '/admin/users',
   adminMarkets: '/admin/markets',
   adminSignals: '/admin/signals',
@@ -147,7 +130,8 @@ const ADMIN_ROUTE_BY_PAGE: Partial<Record<PageId, string>> = {
   adminPlatSettings: '/admin/settings',
 };
 
-function pageFromPathname(pathname: string): PageId | null {
+function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
+  if (pathname === '/admin' || pathname === '/admin/') return 'adminUsers';
   if (pathname === '/admin/users') return 'adminUsers';
   if (pathname === '/admin/markets') return 'adminMarkets';
   if (pathname === '/admin/signals') return 'adminSignals';
@@ -158,6 +142,10 @@ function pageFromPathname(pathname: string): PageId | null {
   if (pathname === '/admin/data') return 'adminData';
   if (pathname === '/admin/settings') return 'adminPlatSettings';
   return null;
+}
+
+function isAdminConsolePath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 interface ProgressSnapshot {
@@ -174,9 +162,10 @@ export default function App() {
   );
   const [authSession, setAuthSession] = useState<AuthSessionState | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [page, setPage] = useState<PageId>(() => {
+  const [page, setPage] = useState<PageId>('dashboard');
+  const [adminConsolePage, setAdminConsolePage] = useState<AdminConsolePageId>(() => {
     const initialPath = typeof window !== 'undefined' ? window.location.pathname : '/';
-    return pageFromPathname(initialPath) || 'dashboard';
+    return adminConsolePageFromPath(initialPath) || 'adminUsers';
   });
   const [pumpInvestTab, setPumpInvestTab] = useState<PumpInvestTab>('pump');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -281,35 +270,33 @@ export default function App() {
       window.history.pushState(null, '', nextPath);
     }
     setPathname(nextPath);
-    const mapped = pageFromPathname(nextPath);
-    if (mapped) setPage(mapped);
+    const mappedAdmin = adminConsolePageFromPath(nextPath);
+    if (mappedAdmin) setAdminConsolePage(mappedAdmin);
   }, []);
 
-  const selectAdminPage = useCallback(
-    (nextPage: PageId) => {
-      setPage(nextPage);
-      const targetPath = ADMIN_ROUTE_BY_PAGE[nextPage];
-      if (targetPath && typeof window !== 'undefined' && window.location.pathname !== targetPath) {
-        window.history.pushState(null, '', targetPath);
-        setPathname(targetPath);
-      } else if (
-        !targetPath &&
-        typeof window !== 'undefined' &&
-        !window.location.pathname.startsWith('/admin')
-      ) {
-        window.history.pushState(null, '', '/admin');
-        setPathname('/admin');
-      }
-    },
-    []
-  );
+  const selectScannerPage = useCallback((nextPage: PageId) => {
+    setPage(nextPage);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/scanner') {
+      window.history.pushState(null, '', '/scanner');
+      setPathname('/scanner');
+    }
+  }, []);
+
+  const selectAdminConsolePage = useCallback((nextAdminPage: AdminConsolePageId) => {
+    setAdminConsolePage(nextAdminPage);
+    const targetPath = ADMIN_CONSOLE_ROUTE_BY_PAGE[nextAdminPage];
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+      setPathname(targetPath);
+    }
+  }, []);
 
   useEffect(() => {
     const onPop = () => {
       const p = window.location.pathname || '/';
       setPathname(p);
-      const mapped = pageFromPathname(p);
-      if (mapped) setPage(mapped);
+      const mappedAdmin = adminConsolePageFromPath(p);
+      if (mappedAdmin) setAdminConsolePage(mappedAdmin);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -339,8 +326,8 @@ export default function App() {
             setPathname('/members');
           }
         } else if (role === 'admin' && (curPath === '/' || curPath === '/login')) {
-          window.history.replaceState(null, '', '/admin');
-          setPathname('/admin');
+          window.history.replaceState(null, '', '/scanner');
+          setPathname('/scanner');
         }
       } else {
         setAuthSession({
@@ -378,7 +365,7 @@ export default function App() {
         navigatePath('/members');
       } else {
         setPage('dashboard');
-        navigatePath('/admin');
+        navigatePath('/scanner');
       }
     },
     [navigatePath]
@@ -1416,20 +1403,6 @@ export default function App() {
         { id: 'settings', label: dict.navSettings, icon: Settings },
       ],
     },
-    {
-      groupLabel: isAr ? 'الباب الرابع · المنصة والأعضاء' : '04. Platform & Members',
-      items: [
-        { id: 'adminUsers', label: dict.navAdminUsers, icon: Users },
-        { id: 'adminMarkets', label: dict.navAdminMarkets, icon: TrendingUp },
-        { id: 'adminSignals', label: dict.navAdminSignals, icon: Layers },
-        { id: 'adminMemberPage', label: dict.navAdminMemberPage, icon: LayoutTemplate },
-        { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel, icon: BarChart3 },
-        { id: 'adminDemo', label: dict.navAdminDemo, icon: FlaskConical },
-        { id: 'adminAudit', label: dict.navAdminAudit, icon: FileClock },
-        { id: 'adminData', label: dict.navAdminData, icon: Database },
-        { id: 'adminPlatSettings', label: dict.navAdminPlatSettings, icon: Settings2 },
-      ],
-    },
   ];
 
   const allNavItems = navGroups.flatMap((g) => g.items);
@@ -1437,10 +1410,9 @@ export default function App() {
   const topNavItems: Array<{ id: PageId; label: string }> = [
     { id: 'dashboard', label: dict.navDashboard },
     { id: 'preExplosionRadar', label: dict.navPreExplosionRadar },
-    { id: 'adminUsers', label: dict.navAdminUsers },
-    { id: 'adminSignals', label: dict.navAdminSignals },
-    { id: 'adminMemberPage', label: dict.navAdminMemberPage },
-    { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel },
+    { id: 'paperPortfolio', label: dict.navPaperPortfolio },
+    { id: 'explodingScalps', label: dict.navExplodingScalps },
+    { id: 'whales', label: dict.navWhales },
   ];
 
   const progressPct =
@@ -1490,12 +1462,35 @@ export default function App() {
         user={currentUser}
         onLogout={handleLogout}
         onNavigate={(nextPath) => {
-          if (currentUser.role === 'admin' && nextPath === '/admin') {
+          if (currentUser.role === 'admin' && nextPath === '/scanner') {
             setPage('dashboard');
           }
           navigatePath(nextPath);
         }}
         selectedSignalId={memberSignalId}
+      />
+    );
+  }
+
+  if (currentUser.role === 'admin' && isAdminConsolePath(pathname)) {
+    return (
+      <AdminConsoleShell
+        lang={lang}
+        onToggleLang={() =>
+          settings &&
+          handleUpdateSettings({
+            language: lang === 'ar' ? 'en' : 'ar',
+          })
+        }
+        currentUser={currentUser}
+        activePage={adminConsolePage}
+        onSelectPage={selectAdminConsolePage}
+        onOpenScanner={() => {
+          setPage('dashboard');
+          navigatePath('/scanner');
+        }}
+        onOpenMemberPortal={() => navigatePath('/members')}
+        onLogout={handleLogout}
       />
     );
   }
@@ -1534,7 +1529,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => selectAdminPage(item.id)}
+              onClick={() => selectScannerPage(item.id)}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
                 page === item.id
                   ? 'text-[#F0B90B] underline underline-offset-8 decoration-[#F0B90B]'
@@ -1547,6 +1542,14 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigatePath('/admin/users')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#10B981]/50 bg-[#10B981]/10 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/20 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>{isAr ? 'لوحة الإدارة المنفصلة' : 'Admin Console'}</span>
+          </button>
           <button
             type="button"
             onClick={() => navigatePath('/members')}
@@ -1593,7 +1596,7 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
-        {/* Sidebar Navigation (4 Organized Doors) */}
+        {/* Sidebar Navigation (Scanner Doors 01-03) */}
         <aside
           className={`${
             mobileMenuOpen
@@ -1615,7 +1618,7 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        selectAdminPage(item.id);
+                        selectScannerPage(item.id);
                         if (item.id === 'alerts') setUnreadAlerts(0);
                         setMobileMenuOpen(false);
                       }}
@@ -1738,7 +1741,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    selectAdminPage(item.id);
+                    selectScannerPage(item.id);
                     if (item.id === 'alerts') setUnreadAlerts(0);
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
@@ -3221,43 +3224,6 @@ export default function App() {
             />
           )}
 
-          {/* DOOR 04: PLATFORM & MEMBER CONSOLE */}
-          {page === 'adminUsers' && (
-            <AdminUsersView lang={lang} currentUserId={currentUser.id} />
-          )}
-          {page === 'adminMarkets' && (
-            <AdminMarketsAndSignalsView lang={lang} initialTab="markets" />
-          )}
-          {page === 'adminSignals' && (
-            <AdminMarketsAndSignalsView lang={lang} initialTab="signals" />
-          )}
-          {page === 'adminMemberPage' && (
-            <AdminMemberPageEditorView
-              lang={lang}
-              onToggleLang={() =>
-                settings &&
-                handleUpdateSettings({
-                  language: lang === 'ar' ? 'en' : 'ar',
-                })
-              }
-              user={currentUser}
-            />
-          )}
-          {page === 'adminStrategyIntel' && (
-            <AdminStrategyIntelligenceView lang={lang} />
-          )}
-          {page === 'adminDemo' && (
-            <AdminPlatformOpsView lang={lang} initialTab="demo" />
-          )}
-          {page === 'adminAudit' && (
-            <AdminPlatformOpsView lang={lang} initialTab="audit" />
-          )}
-          {page === 'adminData' && (
-            <AdminPlatformOpsView lang={lang} initialTab="data" />
-          )}
-          {page === 'adminPlatSettings' && (
-            <AdminPlatformOpsView lang={lang} initialTab="settings" />
-          )}
         </main>
       </div>
 
