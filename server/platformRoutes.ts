@@ -698,7 +698,7 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
       const plans = [
         { id: 'scalping_fast', labelAr: 'سكالبينغ سريع', labelEn: 'Scalping Fast', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
         { id: 'high_confirmation', labelAr: 'تأكيد مرتفع', labelEn: 'High Confirmation', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 12, minScore: 78 },
-        { id: 'hybrid', labelAr: 'هجين', labelEn: 'Hybrid', strategy: 'earlyDetection' as BacktestStrategyId, holdingBars: 8, minScore: 75 },
+        { id: 'hybrid_proxy', labelAr: 'هجين تجريبي (تقريب)', labelEn: 'Hybrid proxy (Early Detection)', strategy: 'earlyDetection' as BacktestStrategyId, holdingBars: 8, minScore: 75 },
       ];
       const runs = plans.map((plan) => {
         const summary = runBacktest(candles, {
@@ -757,7 +757,8 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         barsAnalyzed: candles.length,
         assumptions: { feePct: base.feePct, slippagePct: base.slippagePct, closedCandlesOnly: true, minimumSampleSize: 30 },
         runs,
-        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. تُحجب المفاضلة عند عدم كفاية العينة.',
+        methodology: { hybridNote: 'Hybrid is currently represented by the existing Early Detection engine as a transparent proxy, not a true multi-engine ensemble yet.' },
+        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. المسار الهجين هنا تمثيل تجريبي لمحرك Early Detection وليس دمجاً نهائياً للمحركات. تُحجب المفاضلة عند عدم كفاية العينة.',
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Strategy Lab simulation failed' });
