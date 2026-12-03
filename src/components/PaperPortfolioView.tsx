@@ -195,7 +195,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-white">نتائج الاستراتيجيات والصفقات الرابحة</div>
+              <div className="text-xs font-bold text-white">مقارنة الاستراتيجيات: الأرباح والخسائر</div>
               <div className="flex gap-1 rounded-lg border border-[#263A54] bg-[#08111F] p-1">
                 {['all','3m','5m','15m'].map((tf) => (
                   <button key={tf} type="button" onClick={() => setLabTimeframe(tf)} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${labTimeframe === tf ? 'bg-cyan-400 text-[#06111D]' : 'text-slate-400 hover:text-white'}`}>
@@ -207,6 +207,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               {labResult.runs.filter((run: any) => labTimeframe === 'all' || run.timeframe === labTimeframe).map((run: any) => {
                 const winners = (run.winningTrades || []).filter((trade: any) => trade.netReturnPct > 0);
+                const losers = (run.losingTrades || []).filter((trade: any) => trade.netReturnPct <= 0);
                 return (
                   <article key={run.id} className="overflow-hidden rounded-xl border border-[#2B405D] bg-gradient-to-br from-[#101F34] to-[#08111F] shadow-lg">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263A54] px-4 py-3">
@@ -216,14 +217,17 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 font-mono text-xs font-bold text-cyan-200">{run.timeframe}</span>
-                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} صفقة رابحة</span>
+                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} رابحة</span>
+                        <span className="rounded-md border border-rose-400/30 bg-rose-400/10 px-2 py-1 text-[10px] font-bold text-rose-200">{run.losingTradesCount ?? losers.length} خاسرة</span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-3 xl:grid-cols-6">
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">صافي العائد</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="mt-1 font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">إجمالي الصفقات</div><div className="mt-1 font-mono text-lg font-bold text-white">{run.summary.signalCount}</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">معامل الربح</div><div className="mt-1 font-mono text-lg font-bold text-sky-300">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">التوقع لكل صفقة</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.expectancyPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.expectancyPct ?? 0).toFixed(2)}%</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">أقصى تراجع</div><div className="mt-1 font-mono text-lg font-bold text-rose-300">{Number(run.summary.maxDrawdownPct ?? 0).toFixed(2)}%</div></div>
                     </div>
                     <div className="space-y-2 p-3">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
@@ -249,6 +253,29 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                           ))}
                         </div>
                       )}
+                      <div className="mt-4 border-t border-[#263A54] pt-3">
+                        <div className="mb-2 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>أسوأ الصفقات الخاسرة بعد الرسوم والانزلاق</span>
+                          <span>{run.losingTradesCount ?? losers.length} خسارة</span>
+                        </div>
+                        {losers.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-[#34445E] bg-[#08111F]/70 p-3 text-center text-xs text-slate-500">لا توجد صفقات خاسرة مسجلة في هذه العينة.</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {losers.slice(0, 5).map((trade: any, index: number) => (
+                              <div key={`${run.id}_loss_${trade.index}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg border border-rose-500/15 bg-[#1A1018] p-2.5">
+                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-400/10 text-xs font-bold text-rose-300">{index + 1}</div>
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-semibold text-white">{trade.classification || 'إشارة استراتيجية'}</div>
+                                  <div className="mt-1 text-[10px] text-slate-500">{new Date(trade.time).toLocaleString('ar-DZ')} · Score {trade.score}</div>
+                                  <div className="mt-1 font-mono text-[10px] text-slate-400">دخول {Number(trade.entryPrice).toPrecision(7)} ← خروج {Number(trade.exitPrice).toPrecision(7)}</div>
+                                </div>
+                                <div className="text-end font-mono text-sm font-bold text-rose-300">{Number(trade.netReturnPct).toFixed(2)}%</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
