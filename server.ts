@@ -595,7 +595,7 @@ app.delete('/api/outcomes', (_req, res) => {
 
 // Virtual Paper Trading Simulator (100% virtual simulation — no live orders)
 app.get('/api/paper-portfolio', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (_req, res) => {
-  const portfolio = storage.getPaperPortfolio();
+  const portfolio = platformStore.getPaperPortfolio();
   res.json({
     ok: true,
     portfolio,
@@ -673,7 +673,7 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
         ? refs.tp3
         : tp2 * 1.035;
 
-  const result = storage.openPaperTrade({
+  const result = platformStore.openPaperTrade({
     symbol,
     baseAsset: symbol.replace(/USDT$/, ''),
     timeframe,
@@ -712,7 +712,7 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
     return;
   }
 
-  const cur = storage.getPaperPortfolio();
+  const cur = platformStore.getPaperPortfolio();
   const pos = cur.positions.find((p) => p.id === id);
   if (!pos) {
     res.status(404).json({ ok: false, error: 'Position not found' });
@@ -731,7 +731,7 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
       ? bodyExit
       : liveTicker?.lastPrice || scanMatch?.price || pos.currentPrice;
 
-  const result = storage.closePaperTrade(id, exitPrice);
+  const result = platformStore.closePaperTrade(id, exitPrice);
   if (!result.ok) {
     res.status(400).json({ ok: false, error: 'Position is already closed' });
     return;
@@ -785,7 +785,7 @@ app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddlewa
     patch.autoEnterPreBreakout = body.autoEnterPreBreakout;
   }
 
-  const portfolio = storage.updatePaperConfig(patch);
+  const portfolio = platformStore.updatePaperConfig(patch);
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
@@ -800,7 +800,7 @@ app.post('/api/paper-portfolio/reset', authMiddleware.requireAuth, authMiddlewar
     Number.isFinite(starting) && starting >= 100 && starting <= 1_000_000
       ? { startingBalanceUsd: starting }
       : undefined;
-  const portfolio = storage.resetPaperPortfolio(override);
+  const portfolio = platformStore.resetPaperPortfolio(override);
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
