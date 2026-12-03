@@ -112,7 +112,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
       className="min-h-screen w-full max-w-full overflow-x-clip bg-[#060A13] text-[#E6EDF7] flex flex-col"
     >
       {/* Standalone Admin Management Top Bar */}
-      <header className="sticky top-0 z-30 w-full bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-3 sm:px-5 lg:px-8 h-14 flex items-center justify-between gap-4 lg:gap-8">
+      <header className="sticky top-0 z-30 w-full bg-[#060A13]/90 backdrop-blur-xl border-b border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.2)] px-3 sm:px-5 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
@@ -271,7 +271,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
         </aside>
 
         {/* Main Standalone Admin Content */}
-        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 space-y-5 max-w-[1440px] mx-auto">
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-7 space-y-6 max-w-[1600px] mx-auto">
           <nav
             aria-label={isAr ? 'أقسام الإدارة' : 'Admin Sections'}
             className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1"
