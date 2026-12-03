@@ -2,7 +2,6 @@ import {
   Activity,
   CheckCircle2,
   LineChart,
-  Play,
   RotateCcw,
   ShieldAlert,
   TrendingDown,
@@ -357,15 +356,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={onGoToRadar}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold whitespace-nowrap"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{isAr ? 'اختيار عملة من الرادار' : 'Pick Coin from Radar'}</span>
-            </button>
-
             {!confirmReset ? (
               <button
                 type="button"
