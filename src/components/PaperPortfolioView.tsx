@@ -90,6 +90,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [amountDraft, setAmountDraft] = useState(portfolio.config.positionSizeUsd ?? 100);
+  const [balanceDraft, setBalanceDraft] = useState(portfolio.config.startingBalanceUsd ?? 1000);
+  const [feeDraft, setFeeDraft] = useState(portfolio.config.feePct ?? 0.1);
   const [targetDraft, setTargetDraft] = useState(portfolio.config.targetProfitPct ?? 1);
   const [stopDraft, setStopDraft] = useState(portfolio.config.stopLossPct ?? 1.5);
   const [maxOpenDraft, setMaxOpenDraft] = useState(portfolio.config.maxOpenPositions);
@@ -422,10 +424,18 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'رأس المال الافتراضي USDT' : 'Virtual starting balance'}</span>
+              <input type="number" min={100} max={1000000} step={50} value={balanceDraft} onChange={(e) => setBalanceDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ startingBalanceUsd: Math.max(100, Math.min(1000000, balanceDraft || 1000)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
+            </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
               <span>{isAr ? 'مبلغ الدخول USDT' : 'Entry amount USDT'}</span>
               <input type="number" min={10} max={100000} value={amountDraft} onChange={(e) => setAmountDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ positionSizeUsd: Math.max(10, Math.min(100000, amountDraft || 100)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'رسوم كل جهة %' : 'Fee per side %'}</span>
+              <input type="number" min={0} max={1} step={0.01} value={feeDraft} onChange={(e) => setFeeDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ feePct: Math.max(0, Math.min(1, feeDraft || 0)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-amber-300 outline-none" />
             </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
               <span>{isAr ? 'هدف الربح %' : 'Profit target %'}</span>
