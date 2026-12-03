@@ -298,8 +298,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
             <p className="text-xs text-slate-400">
               {isAr
-                ? 'اختبر أداء إشارات رادار ما قبل الانفجار على أسعار باينانس الحية برصيد افتراضي ورسوم 0.1% — مع جني أرباح جزئي تلقائي (40% TP1 + تأمين الدخول، 30% TP2، 30% TP3).'
-                : 'Test Pre-Explosion Radar signals against live Binance prices with virtual USDT, 0.1% spot fees, and automated partial exits (40% TP1 + breakeven SL, 30% TP2, 30% TP3).'}
+                ? `اختبر إشارات الرادار بأسعار السوق مع رسوم ${portfolio.config.feePct}% لكل جهة وانزلاق افتراضي 0.05% لكل جهة، وجني أرباح جزئي تلقائي (40% TP1، 30% TP2، 30% TP3).`
+                : `Test radar signals against market prices with ${portfolio.config.feePct}% fees and 0.05% simulated slippage per side, plus staged exits.`}
             </p>
           </div>
 
