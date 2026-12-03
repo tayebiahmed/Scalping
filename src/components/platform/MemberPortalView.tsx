@@ -50,14 +50,14 @@ type RailTabId = 'radar' | 'early' | 'breakout' | 'scalping' | 'strong' | 'histo
 
 function formatStatusLabel(status: SignalLifecycleStatus, isAr: boolean): { label: string; tone: string } {
   const map: Record<SignalLifecycleStatus, { ar: string; en: string; tone: string }> = {
-    detected: { ar: 'مكتشفة', en: 'Detected', tone: 'text-slate-300' },
-    review: { ar: 'قيد المراجعة', en: 'In Review', tone: 'text-amber-300' },
-    published: { ar: 'منشورة', en: 'Published', tone: 'text-emerald-400' },
-    active: { ar: 'نشطة الآن', en: 'Active', tone: 'text-emerald-400' },
-    weakened: { ar: 'ضعف الزخم', en: 'Weakened', tone: 'text-amber-400' },
-    expired: { ar: 'منتهية', en: 'Expired', tone: 'text-slate-400' },
-    invalidated: { ar: 'ملغاة فنياً', en: 'Invalidated', tone: 'text-rose-400' },
-    archived: { ar: 'مؤرشفة', en: 'Archived', tone: 'text-slate-500' },
+    detected: { ar: 'مكتشفة', en: 'Detected', tone: 'text-slate-600' },
+    review: { ar: 'قيد المراجعة', en: 'In Review', tone: 'text-amber-700' },
+    published: { ar: 'منشورة', en: 'Published', tone: 'text-emerald-700' },
+    active: { ar: 'نشطة الآن', en: 'Active', tone: 'text-emerald-700' },
+    weakened: { ar: 'ضعف الزخم', en: 'Weakened', tone: 'text-amber-700' },
+    expired: { ar: 'منتهية', en: 'Expired', tone: 'text-slate-600' },
+    invalidated: { ar: 'ملغاة فنياً', en: 'Invalidated', tone: 'text-rose-700' },
+    archived: { ar: 'مؤرشفة', en: 'Archived', tone: 'text-slate-600' },
   };
   const found = map[status] || map.published;
   return { label: isAr ? found.ar : found.en, tone: found.tone };
@@ -82,33 +82,33 @@ function getStrategyStageBadge(strategyId: string, isAr: boolean): { tag: string
     case 'preBreakout':
       return {
         tag: isAr ? 'PRE-BREAKOUT' : 'PRE-BREAKOUT',
-        cls: 'border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6]',
+        cls: 'border-teal-200 bg-teal-50 text-teal-800',
       };
     case 'earlyDetection':
       return {
         tag: isAr ? 'EARLY RADAR' : 'EARLY RADAR',
-        cls: 'border-sky-400/45 bg-sky-500/10 text-sky-300',
+        cls: 'border-sky-200 bg-sky-50 text-sky-800',
       };
     case 'breakout':
       return {
         tag: isAr ? 'BREAKOUT' : 'BREAKOUT',
-        cls: 'border-[#38D6C5]/60 bg-[#38D6C5]/15 text-[#38D6C5]',
+        cls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
       };
     case 'scalpingExplosion':
     case 'scalping':
       return {
         tag: isAr ? 'SCALPING' : 'SCALPING',
-        cls: 'border-[#A78BFA]/50 bg-[#A78BFA]/10 text-[#A78BFA]',
+        cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     case 'momentum':
       return {
         tag: isAr ? 'MOMENTUM' : 'MOMENTUM',
-        cls: 'border-[#A78BFA]/45 bg-[#A78BFA]/10 text-[#C4B5FD]',
+        cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     default:
       return {
         tag: strategyId.toUpperCase().slice(0, 14),
-        cls: 'border-cyan-400/40 bg-cyan-500/10 text-cyan-300',
+        cls: 'border-cyan-200 bg-cyan-50 text-cyan-800',
       };
   }
 }
@@ -160,7 +160,7 @@ const ScoreGaugeSvg: React.FC<{ score: number; size?: 'sm' | 'md' }> = ({
     return (
       <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
         <svg viewBox="0 0 36 36" className="w-9 h-9 -rotate-90">
-          <circle cx="18" cy="18" r={r} fill="none" stroke="#132A34" strokeWidth="3" />
+          <circle cx="18" cy="18" r={r} fill="none" stroke="#E2E8F0" strokeWidth="3" />
           <circle
             cx="18"
             cy="18"
@@ -967,7 +967,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   {typeof liveDeltaPct === 'number' && Number.isFinite(liveDeltaPct) && (
                     <span
                       className={`text-xs font-bold font-mono tabular-nums ${
-                        liveDeltaPct >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
+                        liveDeltaPct >= 0 ? 'text-emerald-700' : 'text-rose-600'
                       }`}
                     >
                       {liveDeltaPct >= 0 ? '▲' : '▼'} {formatPct(liveDeltaPct)}
@@ -1024,7 +1024,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               {el.showRsi && snap.rsi !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-700 flex items-center justify-center text-[10px]">
                     <Activity className="w-3 h-3" />
                   </span>
                   <div>
@@ -1038,7 +1038,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
               {el.showVolume && snap.volumeRatio20 !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-700 flex items-center justify-center text-[10px]">
                     <TrendingUp className="w-3 h-3" />
                   </span>
                   <div>
@@ -1052,7 +1052,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
               {el.showMacd && snap.macdHistogram !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-700 flex items-center justify-center text-[10px]">
                     <BarChart2 className="w-3 h-3" />
                   </span>
                   <div>
@@ -1210,7 +1210,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/admin/users')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6] hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
