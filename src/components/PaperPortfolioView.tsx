@@ -121,7 +121,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: 'all', lookbackBars: 500 }),
+        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: 'all', lookbackBars: 1000 }),
       });
       const payload = await response.json();
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
