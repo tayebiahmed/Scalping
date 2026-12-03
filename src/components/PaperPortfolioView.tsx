@@ -107,7 +107,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   };
 
   const [labSymbol, setLabSymbol] = useState('BTCUSDT');
-  const [labTimeframe, setLabTimeframe] = useState('5m');
+  const [labTimeframe, setLabTimeframe] = useState('all');
   const [labLoading, setLabLoading] = useState(false);
   const [labError, setLabError] = useState('');
   const [labResult, setLabResult] = useState<any>(null);
@@ -121,7 +121,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: labTimeframe, lookbackBars: 500 }),
+        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: 'all', lookbackBars: 500 }),
       });
       const payload = await response.json();
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
@@ -151,6 +151,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           <label className="space-y-1 text-xs text-slate-400">
             <span>الإطار الزمني</span>
             <select value={labTimeframe} onChange={(e) => setLabTimeframe(e.target.value)} className="w-full rounded-lg border border-[#34445E] bg-[#08111F] px-3 py-2 text-sm text-white">
+              <option value="all">كل الفريمات</option>
               {['3m','5m','15m'].map((tf) => <option key={tf} value={tf}>{tf}</option>)}
             </select>
           </label>
@@ -162,32 +163,91 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </div>
         {labError && <p role="alert" className="text-xs text-rose-300">{labError}</p>}
         {labResult && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
-              <span className="rounded bg-[#08111F] px-2 py-1">{labResult.symbol} · {labResult.timeframe}</span>
-              <span className="rounded bg-[#08111F] px-2 py-1">{labResult.barsAnalyzed} شمعة</span>
-              <span className="rounded bg-[#08111F] px-2 py-1">رسوم 0.1% + انزلاق 0.05% لكل جهة</span>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
+                <div className="text-[10px] text-slate-500">العملة</div>
+                <div className="mt-1 font-mono text-sm font-bold text-white">{labResult.symbol}</div>
+              </div>
+              <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
+                <div className="text-[10px] text-slate-500">الفريمات المختبرة</div>
+                <div className="mt-1 text-sm font-bold text-cyan-300">{(labResult.timeframes || []).join(' · ')}</div>
+              </div>
+              <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
+                <div className="text-[10px] text-slate-500">الشموع المغلقة</div>
+                <div className="mt-1 font-mono text-sm font-bold text-white">{labResult.barsAnalyzed}</div>
+              </div>
+              <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
+                <div className="text-[10px] text-slate-500">التكاليف لكل جهة</div>
+                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم 0.1% + انزلاق 0.05%</div>
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-              {labResult.runs.map((run: any) => (
-                <article key={run.id} className="rounded-lg border border-[#2B3B54] bg-[#08111F] p-3 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-sm font-bold text-white">{run.labelAr}</h4>
-                    <span className="text-[10px] text-slate-400">{run.strategy}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div><div className="text-[10px] text-slate-500">صافي النتيجة</div><div className="font-mono text-lg font-bold text-white">{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
-                    <div><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
-                    <div><div className="text-[10px] text-slate-500">عدد الإشارات</div><div className="font-mono text-sm text-white">{run.summary.signalCount}</div></div>
-                    <div><div className="text-[10px] text-slate-500">أقصى تراجع</div><div className="font-mono text-sm text-white">{Number(run.summary.maxDrawdownPct ?? 0).toFixed(2)}%</div></div>
-                    <div><div className="text-[10px] text-slate-500">Profit Factor</div><div className="font-mono text-sm text-white">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
-                    <div><div className="text-[10px] text-slate-500">خارج العينة</div><div className="font-mono text-sm text-white">{run.summary.outOfSample?.winRatePct == null ? '—' : Number(run.summary.outOfSample.winRatePct).toFixed(1) + '%'}</div></div>
-                  </div>
-                  <div className={run.sampleSufficient ? 'text-[10px] text-emerald-300' : 'text-[10px] text-amber-300'}>{run.sampleSufficient ? 'عينة أولية كافية للمراجعة' : 'عينة صغيرة — لا تعتمد المقارنة'}</div>
-                </article>
-              ))}
+            {labResult.dataIssues?.length > 0 && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">
+                {labResult.dataIssues.map((issue: any) => <div key={issue.timeframe}>{issue.timeframe}: {issue.error}</div>)}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-white">نتائج الاستراتيجيات والصفقات الرابحة</div>
+              <div className="flex gap-1 rounded-lg border border-[#263A54] bg-[#08111F] p-1">
+                {['all','3m','5m','15m'].map((tf) => (
+                  <button key={tf} type="button" onClick={() => setLabTimeframe(tf)} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${labTimeframe === tf ? 'bg-cyan-400 text-[#06111D]' : 'text-slate-400 hover:text-white'}`}>
+                    {tf === 'all' ? 'الكل' : tf}
+                  </button>
+                ))}
+              </div>
             </div>
-            <p className="text-[11px] leading-5 text-amber-200">{labResult.warningAr}</p>
+            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+              {labResult.runs.filter((run: any) => labTimeframe === 'all' || run.timeframe === labTimeframe).map((run: any) => {
+                const winners = (run.winningTrades || []).filter((trade: any) => trade.netReturnPct > 0);
+                return (
+                  <article key={run.id} className="overflow-hidden rounded-xl border border-[#2B405D] bg-gradient-to-br from-[#101F34] to-[#08111F] shadow-lg">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263A54] px-4 py-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-white">{run.labelAr}</h4>
+                        <div className="mt-1 text-[10px] text-slate-400">{run.strategy}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 font-mono text-xs font-bold text-cyan-200">{run.timeframe}</span>
+                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} صفقة رابحة</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">صافي العائد</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="mt-1 font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">إجمالي الصفقات</div><div className="mt-1 font-mono text-lg font-bold text-white">{run.summary.signalCount}</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">معامل الربح</div><div className="mt-1 font-mono text-lg font-bold text-sky-300">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
+                    </div>
+                    <div className="space-y-2 p-3">
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>الصفقات الرابحة بعد الرسوم والانزلاق</span>
+                        <span>{run.sampleSufficient ? 'عينة أولية ≥ 30' : 'عينة محدودة'}</span>
+                      </div>
+                      {winners.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-[#34445E] bg-[#08111F]/70 p-4 text-center text-xs text-slate-400">
+                          لا توجد صفقات رابحة صافية في هذه العينة التاريخية — لا نخترع نتائج أو نعرض صفقات خاسرة كناجحة.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {winners.slice(0, 5).map((trade: any, index: number) => (
+                            <div key={`${run.id}_${trade.index}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg border border-emerald-500/15 bg-[#071A1A] p-2.5">
+                              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-400/10 text-xs font-bold text-emerald-300">{index + 1}</div>
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold text-white">{trade.classification || 'إشارة استراتيجية'}</div>
+                                <div className="mt-1 text-[10px] text-slate-500">{new Date(trade.time).toLocaleString('ar-DZ')} · Score {trade.score}</div>
+                                <div className="mt-1 font-mono text-[10px] text-slate-400">دخول {Number(trade.entryPrice).toPrecision(7)} ← خروج {Number(trade.exitPrice).toPrecision(7)}</div>
+                              </div>
+                              <div className="text-end font-mono text-sm font-bold text-emerald-300">+{Number(trade.netReturnPct).toFixed(2)}%</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-[11px] leading-5 text-amber-200">{labResult.warningAr}</p>
           </div>
         )}
       </section>

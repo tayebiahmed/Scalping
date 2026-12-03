@@ -679,28 +679,49 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
   });
 
 
-  // ---- Strategy Lab: isolated, read-only historical simulations ----
+  // ---- Strategy Lab: isolated, read-only multi-timeframe historical simulations ----
   router.post('/strategy-lab/run', async (req: AuthenticatedRequest, res) => {
     const symbol = String(req.body?.symbol || 'BTCUSDT').trim().toUpperCase();
-    const timeframeRaw = String(req.body?.timeframe || '5m').trim();
+    const timeframeRaw = String(req.body?.timeframe || 'all').trim().toLowerCase();
     const lookbackBars = Math.min(1000, Math.max(120, Number(req.body?.lookbackBars) || 500));
-    if (!isValidSymbol(symbol) || !isValidTimeframe(timeframeRaw)) {
-      res.status(400).json({ ok: false, error: 'Invalid USDT symbol or timeframe' });
+    const allowedPaperTimeframes = ['3m', '5m', '15m'] as const;
+
+    if (!isValidSymbol(symbol) || (timeframeRaw !== 'all' && !allowedPaperTimeframes.includes(timeframeRaw as typeof allowedPaperTimeframes[number]))) {
+      res.status(400).json({ ok: false, error: 'أدخل زوج USDT صحيحاً واختر all أو 3m أو 5m أو 15m' });
       return;
     }
+
     try {
-      const candles = await binanceService.getClosedKlines(symbol, timeframeRaw, lookbackBars);
-      if (candles.length < 120) {
-        res.status(400).json({ ok: false, error: 'At least 120 closed historical candles are required' });
+      const selectedTimeframes = timeframeRaw === 'all'
+        ? [...allowedPaperTimeframes]
+        : [timeframeRaw as typeof allowedPaperTimeframes[number]];
+      const candleResults = await Promise.all(selectedTimeframes.map(async (tf) => {
+        try {
+          const candles = await binanceService.getClosedKlines(symbol, tf, lookbackBars);
+          return { timeframe: tf, candles, error: candles.length < 120 ? 'بيانات تاريخية غير كافية (أقل من 120 شمعة مغلقة)' : null };
+        } catch (error) {
+          return { timeframe: tf, candles: [], error: error instanceof Error ? error.message : 'تعذر جلب الشموع' };
+        }
+      }));
+      const usable = candleResults.filter((item) => item.candles.length >= 120);
+      if (!usable.length) {
+        res.status(502).json({
+          ok: false,
+          error: 'لم تصل بيانات تاريخية كافية لأي فريم. تحقق من اتصال Binance ثم أعد المحاولة.',
+          dataIssues: candleResults.map(({ timeframe, error }) => ({ timeframe, error })),
+        });
         return;
       }
-      const base = { symbol, timeframe: timeframeRaw, lookbackBars: candles.length, feePct: 0.1, slippagePct: 0.05 };
+
+      // Compare three real, distinct engines. The early-detection engine is intentionally
+      // excluded until this lab has a genuinely separate higher-timeframe confirmation series.
       const plans = [
-        { id: 'scalping_fast', labelAr: 'سكالبينغ سريع', labelEn: 'Scalping Fast', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
-        { id: 'high_confirmation', labelAr: 'تأكيد مرتفع', labelEn: 'High Confirmation', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 12, minScore: 78 },
-        { id: 'hybrid_proxy', labelAr: 'هجين تجريبي (تقريب)', labelEn: 'Hybrid proxy (Early Detection)', strategy: 'earlyDetection' as BacktestStrategyId, holdingBars: 8, minScore: 75 },
+        { id: 'scalping', labelAr: 'سكالبينغ أساسي', labelEn: 'Core Scalping', strategy: 'scalping' as BacktestStrategyId, holdingBars: 6, minScore: 70 },
+        { id: 'scalping_explosion', labelAr: 'سكالبينغ انفجاري', labelEn: 'Scalping Explosion', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
+        { id: 'pre_explosion', labelAr: 'ما قبل الانفجار', labelEn: 'Pre-Explosion', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 78 },
       ];
-      const runs = plans.map((plan) => {
+      const runs = usable.flatMap(({ timeframe, candles }) => plans.map((plan) => {
+        const base = { symbol, timeframe, lookbackBars: candles.length, feePct: 0.1, slippagePct: 0.05 };
         const summary = runBacktest(candles, {
           ...base,
           strategy: plan.strategy,
@@ -710,12 +731,12 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         const record = store.recordBacktestRun({
           symbol,
           strategyId: plan.strategy,
-          timeframe: timeframeRaw,
+          timeframe,
           lookbackBars: candles.length,
           feePct: base.feePct,
           slippagePct: base.slippagePct,
-          strategyVersion: 'strategy-lab-v1',
-          note: `Strategy Lab ${plan.id}; closed candles only`,
+          strategyVersion: 'strategy-lab-audited-v3',
+          note: `Audited Strategy Lab ${plan.id} ${timeframe}; non-overlapping positions; closed candles only`,
           createdBy: req.authUser!.username,
           summary: {
             signalCount: summary.signalCount,
@@ -728,37 +749,57 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
           },
         });
         return {
-          id: plan.id,
+          id: `${plan.id}_${timeframe}`,
           labelAr: plan.labelAr,
           labelEn: plan.labelEn,
           strategy: plan.strategy,
+          timeframe,
           minScore: plan.minScore,
           summary,
           record,
           sampleSufficient: summary.signalCount >= 30,
+          winningTrades: summary.trades.filter((trade) => trade.netReturnPct > 0).sort((a, b) => b.netReturnPct - a.netReturnPct).slice(0, 12),
+          winningTradesCount: summary.trades.filter((trade) => trade.netReturnPct > 0).length,
         };
-      });
+      }));
+
       store.addAuditLog({
         actorUserId: req.authUser!.id,
         actorUsername: req.authUser!.username,
         action: 'strategy.lab_run',
         targetType: 'strategy_lab',
         targetId: symbol,
-        summary: `Ran three isolated Strategy Lab simulations for ${symbol} (${timeframeRaw})`,
-        details: { symbol, timeframe: timeframeRaw, lookbackBars: candles.length, strategies: plans.map((p) => p.id) },
+        summary: `Ran multi-timeframe Strategy Lab for ${symbol} (${usable.map((item) => item.timeframe).join(', ')})`,
+        details: {
+          symbol,
+          timeframes: usable.map((item) => item.timeframe),
+          barsByTimeframe: Object.fromEntries(usable.map((item) => [item.timeframe, item.candles.length])),
+          strategies: plans.map((plan) => plan.id),
+        },
         ipHash: req.actorIpHash || 'unknown',
       });
+
       res.json({
         ok: true,
         mode: 'historical_paper_simulation',
         liveOrdersEnabled: false,
         symbol,
         timeframe: timeframeRaw,
-        barsAnalyzed: candles.length,
-        assumptions: { feePct: base.feePct, slippagePct: base.slippagePct, closedCandlesOnly: true, minimumSampleSize: 30 },
+        timeframes: usable.map((item) => item.timeframe),
+        barsAnalyzed: usable.reduce((sum, item) => sum + item.candles.length, 0),
+        barsAnalyzedByTimeframe: Object.fromEntries(usable.map((item) => [item.timeframe, item.candles.length])),
+        dataIssues: candleResults.filter((item) => item.error).map(({ timeframe, error }) => ({ timeframe, error })),
+        assumptions: { feePct: 0.1, slippagePct: 0.05, closedCandlesOnly: true, minimumSampleSize: 30 },
         runs,
-        methodology: { hybridNote: 'Hybrid is currently represented by the existing Early Detection engine as a transparent proxy, not a true multi-engine ensemble yet.' },
-        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. المسار الهجين هنا تمثيل تجريبي لمحرك Early Detection وليس دمجاً نهائياً للمحركات. تُحجب المفاضلة عند عدم كفاية العينة.',
+        methodology: {
+          entry: 'Signal is evaluated at the close of a candle; entry is the next candle open.',
+          exits: 'Fixed six-candle horizon for all three engines; no hidden target/stop optimization.',
+          overlap: 'Only one open virtual position per strategy/timeframe; a new entry is allowed after the previous exit candle.',
+          preExplosionLiquidity: 'Uses a rolling historical 24-hour quote-volume window. No synthetic fallback is used; signals are skipped until the full window is available.',
+          multiTimeframe: 'Each strategy is evaluated only on its selected timeframe. Early Detection is excluded until independent higher-timeframe candles are supplied.',
+          successDefinition: 'A win means realized net return is positive after round-trip fees and slippage. MFE alone is not a win.'
+        },
+        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. الدخول يكون عند افتتاح الشمعة التالية، ولا تتداخل الصفقات داخل الاستراتيجية والفريم. الفوز يُحسب فقط إذا كان العائد المحقق موجباً بعد الرسوم والانزلاق. لا نستخدم تأكيداً متعدد الفريمات ما لم تتوفر بيانات مستقلة له.',
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Strategy Lab simulation failed' });
