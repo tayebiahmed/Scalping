@@ -456,7 +456,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <input type="number" min={100} max={1000000} step={50} value={balanceDraft} onChange={(e) => setBalanceDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ startingBalanceUsd: Math.max(100, Math.min(1000000, balanceDraft || 1000)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
             </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
-              <span>{isAr ? 'مبلغ الدخول USDT' : 'Entry amount USDT'}</span>
+              <span>{isAr ? 'مبلغ الدخول الآلي USDT' : 'Auto entry amount USDT'}</span>
               <input type="number" min={10} max={100000} value={amountDraft} onChange={(e) => setAmountDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ positionSizeUsd: Math.max(10, Math.min(100000, amountDraft || 100)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
             </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
