@@ -225,8 +225,12 @@ export default function App() {
         if (raw) {
           const cached = JSON.parse(raw) as { savedAt?: number; portfolio?: PaperPortfolioState };
           const fresh = Number.isFinite(cached.savedAt) && Date.now() - Number(cached.savedAt) < 10 * 60 * 1000;
-          const valid = cached.portfolio && Array.isArray(cached.portfolio.positions) && cached.portfolio.config;
-          if (fresh && valid) return cached.portfolio;
+          if (
+            fresh &&
+            cached.portfolio &&
+            Array.isArray(cached.portfolio.positions) &&
+            cached.portfolio.config
+          ) return cached.portfolio;
         }
       }
     } catch {
