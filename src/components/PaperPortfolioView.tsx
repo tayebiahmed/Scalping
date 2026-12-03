@@ -26,7 +26,7 @@ import { formatDateTime, formatPrice } from '../utils/format.ts';
 interface PaperPortfolioViewProps {
   portfolio: PaperPortfolioState;
   stats: PaperPortfolioStats;
-  results: UnifiedScanResult[];
+  results?: UnifiedScanResult[];
   lang: Language;
   onUpdateConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<void>;
   onClosePosition: (id: string) => Promise<void>;
@@ -81,7 +81,7 @@ function getStatusBadge(
 export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   portfolio,
   stats,
-  results,
+  results = [],
   lang,
   onUpdateConfig,
   onClosePosition,
@@ -322,6 +322,14 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             {marketOpportunities.map((item) => {
               const score = Math.round(item.reliabilityScore ?? item.totalScore);
               const positive = item.priceChangePercent >= 0;
+              const strategyScores = [
+                { label: 'Scalping', labelAr: 'سكالبينغ', score: item.scalpingExplosion?.score ?? item.scalping?.score ?? 0 },
+                { label: 'Early detection', labelAr: 'كشف مبكر', score: item.earlyDetection?.score ?? 0 },
+                { label: 'Pre-breakout', labelAr: 'ما قبل الاختراق', score: item.preBreakout?.score ?? 0 },
+                { label: 'Momentum', labelAr: 'الزخم', score: item.momentum?.score ?? 0 },
+                { label: 'Breakout', labelAr: 'الاختراق', score: item.breakout?.score ?? 0 },
+                { label: 'Explosion', labelAr: 'الانفجار', score: item.explosion?.score ?? 0 },
+              ].sort((a, b) => b.score - a.score).slice(0, 3);
               return (
                 <article key={item.symbol} className="relative overflow-hidden rounded-xl border border-[#2B405D] bg-gradient-to-br from-[#122139] to-[#091321] p-3">
                   <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
@@ -349,6 +357,33 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     <div><div className="text-[9px] text-slate-500">{isAr ? 'المخاطر' : 'Risk'}</div><div className="mt-1 text-xs font-bold text-amber-300">{isAr ? item.riskLevelAr : item.riskLevelEn}</div></div>
                     <div><div className="text-[9px] text-slate-500">{isAr ? 'قيمة التداول 24س' : '24h quote volume'}</div><div className="mt-1 truncate font-mono text-[10px] text-slate-200">${(item.quoteVolume / 1_000_000).toFixed(2)}M</div></div>
                     <div><div className="text-[9px] text-slate-500">{isAr ? 'قوة التحليل' : 'Analysis score'}</div><div className="mt-1 font-mono text-xs font-bold text-white">{Math.round(item.totalScore)}/100</div></div>
+                  </div>
+                  <div className="mt-3 rounded-lg border border-white/[0.06] bg-[#07111F]/80 p-2.5">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[9px] font-bold tracking-wide text-slate-400">{isAr ? 'أقوى الاستراتيجيات' : 'TOP STRATEGIES'}</span>
+                      <span className="text-[9px] text-slate-500">{isAr ? 'تقييم من 100' : 'Score / 100'}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {strategyScores.map((strategy) => (
+                        <div key={strategy.label} className="grid grid-cols-[76px_1fr_28px] items-center gap-2">
+                          <span className="truncate text-[9px] text-slate-400">{isAr ? strategy.labelAr : strategy.label}</span>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-slate-700/70">
+                            <div className={`h-full rounded-full ${strategy.score >= 70 ? 'bg-emerald-400' : strategy.score >= 50 ? 'bg-sky-400' : 'bg-amber-400'}`} style={{ width: `${Math.max(0, Math.min(100, strategy.score))}%` }} />
+                          </div>
+                          <span className="text-end font-mono text-[10px] font-bold text-slate-200">{Math.round(strategy.score)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {item.appearanceReasonsAr?.length > 0 && (
+                      <p className="mt-2 border-t border-white/[0.06] pt-2 text-[10px] leading-4 text-emerald-200/90">
+                        {isAr ? item.appearanceReasonsAr.slice(0, 2).join(' · ') : item.appearanceReasonsEn.slice(0, 2).join(' · ')}
+                      </p>
+                    )}
+                    {item.negativeFactorsAr?.length > 0 && (
+                      <p className="mt-1 text-[10px] leading-4 text-rose-200/80">
+                        {isAr ? item.negativeFactorsAr.slice(0, 1).join(' · ') : item.negativeFactorsEn.slice(0, 1).join(' · ')}
+                      </p>
+                    )}
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <span className="text-[9px] text-slate-500">{isAr ? 'آخر تحديث' : 'Updated'}: {new Date(item.updatedAt).toLocaleTimeString(isAr ? 'ar-DZ' : 'en-US')}</span>
