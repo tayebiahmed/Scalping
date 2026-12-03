@@ -652,8 +652,6 @@ export class PlatformStore {
       config: {
         ...this.state.paperPortfolio.config,
         ...patch,
-        // Keep automatic entries disabled until Telegram delivery can be verified per signal.
-        autoEnterPreBreakout: false,
       },
       updatedAt: Date.now(),
     };

@@ -89,7 +89,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const isAr = lang === 'ar';
   const [confirmReset, setConfirmReset] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [sizeDraft, setSizeDraft] = useState(portfolio.config.positionSizePct);
+  const [amountDraft, setAmountDraft] = useState(portfolio.config.positionSizeUsd ?? 100);
+  const [targetDraft, setTargetDraft] = useState(portfolio.config.targetProfitPct ?? 1);
+  const [stopDraft, setStopDraft] = useState(portfolio.config.stopLossPct ?? 1.5);
   const [maxOpenDraft, setMaxOpenDraft] = useState(portfolio.config.maxOpenPositions);
 
   const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
@@ -337,19 +339,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         <div className="pt-3 border-t border-[#1B2942] flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5">
-              <span className="text-slate-400">{isAr ? 'حجم الصفقة %:' : 'Size %:'}</span>
-              <input
-                type="number"
-                min={2}
-                max={50}
-                value={sizeDraft}
-                onChange={(e) => setSizeDraft(Number(e.target.value))}
-                onBlur={() => onUpdateConfig({ positionSizePct: Math.min(50, Math.max(2, sizeDraft || 10)) })}
-                className="w-12 bg-transparent font-mono font-bold text-[#F0B90B] outline-hidden"
-              />
-            </label>
-
-            <label className="flex items-center gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5">
               <span className="text-slate-400">{isAr ? 'حد الصفقات المفتوحة:' : 'Max Open:'}</span>
               <input
                 type="number"
@@ -363,19 +352,25 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </label>
           </div>
 
-          <label className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#060A13] border border-[#10B981]/40 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={false}
-              disabled
-              className="accent-[#10B981] opacity-60"
-            />
-            <span className="text-slate-400">
-              {isAr
-                ? 'الدخول التلقائي متوقف مؤقتاً حتى ربطه بإشارات تأكد إرسالها بنجاح إلى Telegram.'
-                : 'Auto-entry is paused until it can be restricted to signals confirmed as delivered to Telegram.'}
-            </span>
-          </label>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'مبلغ الدخول USDT' : 'Entry amount USDT'}</span>
+              <input type="number" min={10} max={100000} value={amountDraft} onChange={(e) => setAmountDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ positionSizeUsd: Math.max(10, Math.min(100000, amountDraft || 100)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'هدف الربح %' : 'Profit target %'}</span>
+              <input type="number" min={0.1} max={20} step={0.1} value={targetDraft} onChange={(e) => setTargetDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ targetProfitPct: Math.max(0.1, Math.min(20, targetDraft || 1)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-emerald-300 outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'حد الخسارة %' : 'Stop loss %'}</span>
+              <input type="number" min={0.1} max={15} step={0.1} value={stopDraft} onChange={(e) => setStopDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ stopLossPct: Math.max(0.1, Math.min(15, stopDraft || 1.5)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-rose-300 outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400 flex items-center gap-2">
+              <input type="checkbox" checked={portfolio.config.autoTradingEnabled ?? false} onChange={(e) => onUpdateConfig({ autoTradingEnabled: e.target.checked })} className="accent-emerald-400" />
+              <span className="font-bold text-white">{isAr ? 'تشغيل المحاكاة الآلية' : 'Enable auto simulation'}</span>
+            </label>
+          </div>
+          <p className="text-[11px] text-amber-200">{isAr ? 'يختار النظام أفضل نتيجة من الاستراتيجيات الثلاث وفق درجة لا تقل عن 78، مع صفقة افتراضية فقط. راقب النتائج؛ لا توجد أرباح مضمونة.' : 'Selects the highest-scoring of three strategies (minimum score 78). Virtual simulation only; results are not guaranteed.'}</p>
         </div>
       </section>
 
