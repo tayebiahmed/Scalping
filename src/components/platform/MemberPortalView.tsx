@@ -82,7 +82,7 @@ function getStrategyStageBadge(strategyId: string, isAr: boolean): { tag: string
     case 'preBreakout':
       return {
         tag: isAr ? 'PRE-BREAKOUT' : 'PRE-BREAKOUT',
-        cls: 'border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399]',
+        cls: 'border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6]',
       };
     case 'earlyDetection':
       return {
@@ -92,18 +92,18 @@ function getStrategyStageBadge(strategyId: string, isAr: boolean): { tag: string
     case 'breakout':
       return {
         tag: isAr ? 'BREAKOUT' : 'BREAKOUT',
-        cls: 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]',
+        cls: 'border-[#38D6C5]/60 bg-[#38D6C5]/15 text-[#38D6C5]',
       };
     case 'scalpingExplosion':
     case 'scalping':
       return {
         tag: isAr ? 'SCALPING' : 'SCALPING',
-        cls: 'border-[#F0B90B]/50 bg-[#F0B90B]/10 text-[#F0B90B]',
+        cls: 'border-[#A78BFA]/50 bg-[#A78BFA]/10 text-[#A78BFA]',
       };
     case 'momentum':
       return {
         tag: isAr ? 'MOMENTUM' : 'MOMENTUM',
-        cls: 'border-[#F0B90B]/45 bg-[#F0B90B]/10 text-[#FCD34D]',
+        cls: 'border-[#A78BFA]/45 bg-[#A78BFA]/10 text-[#C4B5FD]',
       };
     default:
       return {
@@ -151,7 +151,7 @@ const ScoreGaugeSvg: React.FC<{ score: number; size?: 'sm' | 'md' }> = ({
 }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const strokeColor =
-    clamped >= 80 ? '#10B981' : clamped >= 60 ? '#F0B90B' : '#38BDF8';
+    clamped >= 80 ? '#38D6C5' : clamped >= 60 ? '#A78BFA' : '#38BDF8';
 
   if (size === 'sm') {
     const r = 14;
@@ -277,7 +277,7 @@ const SignalMiniCandlesSvg: React.FC<{
       <div
         className={`${
           tall ? 'h-40' : 'h-24'
-        } w-full rounded-lg bg-[#050D13] border border-[#122630] flex items-center justify-center text-[11px] text-slate-500`}
+        } w-full rounded-lg bg-[#0A1224] border border-[#263452] flex items-center justify-center text-[11px] text-slate-500`}
       >
         —
       </div>
@@ -307,7 +307,7 @@ const SignalMiniCandlesSvg: React.FC<{
   const entryY = entryPrice && entryPrice >= min && entryPrice <= max ? toY(entryPrice) : null;
 
   return (
-    <div className="relative rounded-lg bg-[#040B10] border border-[#122630] p-2 overflow-hidden">
+    <div className="relative rounded-lg bg-[#040B10] border border-[#263452] p-2 overflow-hidden">
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className={`w-full ${tall ? 'h-36' : 'h-22'} block`}
@@ -325,7 +325,7 @@ const SignalMiniCandlesSvg: React.FC<{
             y1={entryY}
             x2={w}
             y2={entryY}
-            stroke="#10B981"
+            stroke="#38D6C5"
             strokeOpacity="0.35"
             strokeDasharray="3 3"
             strokeWidth="1"
@@ -340,7 +340,7 @@ const SignalMiniCandlesSvg: React.FC<{
           const yClose = toY(bar.close);
           const top = Math.min(yOpen, yClose);
           const bodyH = Math.max(2, Math.abs(yClose - yOpen));
-          const color = bar.bullish ? '#10B981' : '#EF4444';
+          const color = bar.bullish ? '#38D6C5' : '#EF4444';
           return (
             <g key={i}>
               <line x1={cx} y1={yHigh} x2={cx} y2={yLow} stroke={color} strokeWidth="1.2" />
@@ -358,7 +358,7 @@ const SignalMiniCandlesSvg: React.FC<{
       </svg>
       {overallUp && (
         <span
-          className="absolute top-1.5 end-2 text-[10px] font-bold text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/30 rounded px-1.5 py-0.5 leading-none"
+          className="absolute top-1.5 end-2 text-[10px] font-bold text-[#38D6C5] bg-[#38D6C5]/10 border border-[#38D6C5]/30 rounded px-1.5 py-0.5 leading-none"
           aria-hidden="true"
         >
           ▲
@@ -778,7 +778,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
   if (loading && !config) {
     return (
-      <div className="min-h-screen bg-[#040B0F] text-slate-200 flex items-center justify-center p-8">
+      <div className="min-h-screen bg-[#070A16] text-slate-100 flex items-center justify-center p-8">
         <div className="text-sm text-slate-400">
           {isAr ? 'جاري تحميل محطة الإشارات الحية...' : 'Loading live signals terminal...'}
         </div>
@@ -788,13 +788,13 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
   if (error || !config) {
     return (
-      <div className="min-h-screen bg-[#040B0F] text-slate-200 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#08131B] border border-[#122B36] rounded-xl p-6 text-center space-y-4">
+      <div className="min-h-screen bg-[#070A16] text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#101A31] border border-[#122B36] rounded-xl p-6 text-center space-y-4">
           <p className="text-sm text-rose-300">{error || 'Portal unavailable'}</p>
           <button
             type="button"
             onClick={loadMemberData}
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#10B981] text-[#04120D]"
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#38D6C5] text-[#04120D]"
           >
             {isAr ? 'إعادة المحاولة' : 'Retry'}
           </button>
@@ -901,7 +901,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className="group relative cursor-pointer overflow-hidden rounded-[1.35rem] bg-[linear-gradient(145deg,rgba(12,31,38,0.98),rgba(5,15,22,0.98))] border border-[#1B3B43] hover:border-emerald-400/60 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_14px_38px_rgba(0,0,0,0.28)] hover:shadow-[0_18px_48px_rgba(16,185,129,0.09)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-emerald-400/50 before:to-transparent"
+        className="group relative cursor-pointer overflow-hidden rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(56,214,197,0.13),transparent_42%),linear-gradient(145deg,#172442,#090F20)] border border-[#3A4D76] hover:border-[#5CE6D6]/75 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_18px_48px_rgba(0,0,0,0.34)] hover:shadow-[0_20px_56px_rgba(56,214,197,0.16)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-[#5CE6D6]/70 before:to-transparent"
       >
         {/* Top Row: Coin + Title + Stage Tag */}
         <div className="relative flex flex-wrap items-center justify-between gap-3">
@@ -909,7 +909,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <CoinEmblem baseAsset={sig.baseAsset} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-lg sm:text-xl font-black text-white tracking-tight truncate">
+                <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight truncate">
                   {sig.customTitle || `${sig.baseAsset}/USDT`}
                 </h3>
                 {el.showSignalStatus && (
@@ -917,7 +917,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#38D6C5]" aria-hidden="true" />
                 <span>
                   BINANCE SPOT · {sig.timeframe}
                 </span>
@@ -949,7 +949,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 <div className="text-[11px] text-slate-400">
                   {isAr ? 'السعر وقت الإشارة' : 'Signal Entry'}
                 </div>
-                <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-white mt-0.5">
+                <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white mt-0.5">
                   ${formatPrice(entryVal)}
                 </div>
               </div>
@@ -967,7 +967,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   {typeof liveDeltaPct === 'number' && Number.isFinite(liveDeltaPct) && (
                     <span
                       className={`text-xs font-bold font-mono tabular-nums ${
-                        liveDeltaPct >= 0 ? 'text-[#10B981]' : 'text-rose-400'
+                        liveDeltaPct >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
                       }`}
                     >
                       {liveDeltaPct >= 0 ? '▲' : '▼'} {formatPct(liveDeltaPct)}
@@ -980,7 +980,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.tp2 || snap.tp3 || snap.stopLoss) && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px] font-mono tabular-nums text-slate-300">
                 {snap.tp1 && (
-                  <span className="rounded-lg bg-emerald-500/[0.08] border border-emerald-500/20 px-2.5 py-2 flex flex-col gap-1">
+                  <span className="rounded-xl bg-gradient-to-br from-emerald-500/[0.16] to-emerald-500/[0.04] border border-emerald-400/25 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
                     <span className="text-slate-500">TP1</span>
                     <span className="text-emerald-300 font-bold">${formatPrice(snap.tp1)}</span>
                   </span>
@@ -998,7 +998,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   </span>
                 )}
                 {snap.stopLoss && (
-                  <span className="rounded-lg bg-rose-500/[0.07] border border-rose-500/20 px-2.5 py-2 flex flex-col gap-1">
+                  <span className="rounded-xl bg-gradient-to-br from-rose-500/[0.16] to-rose-500/[0.04] border border-rose-400/25 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
                     <span className="text-slate-500">SL</span>
                     <span className="text-rose-300 font-bold">${formatPrice(snap.stopLoss)}</span>
                   </span>
@@ -1059,7 +1059,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     <div className="text-[10px] text-slate-500 leading-none">MACD</div>
                     <div
                       className={`font-mono tabular-nums font-bold mt-0.5 ${
-                        snap.macdHistogram >= 0 ? 'text-[#10B981]' : 'text-rose-400'
+                        snap.macdHistogram >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
                       }`}
                     >
                       {snap.macdHistogram >= 0 ? '+' : ''}
@@ -1074,7 +1074,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         {/* Rationale + Relative Timestamp */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-white/[0.07] pt-3">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[#F0B90B] shrink-0" aria-hidden="true">
+            <span className="text-[#A78BFA] shrink-0" aria-hidden="true">
               💡
             </span>
             <span className="text-slate-400 shrink-0">
@@ -1098,7 +1098,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               e.stopPropagation();
               openDetail(sig);
             }}
-            className="w-full py-2 px-3 rounded-lg bg-[#081A21] hover:bg-[#0D2730] border border-[#14404A] text-[#34D399] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full py-2 px-3 rounded-lg bg-[#081A21] hover:bg-[#0D2730] border border-[#14404A] text-[#5CE6D6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
           >
             <BarChart2 className="w-3.5 h-3.5" />
             <span>{isAr ? 'تفاصيل التحليل' : 'Analysis Details'}</span>
@@ -1110,7 +1110,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="w-full py-2 px-3 rounded-lg bg-[#16150A] hover:bg-[#23200D] border border-[#F0B90B]/45 text-[#F0B90B] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2 px-3 rounded-lg bg-[#16150A] hover:bg-[#23200D] border border-[#A78BFA]/45 text-[#A78BFA] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <span>Binance</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1122,7 +1122,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 e.stopPropagation();
                 openDetail(sig);
               }}
-              className="w-full py-2 px-3 rounded-lg bg-[#08151D] border border-[#14303B] text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              className="w-full py-2 px-3 rounded-lg bg-[#111C33] border border-[#14303B] text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
             >
               <span>{isAr ? 'عرض الإعداد' : 'View Setup'}</span>
             </button>
@@ -1135,8 +1135,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`${isPreview ? 'min-h-[700px]' : 'min-h-screen'} bg-[#040B0F] text-slate-100 flex flex-col ${
-        isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#122D36]' : ''
+      className={`${isPreview ? 'min-h-[700px]' : 'min-h-screen'} bg-[#070A16] text-slate-100 flex flex-col ${
+        isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#263452]' : ''
       }`}
     >
       {/* Isolated Demo Banner */}
@@ -1154,14 +1154,14 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       )}
 
       {/* Terminal Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#112A33] bg-[#040D12]/95 backdrop-blur px-3 sm:px-6 h-15 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 border-b border-[#202944] bg-[#090F20]/90 backdrop-blur px-3 sm:px-6 h-15 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-[#09211D] border border-[#10B981]/50 flex items-center justify-center text-[#10B981] shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[#09211D] border border-[#38D6C5]/50 flex items-center justify-center text-[#38D6C5] shrink-0">
             <Radar className="w-5 h-5" />
           </div>
           <div className="min-w-0 leading-tight">
             <div className="text-sm sm:text-base font-extrabold tracking-tight text-white whitespace-nowrap truncate">
-              CRYPTO<span className="text-[#10B981]">SCANNER</span>
+              CRYPTO<span className="text-[#38D6C5]">SCANNER</span>
             </div>
             <div className="text-[10px] tracking-[0.16em] uppercase text-slate-400 font-medium hidden sm:block">
               LIVE SIGNALS TERMINAL
@@ -1172,11 +1172,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {!isPreview && (
             <div className="hidden sm:flex flex-col items-end leading-tight me-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0A251D] border border-[#10B981]/50 text-[11px] font-bold text-[#10B981]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0A251D] border border-[#38D6C5]/50 text-[11px] font-bold text-[#38D6C5]">
                 <span>LIVE</span>
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    streamConnected ? 'bg-[#10B981] animate-pulse' : 'bg-emerald-400'
+                    streamConnected ? 'bg-[#38D6C5] animate-pulse' : 'bg-emerald-400'
                   }`}
                 />
               </span>
@@ -1189,9 +1189,9 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           <button
             type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-[#14303A] bg-[#08151D] text-slate-200 hover:border-[#10B981]/50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-[#2A3858] bg-[#111C33] text-slate-200 hover:border-[#38D6C5]/50 whitespace-nowrap shrink-0"
           >
-            <Globe className="w-3.5 h-3.5 text-[#10B981]" />
+            <Globe className="w-3.5 h-3.5 text-[#38D6C5]" />
             <span>{isAr ? 'العربية' : 'EN'}</span>
           </button>
 
@@ -1200,7 +1200,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               type="button"
               onClick={loadMemberData}
               title={isAr ? 'تحديث' : 'Refresh'}
-              className="p-2 rounded-lg border border-[#14303A] bg-[#08151D] text-slate-300 hover:text-white hover:border-[#10B981]/50 shrink-0"
+              className="p-2 rounded-lg border border-[#2A3858] bg-[#111C33] text-slate-300 hover:text-white hover:border-[#38D6C5]/50 shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
@@ -1210,7 +1210,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/admin/users')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#10B981]/45 bg-[#10B981]/10 text-[#34D399] hover:bg-[#10B981]/20 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6] hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
@@ -1222,7 +1222,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               type="button"
               onClick={onLogout}
               title={isAr ? 'خروج' : 'Logout'}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#14303A] bg-[#08151D] text-slate-300 hover:border-rose-500/50 hover:text-rose-300 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#2A3858] bg-[#111C33] text-slate-300 hover:border-rose-500/50 hover:text-rose-300 whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden md:inline">{isAr ? 'خروج' : 'Logout'}</span>
@@ -1235,7 +1235,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <div className="flex-1 flex min-w-0 w-full max-w-[1600px] mx-auto">
         {/* Desktop Vertical Navigation Rail */}
         {!isMobilePreview && (
-          <aside className="hidden md:flex w-44 shrink-0 flex-col justify-between bg-[#050E14] border-e border-[#112A33] p-3">
+          <aside className="hidden md:flex w-44 shrink-0 flex-col justify-between bg-[#0B1224] border-e border-[#202944] p-3">
             <nav className="space-y-1.5" aria-label={isAr ? 'قائمة المحطة' : 'Terminal Navigation'}>
               {railNavItems.map((item) => {
                 const Icon = item.icon;
@@ -1250,11 +1250,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     }}
                     className={`w-full flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl text-xs font-semibold transition-all border ${
                       active
-                        ? 'bg-gradient-to-b from-[#10B981]/20 to-[#08221B] text-[#34D399] border-[#10B981]/45 shadow-[0_0_18px_rgba(16,185,129,0.12)]'
+                        ? 'bg-gradient-to-b from-[#38D6C5]/20 to-[#08221B] text-[#5CE6D6] border-[#38D6C5]/45 shadow-[0_0_18px_rgba(16,185,129,0.12)]'
                         : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-[#091820]'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 ${active ? 'text-[#10B981]' : 'text-slate-400'}`} />
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#38D6C5]' : 'text-slate-400'}`} />
                     <span>{item.label}</span>
                   </button>
                 );
@@ -1263,7 +1263,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
             {/* Bottom Promo Box */}
             <div className="mt-6 rounded-xl bg-gradient-to-b from-[#0A1E24] to-[#061117] border border-[#163B43] p-3 text-center space-y-2.5">
-              <div className="w-9 h-9 mx-auto rounded-full bg-[#F0B90B]/15 border border-[#F0B90B]/40 flex items-center justify-center text-[#F0B90B]">
+              <div className="w-9 h-9 mx-auto rounded-full bg-[#A78BFA]/15 border border-[#A78BFA]/40 flex items-center justify-center text-[#A78BFA]">
                 <Rocket className="w-4 h-4" />
               </div>
               <p className="text-[11px] leading-relaxed font-semibold text-slate-200">
@@ -1277,7 +1277,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   setLocalDetailSignal(null);
                   resetToRadar();
                 }}
-                className="w-full py-1.5 px-2 rounded-lg bg-[#10B981] hover:bg-[#0ea271] text-[#04140E] text-[11px] font-bold transition-colors"
+                className="w-full py-1.5 px-2 rounded-lg bg-[#38D6C5] hover:bg-[#0ea271] text-[#04140E] text-[11px] font-bold transition-colors"
               >
                 {isAr ? '← متابعة الإشارات' : 'Follow Signals →'}
               </button>
@@ -1302,8 +1302,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border ${
                     active
-                      ? 'bg-[#10B981]/20 border-[#10B981] text-[#34D399]'
-                      : 'bg-[#08131B] border-[#132C36] text-slate-300'
+                      ? 'bg-[#38D6C5]/20 border-[#38D6C5] text-[#5CE6D6]'
+                      : 'bg-[#101A31] border-[#2A3858] text-slate-300'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -1319,14 +1319,14 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               <button
                 type="button"
                 onClick={closeDetail}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#14333D] bg-[#08151D] text-slate-200 hover:border-[#10B981]/50"
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#2A3858] bg-[#111C33] text-slate-200 hover:border-[#38D6C5]/50"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>{isAr ? 'العودة إلى الإشارات' : 'Back to Signals'}</span>
               </button>
 
-              <div className="rounded-2xl bg-[#071219] border border-[#122D36] p-5 sm:p-6 space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#122D36] pb-4">
+              <div className="relative overflow-hidden rounded-[1.7rem] bg-[radial-gradient(ellipse_at_top_right,rgba(167,139,250,0.12),transparent_38%),linear-gradient(145deg,#121D37,#090F20)] border border-[#344568] p-5 sm:p-7 space-y-6 shadow-[0_24px_70px_rgba(0,0,0,0.34)]">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#263452] pb-4">
                   <div className="flex items-center gap-3.5">
                     <CoinEmblem baseAsset={localDetailSignal.baseAsset} />
                     <div>
@@ -1360,7 +1360,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 />
 
                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">{isAr ? 'السعر وقت الإشارة' : 'Entry'}</div>
                     <div className="font-mono tabular-nums text-white font-bold mt-1 text-sm">
                       {localDetailSignal.entryPrice !== null
@@ -1368,7 +1368,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         : '—'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">{isAr ? 'السعر الحالي' : 'Current Price'}</div>
                     <div className="font-mono tabular-nums text-white font-bold mt-1 text-sm">
                       {localDetailSignal.currentPrice !== null
@@ -1376,15 +1376,15 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         : '—'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">TP1</div>
-                    <div className="font-mono tabular-nums text-[#10B981] font-bold mt-1 text-sm">
+                    <div className="font-mono tabular-nums text-[#38D6C5] font-bold mt-1 text-sm">
                       {localDetailSignal.snapshot.tp1
                         ? `$${formatPrice(localDetailSignal.snapshot.tp1)}`
                         : '—'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">TP2</div>
                     <div className="font-mono tabular-nums text-emerald-300 font-bold mt-1 text-sm">
                       {localDetailSignal.snapshot.tp2
@@ -1392,7 +1392,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         : '—'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">TP3</div>
                     <div className="font-mono tabular-nums text-emerald-200 font-bold mt-1 text-sm">
                       {localDetailSignal.snapshot.tp3
@@ -1400,7 +1400,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         : '—'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#172441] to-[#0B1224] border border-[#344568] shadow-inner">
                     <div className="text-slate-400">{isAr ? 'وقف الخسارة' : 'Stop Loss'}</div>
                     <div className="font-mono tabular-nums text-rose-400 font-bold mt-1 text-sm">
                       {localDetailSignal.snapshot.stopLoss
@@ -1412,7 +1412,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
                 {(localDetailSignal.snapshot.reasonsAr?.length ||
                   localDetailSignal.snapshot.reasonsEn?.length) && (
-                  <div className="rounded-xl bg-[#050E14] border border-[#122630] p-4 space-y-2">
+                  <div className="rounded-2xl bg-[#101A31] border border-[#344568] p-4 shadow-inner space-y-2">
                     <h3 className="text-sm font-bold text-white">
                       {isAr ? 'أسباب الإشارة الموثقة' : 'Verified Signal Rationale'}
                     </h3>
@@ -1433,7 +1433,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   localDetailSignal.snapshot.strategySummary ||
                   localDetailSignal.snapshot.entryProximity ||
                   (localDetailSignal.snapshot.strategyVotes?.length || 0) > 0) && (
-                  <div className="rounded-xl bg-[#050E14] border border-[#122630] p-4 space-y-4">
+                  <div className="rounded-2xl bg-[#101A31] border border-[#344568] p-4 shadow-inner space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-white">
                         {isAr ? 'تفاصيل رسالة Telegram الأصلية' : 'Original Telegram Alert Details'}
@@ -1584,7 +1584,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                       href={localDetailSignal.binanceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl bg-[#F0B90B] hover:bg-[#e5ae06] text-[#050C09]"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl bg-[#A78BFA] hover:bg-[#e5ae06] text-[#050C09]"
                     >
                       <span>{isAr ? 'مراجعة الزوج على Binance Spot' : 'Inspect on Binance Spot'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1616,16 +1616,16 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 <button
                   type="button"
                   onClick={resetToRadar}
-                  className="px-3.5 py-2 rounded-lg bg-[#10B981] text-[#04140E] text-xs font-bold"
+                  className="px-3.5 py-2 rounded-lg bg-[#38D6C5] text-[#04140E] text-xs font-bold"
                 >
                   {isAr ? 'العودة إلى الرادار الحي' : 'Back to Live Radar'}
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[#071219] border border-[#122D36] overflow-x-auto">
+              <div className="rounded-2xl bg-[#0C1428] border border-[#263452] overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-[#122D36] text-slate-400">
+                    <tr className="border-b border-[#263452] text-slate-400">
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'العملة' : 'Symbol'}</th>
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحالة' : 'Status'}</th>
@@ -1641,7 +1641,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <tr
                           key={sig.id}
                           onClick={() => openDetail(sig)}
-                          className="border-b border-[#122D36]/60 last:border-0 hover:bg-[#0B1C26] cursor-pointer"
+                          className="border-b border-[#263452]/60 last:border-0 hover:bg-[#0B1C26] cursor-pointer"
                         >
                           <td className="py-3 px-4 font-bold text-white">
                             {sig.baseAsset}/USDT · {sig.timeframe}
@@ -1650,14 +1650,14 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                             {isAr ? sig.strategyLabelAr : sig.strategyLabelEn}
                           </td>
                           <td className={`py-3 px-4 font-medium ${st.tone}`}>{st.label}</td>
-                          <td className="py-3 px-4 text-end font-mono tabular-nums text-[#10B981] font-bold">
+                          <td className="py-3 px-4 text-end font-mono tabular-nums text-[#38D6C5] font-bold">
                             {sig.score}/100
                           </td>
                           <td
                             className={`py-3 px-4 text-end font-mono tabular-nums font-semibold ${
                               ret !== null && ret !== undefined
                                 ? ret >= 0
-                                  ? 'text-[#10B981]'
+                                  ? 'text-[#38D6C5]'
                                   : 'text-rose-400'
                                 : 'text-slate-400'
                             }`}
@@ -1700,7 +1700,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   <div className="relative z-10 w-full px-5 sm:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1.5 max-w-xl">
                       <div className="flex items-center gap-2.5">
-                        <Rocket className="w-6 h-6 text-[#10B981] shrink-0" />
+                        <Rocket className="w-6 h-6 text-[#38D6C5] shrink-0" />
                         <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight [text-wrap:balance]">
                           {heroHeadline}
                         </h1>
@@ -1721,11 +1721,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRailTab('breakout')}
-                    className="text-start rounded-2xl bg-[#07131B] border border-[#122D36] hover:border-[#10B981]/50 p-4 flex items-center justify-between gap-2 transition-colors"
+                    className="text-start rounded-2xl bg-[#07131B] border border-[#263452] hover:border-[#38D6C5]/50 p-4 flex items-center justify-between gap-2 transition-colors"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
-                        <span className="w-7 h-7 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] flex items-center justify-center shrink-0">
+                        <span className="w-7 h-7 rounded-lg bg-[#A78BFA]/15 text-[#A78BFA] flex items-center justify-center shrink-0">
                           <Trophy className="w-3.5 h-3.5" />
                         </span>
                         <span className="truncate">
@@ -1736,24 +1736,24 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <span className="text-2xl font-extrabold font-mono tabular-nums text-white">
                           {realKpiMetrics.breakoutsCount}
                         </span>
-                        <span className="text-[11px] font-mono text-[#10B981]">
+                        <span className="text-[11px] font-mono text-[#38D6C5]">
                           {activeSignals.length > 0
                             ? `${Math.round((realKpiMetrics.breakoutsCount / activeSignals.length) * 100)}%`
                             : ''}
                         </span>
                       </div>
                     </div>
-                    <MiniKpiSparkSvg values={realKpiMetrics.scoreSeries} color="#10B981" id="kpi-brk" />
+                    <MiniKpiSparkSvg values={realKpiMetrics.scoreSeries} color="#38D6C5" id="kpi-brk" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setRailTab('early')}
-                    className="text-start rounded-2xl bg-[#07131B] border border-[#122D36] hover:border-sky-400/50 p-4 flex items-center justify-between gap-2 transition-colors"
+                    className="text-start rounded-2xl bg-[#07131B] border border-[#263452] hover:border-sky-400/50 p-4 flex items-center justify-between gap-2 transition-colors"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
-                        <span className="w-7 h-7 rounded-lg bg-[#10B981]/15 text-[#10B981] flex items-center justify-center shrink-0">
+                        <span className="w-7 h-7 rounded-lg bg-[#38D6C5]/15 text-[#38D6C5] flex items-center justify-center shrink-0">
                           <Radar className="w-3.5 h-3.5" />
                         </span>
                         <span className="truncate">
@@ -1777,7 +1777,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRailTab('radar')}
-                    className="text-start rounded-2xl bg-[#07131B] border border-[#122D36] hover:border-violet-400/50 p-4 flex items-center justify-between gap-2 transition-colors"
+                    className="text-start rounded-2xl bg-[#07131B] border border-[#263452] hover:border-violet-400/50 p-4 flex items-center justify-between gap-2 transition-colors"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
@@ -1802,11 +1802,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     <button
                       type="button"
                       onClick={resetToRadar}
-                      className="text-start rounded-2xl bg-[#07131B] border border-[#122D36] hover:border-[#10B981]/50 p-4 flex items-center justify-between gap-2 transition-colors"
+                      className="text-start rounded-2xl bg-[#07131B] border border-[#263452] hover:border-[#38D6C5]/50 p-4 flex items-center justify-between gap-2 transition-colors"
                     >
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
-                          <span className="w-7 h-7 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] flex items-center justify-center shrink-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#A78BFA]/15 text-[#A78BFA] flex items-center justify-center shrink-0">
                             <BarChart2 className="w-3.5 h-3.5" />
                           </span>
                           <span className="truncate">
@@ -1822,7 +1822,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                           </span>
                         </div>
                       </div>
-                      <MiniKpiSparkSvg values={realKpiMetrics.scoreSeries} color="#10B981" id="kpi-all" />
+                      <MiniKpiSparkSvg values={realKpiMetrics.scoreSeries} color="#38D6C5" id="kpi-all" />
                     </button>
                   )}
                 </section>
@@ -1843,8 +1843,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                             onClick={() => setRailTab(tab.id)}
                             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${
                               active
-                                ? 'bg-gradient-to-r from-[#10B981] to-[#059669] text-[#03120D] border-[#10B981] shadow-[0_0_20px_rgba(16,185,129,0.25)]'
-                                : 'bg-[#08151D] border-[#132E38] text-slate-200 hover:border-[#10B981]/45'
+                                ? 'bg-gradient-to-r from-[#38D6C5] to-[#059669] text-[#03120D] border-[#38D6C5] shadow-[0_0_20px_rgba(16,185,129,0.25)]'
+                                : 'bg-[#111C33] border-[#132E38] text-slate-200 hover:border-[#38D6C5]/45'
                             }`}
                           >
                             <Icon
@@ -1852,8 +1852,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                                 active
                                   ? 'text-[#03120D]'
                                   : tab.id === 'strong' || tab.id === 'early' || tab.id === 'scalping'
-                                    ? 'text-[#F0B90B]'
-                                    : 'text-[#10B981]'
+                                    ? 'text-[#A78BFA]'
+                                    : 'text-[#38D6C5]'
                               }`}
                             />
                             <span>{tab.label}</span>
@@ -1870,7 +1870,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                           placeholder={isAr ? 'البحث عن عملة...' : 'Search pair...'}
-                          className="w-full pe-9 ps-3 py-2 text-xs rounded-xl bg-[#071219] border border-[#132E38] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#10B981]"
+                          className="w-full pe-9 ps-3 py-2 text-xs rounded-xl bg-[#0C1428] border border-[#132E38] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#38D6C5]"
                         />
                       </div>
                     )}
@@ -1883,7 +1883,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <select
                           value={strategyFilter}
                           onChange={(e) => setStrategyFilter(e.target.value)}
-                          className="px-3 py-1.5 rounded-lg bg-[#071219] border border-[#122D36] text-slate-200"
+                          className="px-3 py-1.5 rounded-lg bg-[#0C1428] border border-[#263452] text-slate-200"
                         >
                           <option value="">{isAr ? 'كل الاستراتيجيات' : 'All Strategies'}</option>
                           {availableStrategies.map((st) => (
@@ -1898,7 +1898,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <select
                           value={tfFilter}
                           onChange={(e) => setTfFilter(e.target.value)}
-                          className="px-3 py-1.5 rounded-lg bg-[#071219] border border-[#122D36] text-slate-200"
+                          className="px-3 py-1.5 rounded-lg bg-[#0C1428] border border-[#263452] text-slate-200"
                         >
                           <option value="">{isAr ? 'كل الفريمات' : 'All Timeframes'}</option>
                           {availableTimeframes.map((tf) => (
@@ -1913,7 +1913,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <select
                           value={statusFilter}
                           onChange={(e) => setStatusFilter(e.target.value)}
-                          className="px-3 py-1.5 rounded-lg bg-[#071219] border border-[#122D36] text-slate-200"
+                          className="px-3 py-1.5 rounded-lg bg-[#0C1428] border border-[#263452] text-slate-200"
                         >
                           <option value="">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
                           <option value="published">{isAr ? 'منشورة' : 'Published'}</option>
@@ -1925,7 +1925,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                       <select
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                        className="px-3 py-1.5 rounded-lg bg-[#071219] border border-[#122D36] text-slate-200"
+                        className="px-3 py-1.5 rounded-lg bg-[#0C1428] border border-[#263452] text-slate-200"
                       >
                         <option value="score_desc">{isAr ? 'الأعلى تقييماً' : 'Highest Score'}</option>
                         <option value="newest">{isAr ? 'الأحدث نشراً' : 'Newest Published'}</option>
@@ -1946,8 +1946,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 {isSectionShown('signal_cards') && el.showSignalCards && (
                   <section className={isMobilePreview ? 'space-y-4' : 'lg:col-span-8 space-y-4'}>
                     {filteredSignals.length === 0 ? (
-                      <div className="rounded-2xl bg-[#071219] border border-[#122D36] p-10 text-center space-y-2">
-                        <Radar className="w-7 h-7 text-[#10B981]/60 mx-auto" />
+                      <div className="rounded-2xl bg-[#0C1428] border border-[#263452] p-10 text-center space-y-2">
+                        <Radar className="w-7 h-7 text-[#38D6C5]/60 mx-auto" />
                         <div className="text-sm font-bold text-white">
                           {isAr
                             ? 'لا توجد إشارات مطابقة للفلاتر الحالية'
@@ -1972,10 +1972,10 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   }`}
                 >
                   {/* Latest Signals Feed */}
-                  <div className="rounded-2xl bg-[#071219] border border-[#122D36] p-4 space-y-3">
+                  <div className="rounded-2xl bg-[#0C1428] border border-[#263452] p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+                        <span className="w-2 h-2 rounded-full bg-[#38D6C5]" />
                         <span>{isAr ? 'أحدث الإشارات' : 'Latest Signals'}</span>
                       </h2>
                       <span className="text-[11px] font-mono text-slate-400">
@@ -1997,7 +1997,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                               <div className="text-xs font-bold text-white truncate">
                                 {sig.baseAsset}/USDT
                               </div>
-                              <div className="text-[11px] text-[#34D399] truncate">
+                              <div className="text-[11px] text-[#5CE6D6] truncate">
                                 {isAr ? sig.strategyLabelAr : sig.strategyLabelEn}
                               </div>
                             </div>
@@ -2024,24 +2024,24 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     <button
                       type="button"
                       onClick={resetToRadar}
-                      className="w-full pt-2 border-t border-[#112832] text-xs font-semibold text-[#10B981] hover:text-[#34D399] text-center"
+                      className="w-full pt-2 border-t border-[#112832] text-xs font-semibold text-[#38D6C5] hover:text-[#5CE6D6] text-center"
                     >
                       {isAr ? '← عرض جميع الإشارات' : 'View all signals →'}
                     </button>
                   </div>
 
                   {/* Real Computed Quick Stats */}
-                  <div className="rounded-2xl bg-[#071219] border border-[#122D36] p-4 space-y-3">
+                  <div className="rounded-2xl bg-[#0C1428] border border-[#263452] p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                        <BarChart2 className="w-4 h-4 text-[#10B981]" />
+                        <BarChart2 className="w-4 h-4 text-[#38D6C5]" />
                         <span>{isAr ? 'إحصائيات سريعة' : 'Quick Stats'}</span>
                       </h2>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5">
-                      <div className="rounded-xl bg-[#050E14] border border-[#112832] p-3 text-center space-y-1">
-                        <Rocket className="w-4 h-4 text-[#10B981] mx-auto" />
+                      <div className="rounded-xl bg-[#0B1224] border border-[#112832] p-3 text-center space-y-1">
+                        <Rocket className="w-4 h-4 text-[#38D6C5] mx-auto" />
                         <div className="text-lg font-extrabold font-mono tabular-nums text-white">
                           {realKpiMetrics.winRatePct !== null
                             ? `${realKpiMetrics.winRatePct}%`
@@ -2052,8 +2052,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="rounded-xl bg-[#050E14] border border-[#112832] p-3 text-center space-y-1">
-                        <Star className="w-4 h-4 text-[#F0B90B] mx-auto" />
+                      <div className="rounded-xl bg-[#0B1224] border border-[#112832] p-3 text-center space-y-1">
+                        <Star className="w-4 h-4 text-[#A78BFA] mx-auto" />
                         <div className="text-lg font-extrabold font-mono tabular-nums text-white">
                           {realKpiMetrics.avgScore !== null
                             ? `${realKpiMetrics.avgScore}/100`
@@ -2064,7 +2064,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="rounded-xl bg-[#050E14] border border-[#112832] p-3 text-center space-y-1">
+                      <div className="rounded-xl bg-[#0B1224] border border-[#112832] p-3 text-center space-y-1">
                         <TrendingUp className="w-4 h-4 text-sky-400 mx-auto" />
                         <div className="text-lg font-extrabold font-mono tabular-nums text-white">
                           {markets.length}
@@ -2074,9 +2074,9 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="rounded-xl bg-[#050E14] border border-[#112832] p-3 text-center space-y-1">
+                      <div className="rounded-xl bg-[#0B1224] border border-[#112832] p-3 text-center space-y-1">
                         <Activity className="w-4 h-4 text-violet-400 mx-auto" />
-                        <div className="text-lg font-extrabold font-mono tabular-nums text-[#10B981]">
+                        <div className="text-lg font-extrabold font-mono tabular-nums text-[#38D6C5]">
                           {realKpiMetrics.bestReturnPct !== null
                             ? formatPct(realKpiMetrics.bestReturnPct)
                             : '—'}
@@ -2096,10 +2096,10 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   <h2 className="text-sm font-bold text-white">
                     {isAr ? 'قائمة العملات المعتمدة' : 'Approved Spot Pairs'}
                   </h2>
-                  <div className="rounded-2xl bg-[#071219] border border-[#122D36] overflow-x-auto">
+                  <div className="rounded-2xl bg-[#0C1428] border border-[#263452] overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="border-b border-[#122D36] text-slate-400">
+                        <tr className="border-b border-[#263452] text-slate-400">
                           <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'الزوج' : 'Pair'}</th>
                           <th className="py-2.5 px-4 text-end font-medium">{isAr ? 'السعر' : 'Price'}</th>
                           <th className="py-2.5 px-4 text-end font-medium">{isAr ? 'التغير 24س' : '24h %'}</th>
@@ -2110,7 +2110,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         {markets.slice(0, 10).map((m) => (
                           <tr
                             key={m.id}
-                            className="border-b border-[#122D36]/50 last:border-0 hover:bg-[#0B1C26]"
+                            className="border-b border-[#263452]/50 last:border-0 hover:bg-[#0B1C26]"
                           >
                             <td className="py-2.5 px-4 font-bold text-white whitespace-nowrap">
                               {m.symbol}
@@ -2120,7 +2120,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                             </td>
                             <td
                               className={`py-2.5 px-4 text-end font-mono tabular-nums ${
-                                (m.priceChangePercent ?? 0) >= 0 ? 'text-[#10B981]' : 'text-rose-400'
+                                (m.priceChangePercent ?? 0) >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
                               }`}
                             >
                               {m.priceChangePercent !== null ? formatPct(m.priceChangePercent) : '—'}
@@ -2142,10 +2142,10 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   <h2 className="text-sm font-bold text-white">
                     {isAr ? 'الإشارات السابقة والنتائج' : 'Past Signals & Outcomes'}
                   </h2>
-                  <div className="rounded-2xl bg-[#071219] border border-[#122D36] overflow-x-auto">
+                  <div className="rounded-2xl bg-[#0C1428] border border-[#263452] overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="border-b border-[#122D36] text-slate-400">
+                        <tr className="border-b border-[#263452] text-slate-400">
                           <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'العملة' : 'Symbol'}</th>
                           <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
                           <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'الحالة' : 'Status'}</th>
@@ -2160,7 +2160,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                             <tr
                               key={sig.id}
                               onClick={() => openDetail(sig)}
-                              className="border-b border-[#122D36]/50 last:border-0 hover:bg-[#0B1C26] cursor-pointer"
+                              className="border-b border-[#263452]/50 last:border-0 hover:bg-[#0B1C26] cursor-pointer"
                             >
                               <td className="py-2.5 px-4 font-bold text-white">
                                 {sig.baseAsset}/USDT · {sig.timeframe}
@@ -2173,7 +2173,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                                 className={`py-2.5 px-4 text-end font-mono tabular-nums ${
                                   ret !== null && ret !== undefined
                                     ? ret >= 0
-                                      ? 'text-[#10B981]'
+                                      ? 'text-[#38D6C5]'
                                       : 'text-rose-400'
                                     : 'text-slate-400'
                                 }`}
