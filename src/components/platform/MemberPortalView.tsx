@@ -1167,6 +1167,65 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#263452]' : ''
       }`}
     >
+      <style>{`
+        .member-portal-root[data-member-card-style="compact"] {
+          background: #eef2f7 !important;
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] > header {
+          background: rgba(255,255,255,.96) !important;
+          border-color: #d8e0ea !important;
+          color: #172033 !important;
+          backdrop-filter: blur(14px);
+        }
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-white"],
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-200"],
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-300"] {
+          color: #263449 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside {
+          background: #f8fafc !important;
+          border-color: #d8e0ea !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-white"] {
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-300"],
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-400"] {
+          color: #64748b !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0C1428]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1224]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#07131B]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1220]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#101A31]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#111C33]"] {
+          background: #ffffff !important;
+          border-color: #dbe3ed !important;
+          box-shadow: 0 2px 8px rgba(15,23,42,.045) !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#263452]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#202944]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#2A3858]"] {
+          border-color: #dbe3ed !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-white"] {
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-200"] {
+          color: #334155 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-300"] {
+          color: #475569 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-400"] {
+          color: #64748b !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="hover:bg-[#0B1C26]"]:hover {
+          background: #f1f5f9 !important;
+        }
+      `}</style>
+
       {/* Isolated Demo Banner */}
       {isDemo && (
         <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-center">
@@ -1309,7 +1368,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     <span className={`h-2 w-2 rounded-full ${memberCardStyle === 'compact' ? 'bg-[#38D6C5]' : 'bg-slate-600'}`} />
                   </span>
                   <span className="mt-1 block text-[10px] leading-4 text-slate-400">
-                    {isAr ? 'بطاقات عملية ومختصرة، مساحات أقل وعرض أكثر كثافة' : 'Clean compact cards, tighter spacing and denser layout'}
+                    {isAr ? 'واجهة فاتحة مؤسسية، بطاقات عملية ومختصرة ومساحات أقل' : 'Light institutional workspace, compact cards and denser spacing'}
                   </span>
                 </button>
               </div>
