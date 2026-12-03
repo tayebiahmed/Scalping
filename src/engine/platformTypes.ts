@@ -119,6 +119,46 @@ export interface SignalSnapshot {
   quoteVolume?: number;
   priceChangePercent?: number;
   sparkline?: number[];
+  telegramAlertType?: string;
+  telegramAlertTypeAr?: string;
+  telegramStatus?: string;
+  telegramStatusAr?: string;
+  indicatorsSummary?: string;
+  reason?: string;
+  reasonAr?: string;
+  riskFactors?: string;
+  riskFactorsAr?: string;
+  reliabilityLabel?: string;
+  strategySummary?: string;
+  entryProximity?: string;
+  tradesSurgeRatio?: number;
+  spreadPct?: number | null;
+  alignedStrategiesCount?: number;
+  totalStrategies?: number;
+  closedCandlePrice?: number;
+  ladderLabelAr?: string;
+  ladderLabelEn?: string;
+  telegramDeliveryConfirmed?: boolean;
+  telegramDeliveredAt?: number;
+  candles?: Array<{
+    openTime: number;
+    closeTime: number;
+    o: number;
+    h: number;
+    l: number;
+    c: number;
+    v: number;
+    quoteVol?: number;
+    tradesCount?: number;
+    takerBuyVol?: number;
+  }>;
+  strategyVotes?: Array<{
+    id: string;
+    labelAr: string;
+    labelEn: string;
+    score: number;
+    aligned: boolean;
+  }>;
 }
 
 export interface PlatformSignal {
