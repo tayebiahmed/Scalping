@@ -44,6 +44,7 @@ import type {
 import { binanceService } from './binanceService.ts';
 import { platformStore } from './platformStore.ts';
 import { storage } from './storage.ts';
+import { platformStore } from './platformStore.ts';
 import { telegramService, type TelegramAlertPayload } from './telegramService.ts';
 
 export interface ScanProgressState {
@@ -994,7 +995,7 @@ export class ScannerRunner {
       );
 
       // Optional Auto Paper Entry when configured on virtual portfolio
-      const paperCfg = storage.getPaperPortfolio().config;
+      const paperCfg = platformStore.getPaperPortfolio().config;
       if (
         !btcBlocked &&
         paperCfg.autoEnterPreBreakout &&
@@ -1003,7 +1004,7 @@ export class ScannerRunner {
         refs.tp1 > refs.entryPrice &&
         refs.stopLoss > 0
       ) {
-        const paperRes = storage.openPaperTrade({
+        const paperRes = platformStore.openPaperTrade({
           symbol: r.symbol,
           baseAsset: r.baseAsset,
           timeframe: settings.primaryTimeframe || r.earlyDetection.timeframe,
@@ -1473,7 +1474,7 @@ export class ScannerRunner {
 
     try {
       const records = storage.getTrackedSignals();
-      const paperPortfolio = storage.getPaperPortfolio();
+      const paperPortfolio = platformStore.getPaperPortfolio();
       const hasOpenPaper = paperPortfolio.positions.some((p) =>
         isPaperPositionOpen(p.status)
       );
@@ -1503,7 +1504,7 @@ export class ScannerRunner {
           now
         );
         if (paperEval.changed) {
-          storage.savePaperPortfolio(paperEval.portfolio);
+          platformStore.savePaperPortfolio(paperEval.portfolio);
           this.emitPaperUpdate();
         }
       }
