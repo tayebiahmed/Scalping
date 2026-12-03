@@ -481,7 +481,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </div>
       </section>
 
-      {/* Open Virtual Positions — large Futures-inspired position cards */}
+      {/* Open Spot Positions — large spot trading cards */}
       <section className="overflow-hidden rounded-2xl border border-[#263852] bg-[#081321] shadow-[0_18px_50px_rgba(0,0,0,0.24)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24354D] bg-gradient-to-r from-[#13243A] via-[#0B1728] to-[#101D30] px-4 py-4">
           <div className="flex items-center gap-3">
@@ -490,10 +490,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-extrabold tracking-wide text-white">{isAr ? `الصفقات المفتوحة حالياً (${openPositions.length})` : `Open Positions (${openPositions.length})`}</h3>
-              <p className="mt-0.5 text-[10px] text-slate-400">{isAr ? 'متابعة مباشرة للأداء الافتراضي لكل صفقة' : 'Live virtual performance for every open position'}</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">{isAr ? 'تداول فوري SPOT · شراء دون رافعة مالية أو اقتراض' : 'SPOT trading · Buy-only, no leverage or borrowing'}</p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">
+          <span className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1.5 text-[10px] font-bold text-cyan-300"><span className="rounded bg-cyan-300/15 px-1.5 py-0.5 font-black tracking-widest">SPOT</span>{isAr ? 'سوق فوري' : 'SPOT MARKET'} </span><span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">
             <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
             {isAr ? 'تحديث السوق' : 'MARKET UPDATES'}
           </span>
@@ -522,7 +522,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="font-mono text-lg font-black tracking-wide text-white">{pos.symbol}</h4>
-                          <span className="rounded-md border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300">{pos.timeframe}</span>
+                          <span className="rounded-md border border-cyan-400/20 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-black tracking-wider text-cyan-300">SPOT</span><span className="rounded-md border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300">{pos.timeframe}</span>
                           <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${st.style}`}>{st.label}</span>
                         </div>
                         <p className="mt-1 truncate text-[10px] text-slate-400">{pos.stageAtEntry} · {isAr ? 'بدأت' : 'Opened'}: {formatDateTime(pos.openedAt, lang)}</p>
@@ -536,8 +536,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
                     <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'سعر الدخول' : 'ENTRY PRICE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-white">${formatPrice(pos.entryPrice)}</div></div>
-                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'السعر الحالي' : 'MARK PRICE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-sky-300">${formatPrice(pos.currentPrice)}</div></div>
-                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'حجم الصفقة' : 'POSITION SIZE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-white">${pos.initialNotionalUsd.toFixed(2)}</div></div>
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'سعر السوق الفوري' : 'SPOT PRICE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-sky-300">${formatPrice(pos.currentPrice)}</div></div>
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'مبلغ الشراء' : 'INVESTED AMOUNT'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-white">${pos.initialNotionalUsd.toFixed(2)}</div></div>
                     <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'الرسوم' : 'FEES PAID'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-amber-300">${pos.feesPaidUsd.toFixed(3)}</div></div>
                   </div>
                   <div className="grid grid-cols-4 gap-2 px-4 py-3">
@@ -547,7 +547,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     <div className={`rounded-lg border px-2 py-2 ${pos.tp3Hit ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-[#2B3B52] bg-[#0A1524]'}`}><div className="text-[9px] text-slate-400">TP3 {pos.tp3Hit ? '✓' : ''}</div><div className="mt-1 truncate font-mono text-xs font-bold text-slate-100">${formatPrice(pos.tp3)}</div></div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-4 py-3">
-                    <div className="text-[10px] text-slate-500">{isAr ? 'رأس المال المستخدم' : 'Allocated'}: <span className="font-mono text-slate-300">${pos.initialNotionalUsd.toFixed(2)} USDT</span></div>
+                    <div className="text-[10px] text-slate-500">{isAr ? 'قيمة الشراء الفوري' : 'Spot purchase value'}: <span className="font-mono text-slate-300">${pos.initialNotionalUsd.toFixed(2)} USDT</span></div>
                     <div className="inline-flex items-center gap-2">
                       <button type="button" onClick={() => onOpenChart(pos.symbol, pos.timeframe)} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-400/10 px-3 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-400/15" title={isAr ? 'فتح الشارت' : 'Open chart'}><LineChart className="h-3.5 w-3.5" />{isAr ? 'الشارت' : 'Chart'}</button>
                       <button type="button" disabled={busyId === pos.id} onClick={() => handleClose(pos.id)} className="rounded-lg border border-rose-400/30 bg-rose-400/10 px-3 py-2 text-[11px] font-bold text-rose-300 hover:bg-rose-400/20 disabled:opacity-50">{busyId === pos.id ? (isAr ? 'جارٍ الإغلاق…' : 'Closing…') : (isAr ? 'إغلاق الصفقة' : 'Close Position')}</button>
