@@ -239,6 +239,32 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
     loadMemberData();
   }, [loadMemberData]);
 
+  // Poll the member feed while SSE is disconnected so the page still refreshes
+  // on hosts or networks that do not keep EventSource connections open.
+  const refreshMemberFeed = useCallback(async () => {
+    if (isPreview) return;
+    const [mktRes, sigRes] = await Promise.all([
+      platformApi.getMemberMarkets(),
+      platformApi.getMemberSignals({ includePast: true, limit: 150 }),
+    ]);
+    if (mktRes.ok && mktRes.data) {
+      setMarkets(mktRes.data.markets || []);
+    }
+    if (sigRes.ok && sigRes.data) {
+      setSignals(sigRes.data.signals || []);
+    }
+  }, [isPreview]);
+
+  useEffect(() => {
+    if (isPreview || streamConnected) return;
+    const timer = window.setInterval(() => {
+      refreshMemberFeed().catch(() => {
+        // Keep the last known feed visible if a periodic request temporarily fails.
+      });
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isPreview, refreshMemberFeed, streamConnected]);
+
   // Connect safe Member SSE stream
   const esRef = useRef<EventSource | null>(null);
   useEffect(() => {
