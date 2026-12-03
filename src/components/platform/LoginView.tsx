@@ -106,12 +106,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-[#060A13] text-slate-100 flex flex-col justify-between px-4 py-6 sm:px-8"
+      className="relative min-h-screen overflow-hidden bg-[radial-gradient(ellipse_at_15%_10%,rgba(16,185,129,0.13),transparent_34%),radial-gradient(ellipse_at_85%_85%,rgba(240,185,11,0.09),transparent_30%),#050914] text-slate-100 flex flex-col justify-between px-4 py-5 sm:px-8"
     >
       {/* Clean Top Bar */}
-      <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-6 border-b border-[#1E2D47] pb-4">
+      <header className="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between gap-6 border-b border-white/10 pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-[#F0B90B] text-[#060A13] font-bold flex items-center justify-center text-sm tracking-tight shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-300 via-emerald-500 to-teal-700 text-[#04110E] font-black flex items-center justify-center text-sm tracking-tight shrink-0 shadow-[0_8px_30px_rgba(16,185,129,0.22)] ring-1 ring-white/20">
             CS
           </div>
           <span className="text-base sm:text-lg font-semibold text-white whitespace-nowrap shrink-0">
@@ -130,9 +130,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </header>
 
       {/* Main Auth Container */}
-      <main className="max-w-5xl w-full mx-auto my-auto py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+      <main className="relative z-10 max-w-6xl w-full mx-auto my-auto py-9 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Left Informational Panel */}
-        <section className="lg:col-span-6 flex flex-col justify-center space-y-5 px-2">
+        <section className="lg:col-span-6 flex flex-col justify-center space-y-6 px-1 sm:px-3">
           <div className="space-y-3">
             <p className="text-xs font-medium text-[#F0B90B] tracking-wide">
               {needsAdminSetup
@@ -143,7 +143,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'دخول خاص ومُدار عبر الإدارة'
                   : 'Private Managed Platform Access'}
             </p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight [text-wrap:balance]">
+            <h1 className="text-3xl sm:text-4xl xl:text-[2.8rem] font-black text-white leading-[1.15] tracking-tight [text-wrap:balance]">
               {needsAdminSetup
                 ? isAr
                   ? 'أنشئ حساب المدير الرئيسي لتفعيل منصة CryptoScanner'
@@ -152,7 +152,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'بوابة الإشارات الحية وإدارة الاستراتيجيات الكمية'
                   : 'Institutional Spot Scanner & Live Member Signals'}
             </h1>
-            <p className="text-sm text-slate-400 leading-relaxed max-w-xl">
+            <p className="text-sm sm:text-base text-slate-300/80 leading-8 max-w-xl">
               {needsAdminSetup
                 ? isAr
                   ? 'لم يتم تسجيل حساب مدير رئيسي بعد. بمجرد إنشاء هذا الحساب يتم إغلاق شاشة التأسيس نهائياً وإتاحة إدارة الأعضاء والأسواق وبوابة الإشارات.'
@@ -164,7 +164,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <div className="p-4 rounded-xl bg-[#0B1220] border border-[#1E2D47]">
+            <div className="p-4 sm:p-5 rounded-2xl bg-white/[0.035] border border-white/10 backdrop-blur-xl shadow-[0_12px_35px_rgba(0,0,0,0.18)]">
               <div className="flex items-center gap-2 text-xs font-semibold text-white mb-1">
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>{isAr ? 'وصول محمي بالصلاحيات' : 'Server-Enforced RBAC'}</span>
@@ -190,7 +190,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </section>
 
         {/* Right Form Card */}
-        <section className="lg:col-span-6 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-6 sm:p-8 flex flex-col justify-center">
+        <section className="lg:col-span-6 relative overflow-hidden bg-[#0B1321]/90 border border-white/10 rounded-[1.75rem] p-6 sm:p-8 lg:p-9 flex flex-col justify-center shadow-[0_24px_80px_rgba(0,0,0,0.42)] backdrop-blur-2xl before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-emerald-400/70 before:to-transparent">
           {error && (
             <div
               role="alert"
@@ -222,7 +222,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   required
                   value={adminDisplayName}
                   onChange={(e) => setAdminDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#060A13] border border-[#1E2D47] text-white focus:outline-none focus:border-[#F0B90B]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#050B15] border border-white/10 text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/10 transition"
                 />
               </div>
 
@@ -250,7 +250,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={adminEmail}
                     onChange={(e) => setAdminEmail(e.target.value)}
                     placeholder="admin@domain.com"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#060A13] border border-[#1E2D47] text-white focus:outline-none focus:border-[#F0B90B]"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#050B15] border border-white/10 text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/10 transition"
                   />
                 </div>
               </div>
@@ -267,7 +267,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#060A13] border border-[#1E2D47] text-white focus:outline-none focus:border-[#F0B90B]"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#050B15] border border-white/10 text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/10 transition"
                   />
                   <button
                     type="button"
@@ -283,7 +283,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#F0B90B] hover:bg-[#d9a608] text-[#060A13] font-semibold text-sm transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-emerald-400 to-emerald-500 hover:from-emerald-300 hover:to-emerald-400 text-[#04110E] shadow-lg shadow-emerald-500/15 font-semibold text-sm transition-colors disabled:opacity-50"
               >
                 {busy
                   ? isAr
@@ -319,7 +319,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="username / email"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#060A13] border border-[#1E2D47] text-white focus:outline-none focus:border-[#F0B90B]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#050B15] border border-white/10 text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/10 transition"
                 />
               </div>
 
@@ -335,7 +335,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#060A13] border border-[#1E2D47] text-white focus:outline-none focus:border-[#F0B90B]"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#050B15] border border-white/10 text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/10 transition"
                   />
                   <button
                     type="button"
@@ -351,7 +351,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#F0B90B] hover:bg-[#d9a608] text-[#060A13] font-semibold text-sm transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-emerald-400 to-emerald-500 hover:from-emerald-300 hover:to-emerald-400 text-[#04110E] shadow-lg shadow-emerald-500/15 font-semibold text-sm transition-colors disabled:opacity-50"
               >
                 {busy
                   ? isAr
@@ -385,7 +385,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </section>
       </main>
 
-      <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-500 border-t border-[#1E2D47] pt-4">
+      <footer className="relative z-10 max-w-6xl w-full mx-auto text-center text-xs text-slate-500 border-t border-white/10 pt-4">
         {isAr
           ? 'تنبيه: الإشارات لأغراض التحليل والمتابعة الفنية وليست نصيحة مالية.'
           : 'Notice: Signals are for technical market analysis only and are not financial advice.'}

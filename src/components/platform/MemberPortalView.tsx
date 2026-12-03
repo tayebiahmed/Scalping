@@ -901,15 +901,15 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className="group cursor-pointer rounded-2xl bg-[#071219]/95 border border-[#122D36] hover:border-[#10B981]/55 transition-colors p-4 sm:p-5 space-y-4 shadow-[0_8px_30px_rgba(0,0,0,0.35)]"
+        className="group relative cursor-pointer overflow-hidden rounded-[1.35rem] bg-[linear-gradient(145deg,rgba(12,31,38,0.98),rgba(5,15,22,0.98))] border border-[#1B3B43] hover:border-emerald-400/60 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_14px_38px_rgba(0,0,0,0.28)] hover:shadow-[0_18px_48px_rgba(16,185,129,0.09)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-emerald-400/50 before:to-transparent"
       >
         {/* Top Row: Coin + Title + Stage Tag */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <CoinEmblem baseAsset={sig.baseAsset} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-extrabold text-white tracking-tight truncate">
+                <h3 className="text-lg sm:text-xl font-black text-white tracking-tight truncate">
                   {sig.customTitle || `${sig.baseAsset}/USDT`}
                 </h3>
                 {el.showSignalStatus && (
@@ -977,18 +977,30 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               </div>
             )}
 
-            {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.stopLoss) && (
-              <div className="flex items-center gap-3 pt-1 text-[11px] font-mono tabular-nums text-slate-300">
+            {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.tp2 || snap.tp3 || snap.stopLoss) && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px] font-mono tabular-nums text-slate-300">
                 {snap.tp1 && (
-                  <span>
-                    <span className="text-slate-500 me-1">TP1</span>
-                    <span className="text-[#10B981]">${formatPrice(snap.tp1)}</span>
+                  <span className="rounded-lg bg-emerald-500/[0.08] border border-emerald-500/20 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP1</span>
+                    <span className="text-emerald-300 font-bold">${formatPrice(snap.tp1)}</span>
+                  </span>
+                )}
+                {snap.tp2 && (
+                  <span className="rounded-lg bg-emerald-500/[0.07] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP2</span>
+                    <span className="text-emerald-200 font-bold">${formatPrice(snap.tp2)}</span>
+                  </span>
+                )}
+                {snap.tp3 && (
+                  <span className="rounded-lg bg-emerald-500/[0.06] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP3</span>
+                    <span className="text-emerald-100 font-bold">${formatPrice(snap.tp3)}</span>
                   </span>
                 )}
                 {snap.stopLoss && (
-                  <span>
-                    <span className="text-slate-500 me-1">SL</span>
-                    <span className="text-rose-400">${formatPrice(snap.stopLoss)}</span>
+                  <span className="rounded-lg bg-rose-500/[0.07] border border-rose-500/20 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">SL</span>
+                    <span className="text-rose-300 font-bold">${formatPrice(snap.stopLoss)}</span>
                   </span>
                 )}
               </div>
@@ -1009,7 +1021,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         {/* Indicators Strip: RSI · Volume · MACD */}
         {el.showIndicatorDetails &&
           (snap.rsi !== undefined || snap.volumeRatio20 !== undefined || snap.macdHistogram !== undefined) && (
-            <div className="rounded-xl bg-[#050E14] border border-[#112832] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="rounded-xl bg-black/20 border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               {el.showRsi && snap.rsi !== undefined && (
                 <div className="flex items-center gap-2">
                   <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center text-[10px]">
@@ -1060,7 +1072,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
 
         {/* Rationale + Relative Timestamp */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-white/[0.07] pt-3">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[#F0B90B] shrink-0" aria-hidden="true">
               💡
