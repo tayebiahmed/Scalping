@@ -124,6 +124,7 @@ const ADMIN_CONSOLE_ROUTE_BY_PAGE: Record<AdminConsolePageId, string> = {
   adminSignals: '/admin/signals',
   adminMemberPage: '/admin/member-page',
   adminStrategyIntel: '/admin/strategy-intelligence',
+  adminPaperTrading: '/admin/paper-trading',
   adminDemo: '/admin/demo',
   adminAudit: '/admin/audit',
   adminData: '/admin/data',
@@ -137,6 +138,7 @@ function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
   if (pathname === '/admin/signals') return 'adminSignals';
   if (pathname === '/admin/member-page') return 'adminMemberPage';
   if (pathname === '/admin/strategy-intelligence') return 'adminStrategyIntel';
+  if (pathname === '/admin/paper-trading') return 'adminPaperTrading';
   if (pathname === '/admin/demo') return 'adminDemo';
   if (pathname === '/admin/audit') return 'adminAudit';
   if (pathname === '/admin/data') return 'adminData';
@@ -1491,6 +1493,12 @@ export default function App() {
         }}
         onOpenMemberPortal={() => navigatePath('/members')}
         onLogout={handleLogout}
+        paperPortfolio={paperPortfolio}
+        paperStats={paperStats}
+        onUpdatePaperConfig={handleUpdatePaperConfig}
+        onClosePaperPosition={handleClosePaperPosition}
+        onResetPaperPortfolio={handleResetPaperPortfolio}
+        onOpenPaperChart={handleOpenChart}
       />
     );
   }
