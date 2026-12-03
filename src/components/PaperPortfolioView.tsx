@@ -283,14 +283,14 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           <label className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#060A13] border border-[#10B981]/40 cursor-pointer">
             <input
               type="checkbox"
-              checked={portfolio.config.autoEnterPreBreakout}
-              onChange={(e) => onUpdateConfig({ autoEnterPreBreakout: e.target.checked })}
-              className="accent-[#10B981]"
+              checked={false}
+              disabled
+              className="accent-[#10B981] opacity-60"
             />
-            <span className="text-slate-200">
+            <span className="text-slate-400">
               {isAr
-                ? 'دخول تلقائي لفرص «على وشك الانفجار» (عند استقرار البيتكوين)'
-                : 'Auto-Enter Imminent Pre-Breakout Signals (when BTC Safe)'}
+                ? 'الدخول التلقائي متوقف مؤقتاً حتى ربطه بإشارات تأكد إرسالها بنجاح إلى Telegram.'
+                : 'Auto-entry is paused until it can be restricted to signals confirmed as delivered to Telegram.'}
             </span>
           </label>
         </div>
