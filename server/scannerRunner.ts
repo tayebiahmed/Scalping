@@ -44,7 +44,6 @@ import type {
 import { binanceService } from './binanceService.ts';
 import { platformStore } from './platformStore.ts';
 import { storage } from './storage.ts';
-import { platformStore } from './platformStore.ts';
 import { telegramService, type TelegramAlertPayload } from './telegramService.ts';
 
 export interface ScanProgressState {
