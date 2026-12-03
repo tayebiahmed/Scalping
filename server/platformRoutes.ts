@@ -683,7 +683,7 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
   router.post('/strategy-lab/run', async (req: AuthenticatedRequest, res) => {
     const symbol = String(req.body?.symbol || 'BTCUSDT').trim().toUpperCase();
     const timeframeRaw = String(req.body?.timeframe || 'all').trim().toLowerCase();
-    const lookbackBars = Math.min(1000, Math.max(120, Number(req.body?.lookbackBars) || 500));
+    const lookbackBars = Math.min(1000, Math.max(120, Number(req.body?.lookbackBars) || 1000));
     const allowedPaperTimeframes = ['3m', '5m', '15m'] as const;
 
     if (!isValidSymbol(symbol) || (timeframeRaw !== 'all' && !allowedPaperTimeframes.includes(timeframeRaw as typeof allowedPaperTimeframes[number]))) {
