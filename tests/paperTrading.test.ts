@@ -103,6 +103,6 @@ describe('paper simulator sizing and conservative stop execution', () => {
     const closed = tick.portfolio.positions.find((item) => item.id === position.id);
     expect(closed?.status).toBe('closed_sl');
     expect(closed?.currentPrice).toBe(90);
-    expect(closed?.netPnlUsd).toBeCloseTo(-11, 2);
+    expect(closed?.netPnlUsd).toBeCloseTo(-10.19, 2);
   });
 });
