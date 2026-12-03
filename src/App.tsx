@@ -214,11 +214,42 @@ export default function App() {
     computeTrackedOutcomeStats([])
   );
   const [btcRegime, setBtcRegime] = useState<BtcRegimeSnapshot | null>(null);
-  const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioState>(() =>
-    createInitialPaperPortfolio()
-  );
+  // Hydrate the paper portfolio from a short-lived browser snapshot so open
+  // Spot cards render immediately after refresh, before the API responds.
+  // The server remains authoritative and polling reconciles this snapshot.
+  const PAPER_PORTFOLIO_CACHE_KEY = 'cryptoscanner:paper-spot-portfolio:v1';
+  const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioState>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const raw = window.localStorage.getItem(PAPER_PORTFOLIO_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw) as { savedAt?: number; portfolio?: PaperPortfolioState };
+          const fresh = Number.isFinite(cached.savedAt) && Date.now() - Number(cached.savedAt) < 10 * 60 * 1000;
+          if (
+            fresh &&
+            cached.portfolio &&
+            Array.isArray(cached.portfolio.positions) &&
+            cached.portfolio.config
+          ) return cached.portfolio;
+        }
+      }
+    } catch {
+      // Ignore unavailable or malformed browser cache and load from the API.
+    }
+    return createInitialPaperPortfolio();
+  });
   const paperPortfolioRef = useRef(paperPortfolio);
   useEffect(() => { paperPortfolioRef.current = paperPortfolio; }, [paperPortfolio]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PAPER_PORTFOLIO_CACHE_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        portfolio: paperPortfolio,
+      }));
+    } catch {
+      // Storage can be disabled or full; server-side persistence remains available.
+    }
+  }, [paperPortfolio]);
   const [paperStats, setPaperStats] = useState<PaperPortfolioStats>(() =>
     computePaperPortfolioStats(createInitialPaperPortfolio())
   );
