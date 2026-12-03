@@ -89,7 +89,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const isAr = lang === 'ar';
   const [confirmReset, setConfirmReset] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [sizeDraft, setSizeDraft] = useState(portfolio.config.positionSizePct);
   const [amountDraft, setAmountDraft] = useState(portfolio.config.positionSizeUsd ?? 100);
   const [targetDraft, setTargetDraft] = useState(portfolio.config.targetProfitPct ?? 1);
   const [stopDraft, setStopDraft] = useState(portfolio.config.stopLossPct ?? 1.5);
@@ -339,19 +338,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         {/* Simulation Config Controls */}
         <div className="pt-3 border-t border-[#1B2942] flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5">
-              <span className="text-slate-400">{isAr ? 'حجم الصفقة %:' : 'Size %:'}</span>
-              <input
-                type="number"
-                min={2}
-                max={50}
-                value={sizeDraft}
-                onChange={(e) => setSizeDraft(Number(e.target.value))}
-                onBlur={() => onUpdateConfig({ positionSizePct: Math.min(50, Math.max(2, sizeDraft || 10)) })}
-                className="w-12 bg-transparent font-mono font-bold text-[#F0B90B] outline-hidden"
-              />
-            </label>
-
             <label className="flex items-center gap-2 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5">
               <span className="text-slate-400">{isAr ? 'حد الصفقات المفتوحة:' : 'Max Open:'}</span>
               <input
