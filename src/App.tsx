@@ -570,7 +570,7 @@ export default function App() {
           }
         }
         if (diagRes.data.progress) setProgress(diagRes.data.progress);
-        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);\n        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
+        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
       }
 
       if (alertsRes.ok && alertsRes.data) {
