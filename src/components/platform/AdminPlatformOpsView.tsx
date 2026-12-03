@@ -125,12 +125,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Tabs */}
-      <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white">
+          <h2 className="text-lg font-bold text-slate-900">
             {isAr ? 'إدارة الوضع التجريبي، السجلات والنسخ الاحتياطي' : 'Demo, Audit Logs, Data & Platform Governance'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             {isAr
               ? 'إدارة البيئة التجريبية المعزولة، مراقبة العمليات الحساسة، وتصدير نسخة احتياطية آمنة.'
               : 'Control isolated Demo environment, inspect security audit logs, and export sanitized backups.'}
@@ -152,8 +152,8 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
               onClick={() => setTab(id)}
               className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium whitespace-nowrap ${
                 tab === id
-                  ? 'bg-[#F0B90B] text-[#060A13]'
-                  : 'bg-[#060A13] border border-[#1E2D47] text-slate-300 hover:text-white'
+                  ? 'bg-[#C58B16] text-[#F3F6FB]'
+                  : 'bg-[#F3F6FB] border border-[#DCE4EF] text-slate-600 hover:text-slate-900'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -164,12 +164,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-500/40 text-xs text-rose-700">
           {error}
         </div>
       )}
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200">
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-700">
           {feedback}
         </div>
       )}
@@ -178,47 +178,47 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form
             onSubmit={handleSaveDemo}
-            className="lg:col-span-6 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4 text-xs"
+            className="lg:col-span-6 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4 text-xs"
           >
-            <div className="flex items-center justify-between border-b border-[#1E2D47] pb-3">
-              <h3 className="text-sm font-semibold text-white">
+            <div className="flex items-center justify-between border-b border-[#DCE4EF] pb-3">
+              <h3 className="text-sm font-semibold text-slate-900">
                 {isAr ? 'إعدادات الوضع التجريبي المعزول' : 'Isolated Demo Mode Settings'}
               </h3>
-              <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={demoCfg.enabled}
                   onChange={(e) => setDemoCfg({ ...demoCfg, enabled: e.target.checked })}
-                  className="accent-[#F0B90B]"
+                  className="accent-[#C58B16]"
                 />
                 <span>{isAr ? 'تفعيل زر الدخول التجريبي' : 'Enable Demo Login'}</span>
               </label>
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'نص الشريط التحذيري (عربي)' : 'Banner Text (AR)'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'نص الشريط التحذيري (عربي)' : 'Banner Text (AR)'}</label>
               <input
                 type="text"
                 value={demoCfg.bannerTextAr}
                 onChange={(e) => setDemoCfg({ ...demoCfg, bannerTextAr: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'نص الشريط التحذيري (إنجليزي)' : 'Banner Text (EN)'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'نص الشريط التحذيري (إنجليزي)' : 'Banner Text (EN)'}</label>
               <input
                 type="text"
                 value={demoCfg.bannerTextEn}
                 onChange={(e) => setDemoCfg({ ...demoCfg, bannerTextEn: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
 
             <div className="flex flex-wrap gap-2 pt-2">
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F0B90B] text-[#060A13] font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#C58B16] text-[#F3F6FB] font-semibold"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{isAr ? 'حفظ الإعدادات' : 'Save Demo Settings'}</span>
@@ -234,11 +234,11 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
             </div>
           </form>
 
-          <div className="lg:col-span-6 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-3 text-xs">
-            <h3 className="text-sm font-semibold text-white">
+          <div className="lg:col-span-6 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-3 text-xs">
+            <h3 className="text-sm font-semibold text-slate-900">
               {isAr ? 'الإشارات التجريبية المعزولة' : 'Isolated Demo Signals'} ({demoSignals.length})
             </h3>
-            <p className="text-slate-400">
+            <p className="text-slate-500">
               {isAr
                 ? 'لا تؤثر هذه الإشارات على تقييم الاستراتيجيات الحقيقي ولا ترسل تنبيهات تليجرام أبداً.'
                 : 'These records never touch real Strategy Intelligence metrics and never trigger Telegram dispatches.'}
@@ -247,13 +247,13 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
               {demoSignals.map((s) => (
                 <div
                   key={s.id}
-                  className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] flex items-center justify-between"
+                  className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between"
                 >
                   <div>
-                    <div className="font-semibold text-white">
+                    <div className="font-semibold text-slate-900">
                       {s.symbol} · {s.timeframe}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-slate-500">
                       {s.strategyId} · {s.status}
                     </div>
                   </div>
@@ -268,15 +268,15 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
       )}
 
       {tab === 'audit' && (
-        <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-x-auto">
-          <div className="p-4 border-b border-[#1E2D47] flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
+        <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl overflow-x-auto">
+          <div className="p-4 border-b border-[#DCE4EF] flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
               {isAr ? 'سجل التدقيق الأمني والتشغيلي' : 'Audit Log'} ({logs.length})
             </h3>
             <button
               type="button"
               onClick={loadTab}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[#1E2D47] text-slate-300"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[#DCE4EF] text-slate-600"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{isAr ? 'تحديث' : 'Refresh'}</span>
@@ -284,7 +284,7 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
           </div>
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b border-[#1E2D47] text-slate-400">
+              <tr className="border-b border-[#DCE4EF] text-slate-500">
                 <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'الوقت' : 'Timestamp'}</th>
                 <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'المنفّذ' : 'Actor'}</th>
                 <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'الإجراء' : 'Action'}</th>
@@ -293,13 +293,13 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
             </thead>
             <tbody>
               {logs.map((l) => (
-                <tr key={l.id} className="border-b border-[#1E2D47]/50 last:border-0">
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                <tr key={l.id} className="border-b border-[#DCE4EF]/50 last:border-0">
+                  <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500 whitespace-nowrap">
                     {formatDateTime(l.createdAt, lang)}
                   </td>
-                  <td className="py-2.5 px-4 font-mono text-white">{l.actorUsername}</td>
-                  <td className="py-2.5 px-4 font-mono text-[#F0B90B]">{l.action}</td>
-                  <td className="py-2.5 px-4 text-slate-300">{l.summary}</td>
+                  <td className="py-2.5 px-4 font-mono text-slate-900">{l.actorUsername}</td>
+                  <td className="py-2.5 px-4 font-mono text-[#C58B16]">{l.action}</td>
+                  <td className="py-2.5 px-4 text-slate-600">{l.summary}</td>
                 </tr>
               ))}
             </tbody>
@@ -308,16 +308,16 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
       )}
 
       {tab === 'data' && dataSummary && (
-        <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E2D47] pb-4">
+        <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE4EF] pb-4">
             <div>
-              <h3 className="text-sm font-semibold text-white">{dataSummary.storageEngine}</h3>
-              <p className="text-slate-400 font-mono mt-1">{dataSummary.filePath}</p>
+              <h3 className="text-sm font-semibold text-slate-900">{dataSummary.storageEngine}</h3>
+              <p className="text-slate-500 font-mono mt-1">{dataSummary.filePath}</p>
             </div>
             <a
               href="/api/admin/data/export"
               download
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F0B90B] text-[#060A13] font-semibold"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C58B16] text-[#F3F6FB] font-semibold"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{isAr ? 'تصدير نسخة احتياطية آمنة (JSON)' : 'Export Sanitized Backup JSON'}</span>
@@ -326,24 +326,24 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             {Object.entries(dataSummary.counts).map(([k, val]) => (
-              <div key={k} className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47]">
-                <div className="text-slate-400">{k}</div>
-                <div className="text-lg font-bold font-mono tabular-nums text-white mt-1">{val}</div>
+              <div key={k} className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF]">
+                <div className="text-slate-500">{k}</div>
+                <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">{val}</div>
               </div>
             ))}
           </div>
-          <p className="text-slate-400">{dataSummary.latestBackupExportNote}</p>
+          <p className="text-slate-500">{dataSummary.latestBackupExportNote}</p>
         </div>
       )}
 
       {tab === 'settings' && platSettings && (
         <form
           onSubmit={handleSaveSettings}
-          className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4 text-xs"
+          className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4 text-xs"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'وضع نشر الإشارات للأعضاء' : 'Member Signal Publish Mode'}
               </label>
               <select
@@ -354,7 +354,7 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     publishMode: e.target.value as 'auto_qualified' | 'manual_review',
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               >
                 <option value="auto_qualified">
                   {isAr ? 'نشر تلقائي للإشارات المؤهلة' : 'Auto-Publish Qualified Signals'}
@@ -366,7 +366,7 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'الحد الأدنى لنشر الإشارة التلقائي' : 'Auto-Publish Min Score'}
               </label>
               <input
@@ -380,12 +380,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     autoPublishMinScore: Number(e.target.value) || 72,
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'نافذة منع التكرار (بالدقائق)' : 'Dedup Window (minutes)'}
               </label>
               <input
@@ -399,12 +399,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     dedupWindowMinutes: Number(e.target.value) || 45,
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'تردد البث الحي للأعضاء (ms)' : 'Member SSE Refresh (ms)'}
               </label>
               <input
@@ -419,12 +419,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     streamRefreshRateMs: Number(e.target.value) || 1200,
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'الحد الأدنى للعينة في المقارنة' : 'Min Sample Size for Comparison'}
               </label>
               <input
@@ -438,12 +438,12 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     minSampleSizeForComparison: Number(e.target.value) || 10,
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'ساعات تقييم النتيجة القصوى' : 'Max Outcome Evaluation Hours'}
               </label>
               <input
@@ -460,7 +460,7 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
                     },
                   })
                 }
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
           </div>
@@ -468,7 +468,7 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
           <div className="pt-2">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F0B90B] text-[#060A13] font-semibold"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C58B16] text-[#F3F6FB] font-semibold"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{isAr ? 'حفظ إعدادات المنصة' : 'Save Governance Settings'}</span>
