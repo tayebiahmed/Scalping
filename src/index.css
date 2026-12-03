@@ -126,3 +126,27 @@ html[dir="rtl"] .row-glow-verified {
     transparent 65%
   );
 }
+
+
+/* Premium platform surfaces */
+:root {
+  color-scheme: dark;
+}
+
+button, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(16, 185, 129, 0.28);
+  color: #f8fafc;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
