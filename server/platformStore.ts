@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { platformDatabase } from './platformDatabase.ts';
+import type { TelegramAlertPayload } from './telegramService.ts';
 import type {
   AccountStatus,
   AuditLogEntry,
@@ -1577,6 +1578,171 @@ export class PlatformStore {
 
     this.persist();
     return { ok: true, signal: structuredClone(sig) };
+  }
+
+  recordTelegramDeliveredSignal(
+    payload: TelegramAlertPayload,
+    delivery: { deliveredAt: number; deliveredCount: number }
+  ): PlatformSignal {
+    const now = delivery.deliveredAt;
+    const dedupKey = `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
+    const existing = this.state.signals.find(
+      (signal) =>
+        !signal.isDemo &&
+        signal.source === 'telegram' &&
+        signal.dedupKey === dedupKey &&
+        !['expired', 'invalidated', 'archived'].includes(signal.status)
+    );
+
+    const snapshot: SignalSnapshot = {
+      schemaVersion: 1,
+      rsi: payload.rsi,
+      bbWidthPercentile: payload.bbWidthPercentile,
+      volumeRatio20: payload.volumeRatio,
+      takerBuyPct: payload.takerBuyPct,
+      entryPrice: payload.entryPrice,
+      stopLoss: payload.stopLoss,
+      tp1: payload.tp1,
+      tp2: payload.tp2,
+      tp3: payload.tp3,
+      riskRewardRatio: payload.riskRewardRatio,
+      reliabilityScore: payload.reliabilityScore ?? payload.score,
+      riskLevel: undefined,
+      reasonsAr: payload.reasonAr ? [payload.reasonAr] : [],
+      reasonsEn: payload.reason ? [payload.reason] : [],
+      warningsAr: payload.riskFactorsAr ? [payload.riskFactorsAr] : [],
+      warningsEn: payload.riskFactors ? [payload.riskFactors] : [],
+      binanceUrl: payload.binanceUrl,
+      priceChangePercent: payload.priceChangePercent,
+      quoteVolume: undefined,
+      telegramAlertType: payload.alertType,
+      telegramAlertTypeAr: payload.alertTypeAr || payload.alertType,
+      telegramStatus: payload.status,
+      telegramStatusAr: payload.statusAr || payload.status,
+      indicatorsSummary: payload.indicatorsSummary,
+      reason: payload.reason,
+      reasonAr: payload.reasonAr,
+      riskFactors: payload.riskFactors,
+      riskFactorsAr: payload.riskFactorsAr,
+      reliabilityLabel: payload.reliabilityLabel,
+      strategySummary: payload.strategySummary,
+      entryProximity: payload.entryProximity,
+      tradesSurgeRatio: payload.tradesSurgeRatio,
+      spreadPct: payload.spreadPct,
+      alignedStrategiesCount: payload.alignedStrategiesCount,
+      totalStrategies: payload.totalStrategies,
+      closedCandlePrice: payload.closedCandlePrice,
+      ladderLabelAr: payload.ladderLabelAr,
+      ladderLabelEn: payload.ladderLabelEn,
+      telegramDeliveryConfirmed: true,
+      telegramDeliveredAt: now,
+      candles: payload.candles?.slice(-80),
+      strategyVotes: payload.strategyVotes?.map((vote) => ({ ...vote })),
+    };
+
+    if (existing) {
+      const previousStatus = existing.status;
+      existing.currentPrice = payload.price;
+      existing.score = payload.score;
+      existing.snapshot = snapshot;
+      existing.updatedAt = now;
+      if (existing.status === 'weakened') existing.status = 'published';
+      this.recordSignalEvent({
+        signalId: existing.id,
+        eventType: 'edited',
+        previousStatus,
+        newStatus: existing.status,
+        eventData: {
+          source: 'telegram',
+          deliveryConfirmed: true,
+          deliveredAt: now,
+          deliveredCount: delivery.deliveredCount,
+          alertType: payload.alertType,
+          score: payload.score,
+        },
+        actorUserId: null,
+      });
+      this.persist();
+      return structuredClone(existing);
+    }
+
+    const id = `tg-${payload.symbol.toLowerCase()}-${payload.strategy}-${now}`;
+    const signal: PlatformSignal = {
+      id,
+      dedupKey,
+      symbol: payload.symbol,
+      baseAsset: payload.symbol.replace(/USDT$/, ''),
+      strategyId: payload.strategy,
+      timeframe: payload.timeframe,
+      detectedAt: now,
+      publishedAt: now,
+      entryPrice: payload.entryPrice ?? payload.price,
+      currentPrice: payload.price,
+      score: payload.score,
+      status: 'published',
+      source: 'telegram',
+      snapshot,
+      isDemo: false,
+      visibility: {
+        visibleGroupIds: this.state.memberGroups.map((group) => group.id),
+        showFullDetails: true,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.state.signals.unshift(signal);
+    this.recordSignalEvent({
+      signalId: id,
+      eventType: 'published',
+      previousStatus: null,
+      newStatus: 'published',
+      eventData: {
+        source: 'telegram',
+        deliveryConfirmed: true,
+        deliveredAt: now,
+        deliveredCount: delivery.deliveredCount,
+        alertType: payload.alertType,
+        score: payload.score,
+      },
+      actorUserId: null,
+    });
+
+    this.state.signalOutcomes.unshift({
+      id: `out-${id}`,
+      signalId: id,
+      symbol: signal.symbol,
+      strategyId: signal.strategyId,
+      timeframe: signal.timeframe,
+      isDemo: false,
+      evaluationStatus:
+        signal.entryPrice && payload.stopLoss && payload.tp1 ? 'evaluating' : 'pending',
+      evaluatedAt: null,
+      referencePrice: signal.entryPrice,
+      stopLossPrice: payload.stopLoss ?? null,
+      tp1Price: payload.tp1 ?? null,
+      tp2Price: payload.tp2 ?? null,
+      tp3Price: payload.tp3 ?? null,
+      maxFavorableMovePct: 0,
+      maxAdverseMovePct: 0,
+      finalReturnPct: 0,
+      success: null,
+      milestoneHit: null,
+      durationSeconds: 0,
+      marketRegime: 'unknown',
+      feePctIncluded: this.state.platformSettings.successDefinition.defaultFeePct,
+      slippagePctIncluded: this.state.platformSettings.successDefinition.defaultSlippagePct,
+      metrics: {
+        initialScore: payload.score,
+        reliabilityScore: payload.reliabilityScore ?? payload.score,
+        telegramDeliveryConfirmed: true,
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    this.persist();
+    return structuredClone(signal);
   }
 
   ingestScannerResults(results: UnifiedScanResult[], defaultTf: Timeframe = '1h'): void {
