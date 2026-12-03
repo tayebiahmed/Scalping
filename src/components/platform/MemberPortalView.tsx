@@ -239,6 +239,32 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
     loadMemberData();
   }, [loadMemberData]);
 
+  // Poll the member feed while SSE is disconnected so the page still refreshes
+  // on hosts or networks that do not keep EventSource connections open.
+  const refreshMemberFeed = useCallback(async () => {
+    if (isPreview) return;
+    const [mktRes, sigRes] = await Promise.all([
+      platformApi.getMemberMarkets(),
+      platformApi.getMemberSignals({ includePast: true, limit: 150 }),
+    ]);
+    if (mktRes.ok && mktRes.data) {
+      setMarkets(mktRes.data.markets || []);
+    }
+    if (sigRes.ok && sigRes.data) {
+      setSignals(sigRes.data.signals || []);
+    }
+  }, [isPreview]);
+
+  useEffect(() => {
+    if (isPreview || streamConnected) return;
+    const timer = window.setInterval(() => {
+      refreshMemberFeed().catch(() => {
+        // Keep the last known feed visible if a periodic request temporarily fails.
+      });
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isPreview, refreshMemberFeed, streamConnected]);
+
   // Connect safe Member SSE stream
   const esRef = useRef<EventSource | null>(null);
   useEffect(() => {
@@ -876,95 +902,222 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       case 'signal_cards':
         if (!el.showSignalCards) return null;
         return (
-          <section key={sectionId} className={`${mobileClass} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">
-                {isAr ? 'بطاقات الإشارات الحية' : 'Live Signal Cards'}
-              </h2>
-              <span className="text-xs text-slate-400 font-mono tabular-nums">
-                {filteredSignals.length} {isAr ? 'إشارة' : 'signals'}
+          <section key={sectionId} className={`${mobileClass} space-y-4`}>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="w-1 h-5 rounded-full" style={{ backgroundColor: accent }} />
+                  <h2 className="text-base sm:text-lg font-bold text-white">
+                    {isAr ? 'الإشارات الحية' : 'Live Signals'}
+                  </h2>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                    <span className={`w-1.5 h-1.5 rounded-full ${streamConnected || isPreview ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
+                    {streamConnected || isPreview ? (isAr ? 'تحديث مباشر' : 'LIVE UPDATES') : (isAr ? 'تحديث دوري' : 'PERIODIC SYNC')}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {isAr ? 'الأسعار والحالات تتحدث تلقائياً عند وصول بيانات السوق.' : 'Prices and signal status refresh as new market data arrives.'}
+                </p>
+              </div>
+              <span className="rounded-lg border border-[#263753] bg-[#101A2D] px-3 py-1.5 text-xs font-mono tabular-nums text-slate-300">
+                {filteredSignals.length} {isAr ? 'إشارة معروضة' : 'signals'}
               </span>
             </div>
 
             {filteredSignals.length === 0 ? (
-              <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-8 text-center space-y-2">
-                <TrendingUp className="w-6 h-6 text-slate-500 mx-auto" />
-                <div className="text-sm font-medium text-white">
-                  {isAr ? 'لا توجد إشارات مطابقة للفلاتر الحالية' : 'No published signals match current filters'}
+              <div className="rounded-2xl border border-dashed border-[#263753] bg-[#0B1220] px-6 py-10 text-center space-y-3">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#263753] bg-[#111D31]">
+                  <TrendingUp className="w-5 h-5 text-slate-400" />
                 </div>
-                <p className="text-xs text-slate-400">
+                <div className="text-sm font-semibold text-white">
+                  {isAr ? 'لا توجد إشارات مطابقة حالياً' : 'No matching signals right now'}
+                </div>
+                <p className="mx-auto max-w-md text-xs leading-6 text-slate-400">
                   {isAr
-                    ? 'تظهر هنا الإشارات المنشورة والمعتمدة فقط عند توفر شروط الفحص.'
-                    : 'Only approved and published signals appear here once detected.'}
+                    ? 'ستظهر هنا الإشارات التي تنشرها الإدارة بعد تحقق شروط الفحص والمراجعة.'
+                    : 'Signals published by the administrator appear here after scanner checks and review.'}
                 </p>
               </div>
             ) : (
               <div
-                className={`grid gap-4 ${
-                  isMobilePreview
-                    ? 'grid-cols-1'
-                    : config.cards.template === 'compact'
-                      ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
-                      : 'grid-cols-1 md:grid-cols-2'
-                }`}
+                className={`grid gap-4 ${isMobilePreview ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}`}
               >
                 {filteredSignals.map((sig) => {
                   const st = formatStatusLabel(sig.status, isAr);
+                  const positive = (sig.priceChangePercent ?? 0) >= 0;
+                  const livePrice = sig.currentPrice;
+                  const entry = sig.snapshot.entryPrice ?? sig.entryPrice;
+                  const showEntryField = orderedFields.some((field) => field.visible && field.id === 'entry_zone' && (!isMobilePreview || field.mobileVisible));
+                  const showTargetsField = orderedFields.some((field) => field.visible && field.id === 'targets_sl' && (!isMobilePreview || field.mobileVisible));
+                  const showSparklineField = orderedFields.some((field) => field.visible && field.id === 'sparkline' && (!isMobilePreview || field.mobileVisible));
+                  const hasPrice = typeof livePrice === 'number' && livePrice > 0;
+                  const priceVsEntry = hasPrice && entry && entry > 0
+                    ? ((livePrice! - entry) / entry) * 100
+                    : null;
+                  const statusTone = sig.status === 'active'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : sig.status === 'weakened'
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      : 'border-sky-500/30 bg-sky-500/10 text-sky-300';
+
                   return (
                     <article
                       key={sig.id}
                       onClick={() => openDetail(sig)}
-                      className={`cursor-pointer bg-[#0B1220] border border-[#1E2D47] hover:border-slate-500 rounded-xl ${
-                        compact ? 'p-4' : 'p-5'
-                      } transition-colors flex flex-col justify-between space-y-3`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openDetail(sig);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${sig.symbol} ${isAr ? 'تفاصيل الإشارة' : 'signal details'}`}
+                      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-2xl border border-[#263753] bg-[#0B1220] text-start shadow-[0_12px_35px_-24px_rgba(0,0,0,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#55709B] hover:shadow-[0_18px_42px_-24px_rgba(0,0,0,0.95)] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[#060A13]"
+                      style={{ '--tw-ring-color': accent } as React.CSSProperties}
                     >
-                      {/* Card Top */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-base font-bold text-white">
-                              {sig.customTitle || sig.symbol}
-                            </h3>
-                            <span className="text-xs text-slate-400 font-mono">
-                              {sig.symbol} · {sig.timeframe}
-                            </span>
+                      <div className="pointer-events-none absolute inset-x-0 top-0 h-px opacity-80" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+                      <div className="space-y-4 p-4 sm:p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex h-9 min-w-9 items-center justify-center rounded-xl border border-[#2A3D5C] bg-[#142139] px-2 text-xs font-black text-white">
+                                {sig.baseAsset.slice(0, 3)}
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="truncate text-base font-extrabold tracking-wide text-white group-hover:text-white">
+                                  {sig.customTitle || sig.baseAsset}
+                                </h3>
+                                <p className="mt-0.5 text-[10px] font-mono text-slate-500">
+                                  {sig.symbol} <span className="mx-1 text-slate-700">·</span> {sig.timeframe}
+                                </p>
+                              </div>
+                            </div>
+                            <p className="mt-2 line-clamp-1 text-xs text-slate-400">
+                              {isAr ? sig.strategyLabelAr : sig.strategyLabelEn}
+                            </p>
                           </div>
-                          <div className="text-xs text-slate-400 mt-0.5">
-                            {isAr ? sig.strategyLabelAr : sig.strategyLabelEn}
-                            {el.showSignalStatus && (
-                              <>
-                                <span className="mx-1.5" aria-hidden="true">
-                                  ·
+                          <div className="shrink-0 text-end">
+                            <div className="text-2xl font-black font-mono tabular-nums leading-none" style={{ color: accent }}>
+                              {sig.score}
+                            </div>
+                            <div className="mt-1 text-[9px] uppercase tracking-wider text-slate-500">
+                              {isAr ? 'التقييم' : 'SCORE'} /100
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {el.showSignalStatus && (
+                            <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold ${statusTone}`}>
+                              <span className="me-1.5 h-1.5 w-1.5 rounded-full bg-current" />
+                              {st.label}
+                            </span>
+                          )}
+                          <span className="rounded-full border border-[#2A3D5C] bg-[#101A2D] px-2.5 py-1 text-[10px] font-medium text-slate-300">
+                            {sig.timeframe}
+                          </span>
+                          {sig.isDemo && (
+                            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">
+                              {isAr ? 'تجريبي' : 'DEMO'}
+                            </span>
+                          )}
+                        </div>
+
+                        {el.showSignalPrice && (
+                          <div className="rounded-xl border border-[#243653] bg-gradient-to-br from-[#111E33] to-[#080E19] p-3.5">
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-[10px] text-slate-400">
+                                  {isAr ? 'السعر الحالي' : 'CURRENT PRICE'}
+                                </div>
+                                <div className="mt-1 truncate text-xl font-bold font-mono tabular-nums text-white">
+                                  {hasPrice ? `$${formatPrice(livePrice!)}` : '—'}
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-end">
+                                <div className={`text-sm font-bold font-mono tabular-nums ${positive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                  {typeof sig.priceChangePercent === 'number' ? formatPct(sig.priceChangePercent) : '—'}
+                                </div>
+                                <div className="mt-1 text-[9px] text-slate-500">{isAr ? 'تغير السوق' : 'MARKET CHANGE'}</div>
+                              </div>
+                            </div>
+                            {el.showMiniCharts && showSparklineField && sig.snapshot.sparkline && sig.snapshot.sparkline.length > 1 && (
+                              <div className="mt-3 border-t border-[#263753]/70 pt-2">
+                                <MiniSparklineSvg data={sig.snapshot.sparkline} accent={positive ? '#10B981' : '#F87171'} />
+                              </div>
+                            )}
+                            {priceVsEntry !== null && (
+                              <div className="mt-2 flex items-center justify-between text-[10px]">
+                                <span className="text-slate-500">{isAr ? 'مقارنة بسعر الدخول' : 'VS ENTRY'}</span>
+                                <span className={`font-mono font-semibold ${priceVsEntry >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                  {formatPct(priceVsEntry)}
                                 </span>
-                                <span className={st.tone}>{st.label}</span>
-                              </>
+                              </div>
                             )}
                           </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {el.showEntryZone && showEntryField && (entry !== null && entry !== undefined) && (
+                            <div className="rounded-xl border border-[#2B3B55] bg-[#080E19] p-3">
+                              <div className="text-[10px] text-slate-500">{isAr ? 'الدخول المرجعي' : 'ENTRY'}</div>
+                              <div className="mt-1 truncate font-mono text-sm font-bold tabular-nums text-white">
+                                ${formatPrice(entry)}
+                              </div>
+                            </div>
+                          )}
+                          {el.showTargetsAndSl && showTargetsField && sig.showFullDetails && (
+                            <>
+                              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3">
+                                <div className="text-[10px] text-emerald-500/80">TP1</div>
+                                <div className="mt-1 truncate font-mono text-sm font-bold tabular-nums text-emerald-300">
+                                  {sig.snapshot.tp1 ? `$${formatPrice(sig.snapshot.tp1)}` : '—'}
+                                </div>
+                              </div>
+                              <div className="rounded-xl border border-rose-500/20 bg-rose-500/[0.06] p-3">
+                                <div className="text-[10px] text-rose-400/80">{isAr ? 'وقف الخسارة' : 'STOP'}</div>
+                                <div className="mt-1 truncate font-mono text-sm font-bold tabular-nums text-rose-300">
+                                  {sig.snapshot.stopLoss ? `$${formatPrice(sig.snapshot.stopLoss)}` : '—'}
+                                </div>
+                              </div>
+                            </>
+                          )}
                         </div>
 
-                        <div className="text-end shrink-0">
-                          <div
-                            className="text-lg font-bold font-mono tabular-nums"
-                            style={{ color: accent }}
-                          >
-                            {sig.score}
+                        {showTargetsField && sig.showFullDetails && el.showTargetsAndSl && sig.snapshot.tp2 && (
+                          <div className="flex items-center justify-between rounded-lg border border-[#243653] bg-[#080E19] px-3 py-2 text-[11px]">
+                            <span className="text-slate-500">{isAr ? 'الهدف الثاني' : 'TARGET 2'}</span>
+                            <span className="font-mono font-semibold tabular-nums text-emerald-300">${formatPrice(sig.snapshot.tp2)}</span>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            {isAr ? 'التقييم' : 'Score'}
-                          </div>
-                        </div>
-                      </div>
+                        )}
 
-                      {/* Configured Fields */}
-                      <div className="space-y-1.5">
                         {orderedFields
                           .filter((f) => f.visible && (!isMobilePreview || f.mobileVisible))
+                          .filter((f) => !['price', 'entry_zone', 'targets_sl', 'sparkline', 'binance_link', 'last_update'].includes(f.id))
                           .map((f) => renderCardField(sig, f.id))}
-                      </div>
 
-                      <div className="pt-2 border-t border-[#1E2D47]/70 flex items-center justify-between text-xs text-slate-400">
-                        <span>{isAr ? 'عرض التحليل الكامل' : 'Open full details'}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <div className="flex items-center justify-between border-t border-[#243653] pt-3 text-[11px]">
+                          <span className="text-slate-500">
+                            {isAr ? 'نُشرت' : 'PUBLISHED'} · {formatDateTime(sig.publishedAt || sig.detectedAt, lang)}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold transition-colors group-hover:gap-2" style={{ color: accent }}>
+                            {isAr ? 'تفاصيل الإشارة' : 'Signal details'}
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+                        {el.showBinanceLink && sig.binanceUrl && (
+                          <a
+                            href={sig.binanceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 hover:text-white"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {isAr ? 'فتح الزوج على Binance Spot' : 'Open pair on Binance Spot'}
+                          </a>
+                        )}
                       </div>
                     </article>
                   );
