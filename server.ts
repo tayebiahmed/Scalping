@@ -108,39 +108,122 @@ function isValidTimeframe(tf: string): tf is Timeframe {
 }
 
 
- // Continuous virtual auto-trading cycle. Uses scanner results + read-only Binance prices only.
- // Actual position monitoring/SL/TP settlement remains in ScannerRunner's paper tick evaluator.
+// Continuous virtual auto-trading cycle — paper simulation only.
+ // Use the completed scan timestamp for freshness: individual result timestamps are
+ // created while scanning and can already be older than 60s when a large scan finishes.
  let autoPaperCycleBusy = false;
  const autoPaperSymbolCooldown = new Map<string, number>();
+ const autoPaperStatus = {
+   lastCycleAt: null as number | null,
+   lastScanAt: null as number | null,
+   scanAgeMs: null as number | null,
+   scannedResults: 0,
+   strategyQualified: 0,
+   freshTickers: 0,
+   priceAligned: 0,
+   cooldownPassed: 0,
+   lastSkipReason: 'لم تبدأ دورة الفحص بعد',
+   lastError: null as string | null,
+   lastOpenedAt: null as number | null,
+   lastOpenedSymbol: null as string | null,
+ };
  setInterval(async () => {
    if (autoPaperCycleBusy) return;
-   const portfolio = platformStore.getPaperPortfolio();
-   if (!portfolio.config.autoTradingEnabled) return;
-   if (portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).length >= portfolio.config.maxOpenPositions) return;
    autoPaperCycleBusy = true;
+   const now = Date.now();
+   autoPaperStatus.lastCycleAt = now;
+   autoPaperStatus.lastError = null;
+   autoPaperStatus.scannedResults = 0;
+   autoPaperStatus.strategyQualified = 0;
+   autoPaperStatus.freshTickers = 0;
+   autoPaperStatus.priceAligned = 0;
+   autoPaperStatus.cooldownPassed = 0;
    try {
-     const now = Date.now();
+     const portfolio = platformStore.getPaperPortfolio();
+     if (!portfolio.config.autoTradingEnabled) {
+       autoPaperStatus.lastSkipReason = 'التداول الافتراضي الآلي متوقف من الإعدادات';
+       return;
+     }
+     const openPositions = portfolio.positions.filter((p) =>
+       ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)
+     );
+     if (openPositions.length >= portfolio.config.maxOpenPositions) {
+       autoPaperStatus.lastSkipReason = 'تم بلوغ الحد الأقصى للصفقات المفتوحة';
+       return;
+     }
+
+     const progress = scannerRunner.getProgress();
+     const scanAt = progress.lastCompletedAt;
+     autoPaperStatus.lastScanAt = scanAt;
+     autoPaperStatus.scanAgeMs = scanAt ? Math.max(0, now - scanAt) : null;
+     if (!scanAt) {
+       autoPaperStatus.lastSkipReason = progress.running
+         ? 'الفحص الأول للسوق ما زال جارياً'
+         : 'لم يكتمل أي فحص للسوق بعد؛ تحقق من المجدول واتصال Binance';
+       return;
+     }
+     // A completed scan remains usable for up to 3 minutes, provided each ticker
+     // is fresh and has not moved materially from the analyzed price.
+     if (now - scanAt > 180_000) {
+       autoPaperStatus.lastSkipReason = 'نتائج فحص السوق قديمة؛ انتظر الفحص المجدول التالي';
+       return;
+     }
+
+     const results = scannerRunner.getResults();
+     autoPaperStatus.scannedResults = results.length;
+     if (!results.length) {
+       autoPaperStatus.lastSkipReason = progress.lastError
+         ? `لم ينتج الفحص فرصاً: ${progress.lastError}`
+         : 'الفحص اكتمل دون نتائج صالحة؛ افحص سيولة السوق وإعدادات الرموز';
+       return;
+     }
+
      const live = new Map(binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t]));
-     const openSymbols = new Set(portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).map((p) => p.symbol));
-     const candidates = scannerRunner.getResults()
-       // Only use a fresh completed scan and a fresh exchange ticker snapshot.
-       .filter((r) => now - r.updatedAt >= 0 && now - r.updatedAt <= 60_000 && !openSymbols.has(r.symbol))
-       .map((r) => ({
-         result: r,
-         setup: selectBestPaperScalpingSetup(r),
-         ticker: live.get(r.symbol),
+     const openSymbols = new Set(openPositions.map((p) => p.symbol));
+     const strategyCandidates = results
+       .filter((r) => !openSymbols.has(r.symbol))
+       .map((result) => ({
+         result,
+         setup: selectBestPaperScalpingSetup(result),
+         ticker: live.get(result.symbol),
        }))
-       .filter((x) => x.setup && x.ticker && x.ticker.lastPrice > 0)
-       .filter((x) => now - x.ticker!.updatedAt >= 0 && now - x.ticker!.updatedAt <= 15_000)
-       // Avoid chasing a price that has materially moved since the closed-candle analysis.
-       .filter((x) => Math.abs(x.ticker!.lastPrice - x.result.price) / x.result.price <= 0.003)
+       .filter((x) => x.setup);
+     autoPaperStatus.strategyQualified = strategyCandidates.length;
+
+     const freshCandidates = strategyCandidates.filter((x) =>
+       x.ticker &&
+       x.ticker.lastPrice > 0 &&
+       now - x.ticker.updatedAt >= 0 &&
+       now - x.ticker.updatedAt <= 15_000
+     );
+     autoPaperStatus.freshTickers = freshCandidates.length;
+
+     const alignedCandidates = freshCandidates.filter((x) =>
+       Math.abs(x.ticker!.lastPrice - x.result.price) / x.result.price <= 0.003
+     );
+     autoPaperStatus.priceAligned = alignedCandidates.length;
+
+     const candidates = alignedCandidates
        .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
        .sort((a, b) =>
-         (b.setup?.combinedScore ?? 0) - (a.setup?.combinedScore ?? 0) ||
-         (b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0)
+         (b.setup!.combinedScore - a.setup!.combinedScore) ||
+         ((b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0))
        );
+     autoPaperStatus.cooldownPassed = candidates.length;
+
      const chosen = candidates[0];
-     if (!chosen) return;
+     if (!chosen) {
+       autoPaperStatus.lastSkipReason =
+         autoPaperStatus.strategyQualified === 0
+           ? 'لا توجد عملة اجتازت شروط الاستراتيجيات والتوافق الصارمة حالياً'
+           : autoPaperStatus.freshTickers === 0
+             ? 'الأسعار الحية غير متاحة أو أقدم من 15 ثانية'
+             : autoPaperStatus.priceAligned === 0
+               ? 'تحرك السعر أكثر من حد الانحراف المسموح 0.3% منذ التحليل'
+               : 'كل الفرص المؤهلة ضمن فترة التهدئة';
+       return;
+     }
+
      const entry = chosen.ticker!.lastPrice;
      const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
      const target = entry * (1 + portfolio.config.targetProfitPct / 100);
@@ -159,9 +242,16 @@ function isValidTimeframe(tf: string): tf is Timeframe {
      });
      if (opened.ok) {
        autoPaperSymbolCooldown.set(chosen.result.symbol, now);
+       autoPaperStatus.lastOpenedAt = now;
+       autoPaperStatus.lastOpenedSymbol = chosen.result.symbol;
+       autoPaperStatus.lastSkipReason = 'تم فتح صفقة افتراضية آلياً';
        scannerRunner.emitPaperUpdate();
+     } else {
+       autoPaperStatus.lastSkipReason = opened.reason || 'رفض محرك المحفظة فتح الصفقة الافتراضية';
      }
    } catch (error) {
+     autoPaperStatus.lastError = error instanceof Error ? error.message : String(error);
+     autoPaperStatus.lastSkipReason = 'حدث خطأ أثناء دورة التداول الافتراضي';
      console.error('[paper-auto] cycle failed:', error);
    } finally {
      autoPaperCycleBusy = false;
@@ -215,7 +305,7 @@ app.get('/api/diagnostics', (_req, res) => {
     btcRegime: scannerRunner.getBtcRegime(),
   };
 
-  res.json({ diagnostics, progress: prog });
+  res.json({ diagnostics, progress: prog, autoPaperTrading: { ...autoPaperStatus, enabled: platformStore.getPaperPortfolio().config.autoTradingEnabled, maxOpenPositions: platformStore.getPaperPortfolio().config.maxOpenPositions } });
 });
 
 // Latest scan results & progress
