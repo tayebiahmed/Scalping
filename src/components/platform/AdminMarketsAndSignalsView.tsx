@@ -186,9 +186,9 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
   return (
     <div className="space-y-5">
       {/* Header & Tabs */}
-      <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white">
+          <h2 className="text-lg font-bold text-slate-900">
             {tab === 'markets'
               ? isAr
                 ? 'إدارة الأسواق والأزواج المعتمدة'
@@ -197,7 +197,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                 ? 'إدارة دورة حياة الإشارات الحقيقية'
                 : 'Real Signal Lifecycle & Publishing Control'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             {tab === 'markets'
               ? isAr
                 ? 'تحكم في العملات المفحوصة والظاهرة للأعضاء دون مسح التاريخ.'
@@ -209,12 +209,12 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex bg-[#060A13] border border-[#1E2D47] rounded-lg p-1 text-xs">
+          <div className="flex bg-[#F3F6FB] border border-[#DCE4EF] rounded-lg p-1 text-xs">
             <button
               type="button"
               onClick={() => setTab('signals')}
               className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap ${
-                tab === 'signals' ? 'bg-[#1E2D47] text-white' : 'text-slate-400 hover:text-white'
+                tab === 'signals' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               {isAr ? 'الإشارات' : 'Signals'} ({signals.length})
@@ -223,7 +223,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
               type="button"
               onClick={() => setTab('markets')}
               className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap ${
-                tab === 'markets' ? 'bg-[#1E2D47] text-white' : 'text-slate-400 hover:text-white'
+                tab === 'markets' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               {isAr ? 'الأسواق والأزواج' : 'Markets'} ({markets.length})
@@ -232,7 +232,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
           <button
             type="button"
             onClick={loadData}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#1E2D47] text-slate-200 hover:border-slate-500"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#DCE4EF] text-slate-700 hover:border-slate-500"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{isAr ? 'تحديث' : 'Refresh'}</span>
@@ -241,25 +241,25 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-500/40 text-xs text-rose-700">
           {error}
         </div>
       )}
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200">
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-700">
           {feedback}
         </div>
       )}
 
       {tab === 'markets' ? (
         <div className="space-y-4">
-          <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
               value={marketSearch}
               onChange={(e) => setMarketSearch(e.target.value)}
               placeholder={isAr ? 'تصفية العملات...' : 'Filter pairs...'}
-              className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+              className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
             />
             <form onSubmit={handleAddMarket} className="flex items-center gap-2">
               <input
@@ -267,11 +267,11 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                 value={newSymbol}
                 onChange={(e) => setNewSymbol(e.target.value)}
                 placeholder="e.g. ARBUSDT"
-                className="px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono uppercase"
+                className="px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono uppercase"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB] whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إضافة زوج' : 'Add Pair'}</span>
@@ -295,12 +295,12 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                       <div className={`absolute inset-x-0 top-0 h-1 ${positive ? 'bg-gradient-to-r from-emerald-400 via-teal-500 to-sky-400' : 'bg-gradient-to-r from-rose-400 via-orange-400 to-amber-300'}`} />
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-slate-700 text-sm font-black tracking-wide text-white shadow-md">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-slate-700 text-sm font-black tracking-wide text-slate-900 shadow-md">
                             {m.baseAsset.slice(0, 3)}
                           </div>
                           <div className="min-w-0">
-                            <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900">{m.baseAsset}<span className="ms-1.5 text-xs font-semibold text-slate-400">/{m.quoteAsset}</span></h3>
-                            <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">{m.symbol} · {m.sourceStatus}</p>
+                            <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900">{m.baseAsset}<span className="ms-1.5 text-xs font-semibold text-slate-500">/{m.quoteAsset}</span></h3>
+                            <p className="mt-0.5 truncate font-mono text-[10px] text-slate-500">{m.symbol} · {m.sourceStatus}</p>
                           </div>
                         </div>
                         <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${m.binanceStatus === 'TRADING' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'}`}>
@@ -328,7 +328,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {m.allowedTimeframes.slice(0, 5).map((tf) => <span key={tf} className="rounded-md bg-sky-50 px-2 py-1 font-mono text-[10px] font-semibold text-sky-700">{tf}</span>)}
                         {m.categoryTags.slice(0, 2).map((tag) => <span key={tag} className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-medium text-violet-700">{tag}</span>)}
-                        {m.allowedTimeframes.length === 0 && <span className="text-[10px] text-slate-400">{isAr ? 'لا توجد أطر زمنية محددة' : 'No timeframes configured'}</span>}
+                        {m.allowedTimeframes.length === 0 && <span className="text-[10px] text-slate-500">{isAr ? 'لا توجد أطر زمنية محددة' : 'No timeframes configured'}</span>}
                       </div>
                       <div className="mt-4 grid grid-cols-2 gap-2">
                         <button type="button" onClick={() => toggleMarketProp(m, 'isEnabled')} className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${m.isEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'}`}>
@@ -339,7 +339,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                           {m.isVisibleToMembers ? (isAr ? 'ظاهر للأعضاء' : 'Member visible') : (isAr ? 'مخفي عن الأعضاء' : 'Hidden from members')}
                         </button>
                       </div>
-                      <p className="mt-3 text-end text-[10px] text-slate-400">{m.lastUpdatedAt ? formatDateTime(m.lastUpdatedAt, lang) : (isAr ? 'لم يحدّث بعد' : 'Not updated yet')}</p>
+                      <p className="mt-3 text-end text-[10px] text-slate-500">{m.lastUpdatedAt ? formatDateTime(m.lastUpdatedAt, lang) : (isAr ? 'لم يحدّث بعد' : 'Not updated yet')}</p>
                     </article>
                   );
                 })}
@@ -350,18 +350,18 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
           <div className={`${selectedDetail ? 'xl:col-span-7' : 'xl:col-span-12'} space-y-3`}>
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-3 flex flex-wrap items-center gap-3">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-3 flex flex-wrap items-center gap-3">
               <input
                 type="text"
                 value={sigSearch}
                 onChange={(e) => setSigSearch(e.target.value)}
                 placeholder={isAr ? 'بحث بالعملة أو الاستراتيجية...' : 'Filter symbol or strategy...'}
-                className="flex-1 min-w-[180px] px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="flex-1 min-w-[180px] px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-slate-200"
+                className="px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-700"
               >
                 <option value="">{isAr ? 'كل مراحل الحياة' : 'All Lifecycle Stages'}</option>
                 <option value="review">{isAr ? 'بانتظار المراجعة' : 'Review'}</option>
@@ -374,9 +374,9 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
               </select>
             </div>
 
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-x-auto">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl overflow-x-auto">
               {filteredSignals.length === 0 ? (
-                <div className="p-6 text-xs text-slate-400">
+                <div className="p-6 text-xs text-slate-500">
                   {isAr
                     ? 'لا توجد إشارات حقيقية مطابقة بعد — الإشارات تظهر تلقائياً عند تشغيل الفحص.'
                     : 'No real signals match filter — signals populate automatically when scans detect qualifying setups.'}
@@ -384,7 +384,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
               ) : (
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-[#1E2D47] text-slate-400">
+                    <tr className="border-b border-[#DCE4EF] text-slate-500">
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'العملة' : 'Pair'}</th>
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
                       <th className="py-3 px-4 text-end font-medium">{isAr ? 'التقييم' : 'Score'}</th>
@@ -397,19 +397,19 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                       <tr
                         key={s.id}
                         onClick={() => openSignalDetail(s.id)}
-                        className="border-b border-[#1E2D47]/60 last:border-0 hover:bg-[#101A2E] cursor-pointer"
+                        className="border-b border-[#DCE4EF]/60 last:border-0 hover:bg-[#101A2E] cursor-pointer"
                       >
                         <td className="py-2.5 px-4">
-                          <div className="font-semibold text-white">{s.symbol}</div>
+                          <div className="font-semibold text-slate-900">{s.symbol}</div>
                           <div className="text-[11px] text-slate-500 font-mono">
                             {s.timeframe} · {formatDateTime(s.detectedAt, lang)}
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 text-slate-300">{s.strategyId}</td>
-                        <td className="py-2.5 px-4 text-end font-mono tabular-nums text-[#F0B90B] font-semibold">
+                        <td className="py-2.5 px-4 text-slate-600">{s.strategyId}</td>
+                        <td className="py-2.5 px-4 text-end font-mono tabular-nums text-[#C58B16] font-semibold">
                           {s.score}
                         </td>
-                        <td className="py-2.5 px-4 font-medium text-slate-200">{s.status}</td>
+                        <td className="py-2.5 px-4 font-medium text-slate-700">{s.status}</td>
                         <td
                           className="py-2.5 px-4 text-end"
                           onClick={(e) => e.stopPropagation()}
@@ -431,7 +431,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                                 type="button"
                                 onClick={() => handleHide(s)}
                                 title={isAr ? 'إخفاء للمراجعة' : 'Hide to review'}
-                                className="px-2 py-1 rounded border border-[#1E2D47] text-slate-300 hover:text-amber-300"
+                                className="px-2 py-1 rounded border border-[#DCE4EF] text-slate-600 hover:text-amber-300"
                               >
                                 <EyeOff className="w-3 h-3" />
                               </button>
@@ -441,7 +441,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                                 type="button"
                                 onClick={() => handleArchive(s)}
                                 title={isAr ? 'أرشفة' : 'Archive'}
-                                className="px-2 py-1 rounded border border-[#1E2D47] text-slate-400 hover:text-white"
+                                className="px-2 py-1 rounded border border-[#DCE4EF] text-slate-500 hover:text-slate-900"
                               >
                                 <Archive className="w-3 h-3" />
                               </button>
@@ -457,18 +457,18 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
           </div>
 
           {selectedDetail && (
-            <div className="xl:col-span-5 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4 self-start">
-              <div className="flex items-center justify-between border-b border-[#1E2D47] pb-3">
+            <div className="xl:col-span-5 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4 self-start">
+              <div className="flex items-center justify-between border-b border-[#DCE4EF] pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-slate-900">
                     {selectedDetail.signal.symbol} · {selectedDetail.signal.strategyId}
                   </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">{selectedDetail.signal.id}</p>
+                  <p className="text-[11px] text-slate-500 font-mono">{selectedDetail.signal.id}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedDetail(null)}
-                  className="text-xs text-slate-400 hover:text-white"
+                  className="text-xs text-slate-500 hover:text-slate-900"
                 >
                   {isAr ? 'إغلاق' : 'Close'}
                 </button>
@@ -476,11 +476,11 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
 
               <form onSubmit={handleSaveSignalMeta} className="space-y-3 text-xs">
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'الحالة' : 'Lifecycle Status'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'الحالة' : 'Lifecycle Status'}</label>
                   <select
                     value={editStatus}
                     onChange={(e) => setEditStatus(e.target.value as SignalLifecycleStatus)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     <option value="detected">detected</option>
                     <option value="review">review</option>
@@ -494,38 +494,38 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'عنوان مخصص للأعضاء' : 'Custom Member Title'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'عنوان مخصص للأعضاء' : 'Custom Member Title'}</label>
                   <input
                     type="text"
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder={selectedDetail.signal.symbol}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'ملاحظة داخلية (للإدارة فقط)' : 'Internal Admin Note'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'ملاحظة داخلية (للإدارة فقط)' : 'Internal Admin Note'}</label>
                   <input
                     type="text"
                     value={editNote}
                     onChange={(e) => setEditNote(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   />
                 </div>
 
-                <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={editFullDetails}
                     onChange={(e) => setEditFullDetails(e.target.checked)}
-                    className="accent-[#F0B90B]"
+                    className="accent-[#C58B16]"
                   />
                   <span>{isAr ? 'إظهار الأهداف ووقف الخسارة للأعضاء' : 'Show full TP/SL details to members'}</span>
                 </label>
 
                 <div>
-                  <div className="text-slate-300 mb-1">{isAr ? 'المجموعات المسموح لها' : 'Visible Groups'}</div>
+                  <div className="text-slate-600 mb-1">{isAr ? 'المجموعات المسموح لها' : 'Visible Groups'}</div>
                   <div className="flex flex-wrap gap-2">
                     {groups.map((g) => {
                       const active = editGroupIds.includes(g.id);
@@ -540,8 +540,8 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                           }
                           className={`px-2.5 py-1 rounded border text-[11px] ${
                             active
-                              ? 'bg-[#F0B90B]/15 border-[#F0B90B]/50 text-[#F0B90B]'
-                              : 'bg-[#060A13] border-[#1E2D47] text-slate-400'
+                              ? 'bg-[#C58B16]/15 border-[#C58B16]/50 text-[#C58B16]'
+                              : 'bg-[#F3F6FB] border-[#DCE4EF] text-slate-500'
                           }`}
                         >
                           {g.name}
@@ -553,7 +553,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
 
                 <button
                   type="submit"
-                  className="w-full py-2 px-4 rounded-lg bg-[#F0B90B] text-[#060A13] font-semibold inline-flex items-center justify-center gap-1.5"
+                  className="w-full py-2 px-4 rounded-lg bg-[#C58B16] text-[#F3F6FB] font-semibold inline-flex items-center justify-center gap-1.5"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{isAr ? 'حفظ التغييرات' : 'Save Signal Changes'}</span>
@@ -561,14 +561,14 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
               </form>
 
               {/* Events Timeline */}
-              <div className="border-t border-[#1E2D47] pt-3 space-y-2">
-                <div className="text-xs font-semibold text-white">
+              <div className="border-t border-[#DCE4EF] pt-3 space-y-2">
+                <div className="text-xs font-semibold text-slate-900">
                   {isAr ? 'سجل أحداث الإشارة' : 'Signal Events Timeline'}
                 </div>
                 <div className="max-h-48 overflow-y-auto space-y-1.5 text-[11px]">
                   {selectedDetail.events.map((ev) => (
-                    <div key={ev.id} className="p-2 rounded bg-[#060A13] border border-[#1E2D47] flex justify-between gap-2">
-                      <span className="text-slate-200">
+                    <div key={ev.id} className="p-2 rounded bg-[#F3F6FB] border border-[#DCE4EF] flex justify-between gap-2">
+                      <span className="text-slate-700">
                         {ev.eventType} ({ev.previousStatus || '—'} → {ev.newStatus})
                       </span>
                       <span className="font-mono text-slate-500">
