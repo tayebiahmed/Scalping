@@ -217,6 +217,8 @@ export default function App() {
   const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioState>(() =>
     createInitialPaperPortfolio()
   );
+  const paperPortfolioRef = useRef(paperPortfolio);
+  useEffect(() => { paperPortfolioRef.current = paperPortfolio; }, [paperPortfolio]);
   const [paperStats, setPaperStats] = useState<PaperPortfolioStats>(() =>
     computePaperPortfolioStats(createInitialPaperPortfolio())
   );
@@ -557,11 +559,21 @@ export default function App() {
       }
 
       if (paperRes.ok && paperRes.data?.portfolio) {
-        setPaperPortfolio(paperRes.data.portfolio);
-        setPaperStats(
-          paperRes.data.stats ||
-            computePaperPortfolioStats(paperRes.data.portfolio)
-        );
+        const incoming = paperRes.data.portfolio as PaperPortfolioState;
+        const previous = paperPortfolioRef.current;
+        // Merge by stable position ID. Polling may return a partial/stale snapshot;
+        // never let it erase trades already seen by this browser session.
+        const positionsById = new Map(previous.positions.map((position) => [position.id, position]));
+        for (const position of incoming.positions) positionsById.set(position.id, position);
+        const merged: PaperPortfolioState = {
+          ...incoming,
+          positions: [...positionsById.values()]
+            .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt))
+            .slice(0, 150),
+        };
+        paperPortfolioRef.current = merged;
+        setPaperPortfolio(merged);
+        setPaperStats(computePaperPortfolioStats(merged));
       }
     } catch {
       // Handled by diagnostics display

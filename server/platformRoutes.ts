@@ -713,12 +713,16 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         return;
       }
 
-      // Compare three real, distinct engines. The early-detection engine is intentionally
+      // Compare seven existing, distinct strategy engines. The early-detection engine is intentionally
       // excluded until this lab has a genuinely separate higher-timeframe confirmation series.
       const plans = [
-        { id: 'scalping', labelAr: 'سكالبينغ أساسي', labelEn: 'Core Scalping', strategy: 'scalping' as BacktestStrategyId, holdingBars: 6, minScore: 70 },
-        { id: 'scalping_explosion', labelAr: 'سكالبينغ انفجاري', labelEn: 'Scalping Explosion', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
-        { id: 'pre_explosion', labelAr: 'ما قبل الانفجار', labelEn: 'Pre-Explosion', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 78 },
+        { id: 'scalping', labelAr: 'سكالبينغ أساسي', labelEn: 'Core Scalping', categoryAr: 'قصير جداً', strategy: 'scalping' as BacktestStrategyId, holdingBars: 6, minScore: 70 },
+        { id: 'scalping_explosion', labelAr: 'سكالبينغ انفجاري', labelEn: 'Scalping Explosion', categoryAr: 'قصير جداً', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
+        { id: 'pre_explosion', labelAr: 'ما قبل الانفجار', labelEn: 'Pre-Explosion', categoryAr: 'قصير جداً', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 78 },
+        { id: 'breakout', labelAr: 'اختراق مؤكد', labelEn: 'Breakout Confirmation', categoryAr: 'زخم / اختراق', strategy: 'breakout' as BacktestStrategyId, holdingBars: 12, minScore: 70 },
+        { id: 'pre_breakout', labelAr: 'ما قبل الاختراق', labelEn: 'Pre-Breakout', categoryAr: 'زخم / اختراق', strategy: 'preBreakout' as BacktestStrategyId, holdingBars: 12, minScore: 70 },
+        { id: 'momentum', labelAr: 'استمرار الزخم', labelEn: 'Momentum Continuation', categoryAr: 'اتجاه / زخم', strategy: 'momentum' as BacktestStrategyId, holdingBars: 12, minScore: 68 },
+        { id: 'explosion', labelAr: 'اندفاع سعري', labelEn: 'Volatility Expansion', categoryAr: 'اتجاه / زخم', strategy: 'explosion' as BacktestStrategyId, holdingBars: 12, minScore: 72 },
       ];
       const runs = usable.flatMap(({ timeframe, candles }) => plans.map((plan) => {
         const base = { symbol, timeframe, lookbackBars: candles.length, feePct: 0.1, slippagePct: 0.05 };
@@ -755,6 +759,8 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
           strategy: plan.strategy,
           timeframe,
           minScore: plan.minScore,
+          holdingBars: plan.holdingBars,
+          categoryAr: plan.categoryAr,
           summary,
           record,
           sampleSufficient: summary.signalCount >= 30,
