@@ -1019,7 +1019,7 @@ export class PlatformStore {
 
     // Environment credentials are used only to bootstrap the very first admin.
     // Never overwrite an existing administrator's credentials during startup.
-    if ((!envUser && !envEmail) || !envPass || envPass.length < 8) {
+    if ((!envUser && !envEmail) || !envPass || envPass.length < 6) {
       return;
     }
 
