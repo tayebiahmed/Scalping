@@ -139,7 +139,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-bold text-white">Strategy Lab · مختبر الاستراتيجيات</h3>
-            <p className="mt-1 text-xs text-slate-400">اختبار تاريخي مستقل لثلاثة مسارات على شموع باينانس المغلقة فقط. لا توجد أوامر تداول حقيقية.</p>
+            <p className="mt-1 text-xs text-slate-400">اختبار تاريخي مستقل على فريمات السكالبينج 3m و5m و15m فقط، باستخدام شموع باينانس المغلقة. محاكاة افتراضية فقط.</p>
           </div>
           <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">محاكاة فقط · Read-only</span>
         </div>
@@ -151,7 +151,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           <label className="space-y-1 text-xs text-slate-400">
             <span>الإطار الزمني</span>
             <select value={labTimeframe} onChange={(e) => setLabTimeframe(e.target.value)} className="w-full rounded-lg border border-[#34445E] bg-[#08111F] px-3 py-2 text-sm text-white">
-              {['1m','3m','5m','15m','30m','1h','4h','1d'].map((tf) => <option key={tf} value={tf}>{tf}</option>)}
+              {['3m','5m','15m'].map((tf) => <option key={tf} value={tf}>{tf}</option>)}
             </select>
           </label>
           <div className="flex items-end">
