@@ -22,6 +22,50 @@ import type {
   IndicatorSnapshot,
 } from './types.ts';
 
+
+const TIMEFRAME_MS: Partial<Record<Timeframe, number>> = {
+  '1m': 60_000,
+  '3m': 180_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '2h': 7_200_000,
+  '4h': 14_400_000,
+  '6h': 21_600_000,
+  '12h': 43_200_000,
+  '1d': 86_400_000,
+};
+
+/**
+ * Calculates a true rolling 24-hour quote volume from historical candles.
+ * Returns null when the supplied history does not cover the full 24-hour window.
+ */
+export function calculateRollingQuoteVolume24h(
+  candles: Candle[],
+  timeframe: Timeframe
+): number | null {
+  const intervalMs = TIMEFRAME_MS[timeframe];
+  const last = candles[candles.length - 1];
+  if (!intervalMs || !last || candles.length === 0) return null;
+
+  const windowStart = last.closeTime - 86_400_000;
+  const windowCandles = candles.filter((c) => c.closeTime > windowStart);
+  const expectedBars = Math.floor(86_400_000 / intervalMs);
+  if (
+    windowCandles.length < expectedBars ||
+    windowCandles[0].openTime > windowStart + intervalMs
+  ) {
+    return null;
+  }
+
+  const quoteVolume = windowCandles.reduce(
+    (sum, candle) => sum + (candle.quoteVol ?? candle.v * candle.c),
+    0
+  );
+  return Number.isFinite(quoteVolume) && quoteVolume > 0 ? quoteVolume : null;
+}
+
 function classifyBarRegime(
   ind: IndicatorSnapshot
 ): 'bullish' | 'bearish' | 'ranging' {
@@ -116,6 +160,7 @@ export function runBacktest(
   const trades: BacktestSignalTrade[] = [];
   const rawReturns: number[] = [];
   let lastSignalIdx = -999;
+  let lastExitIdx = -1;
   const cooldownBars = Math.max(2, Math.floor(holdingBars / 2));
 
   const expCfg: ExplosionConfig = {
@@ -128,7 +173,8 @@ export function runBacktest(
   };
 
   for (let i = warmup; i <= endIdx; i++) {
-    if (i - lastSignalIdx < cooldownBars) continue;
+    // One virtual position at a time: the next entry cannot precede the prior exit.
+    if (i < lastExitIdx || i - lastSignalIdx < cooldownBars) continue;
 
     // Zero look-ahead slice: strictly up to bar i (closed candle)
     const slice = candles.slice(0, i + 1);
@@ -147,13 +193,14 @@ export function runBacktest(
     let classification = '';
 
     if (config.strategy === 'preExplosion') {
-      const approxQuoteVol =
-        slice.slice(-24).reduce((s, c) => s + (c.quoteVol ?? c.v * c.c), 0) ||
-        5_000_000;
+      const quoteVolume24h = calculateRollingQuoteVolume24h(slice, config.timeframe);
+      // Do not fabricate 24h liquidity from 24 bars or use current live ticker data
+      // inside a historical bar. Insufficient 24h history means no valid signal.
+      if (quoteVolume24h === null) continue;
       const res = evaluatePreExplosionEngine({
         candles: slice,
         primaryTf: config.timeframe,
-        quoteVolume24h: approxQuoteVol,
+        quoteVolume24h,
         primaryInd: ind,
         nowMs: slice[slice.length - 1].closeTime,
       });
@@ -220,6 +267,7 @@ export function runBacktest(
     }
 
     let exitPrice = candles[i + holdingBars].c;
+    let exitIndex = i + holdingBars;
     let exitReason: BacktestSignalTrade['exitReason'] = 'horizon';
     let intrabarAmbiguousConservativeSl = false;
     let maxHigh = entryPrice;
@@ -235,18 +283,23 @@ export function runBacktest(
 
       // Conservative tie-breaker: when both SL & TP fall inside the same bar range, assume SL hit first
       if (hitSl && hitTp) {
-        exitPrice = stopLossPrice!;
+        exitPrice = bar.o <= stopLossPrice! ? bar.o : stopLossPrice!;
+        exitIndex = j;
         exitReason = 'sl';
         intrabarAmbiguousConservativeSl = true;
         break;
       }
       if (hitSl) {
-        exitPrice = stopLossPrice!;
+        // Stop-market gap: if the bar opens beyond the stop, use the worse open fill.
+        exitPrice = bar.o <= stopLossPrice! ? bar.o : stopLossPrice!;
+        exitIndex = j;
         exitReason = 'sl';
         break;
       }
       if (hitTp) {
-        exitPrice = takeProfitPrice!;
+        // A favorable gap through a resting limit target receives the better opening price.
+        exitPrice = bar.o >= takeProfitPrice! ? bar.o : takeProfitPrice!;
+        exitIndex = j;
         exitReason = 'tp';
         break;
       }
@@ -257,14 +310,15 @@ export function runBacktest(
     const maxFavorablePct = ((maxHigh - entryPrice) / entryPrice) * 100;
     const maxAdversePct = ((minLow - entryPrice) / entryPrice) * 100;
 
-    // Condition met: TP reached, net positive return, or favorable expansion >= +1.0% net of fees
-    const conditionMet =
-      exitReason === 'tp' || maxFavorablePct - roundTripCostPct >= 1.0;
+    // A trade is successful only when the realized net return is positive.
+    // Favorable excursion (MFE) is diagnostic and must never count as a win.
+    const conditionMet = netReturnPct > 0;
 
     rawReturns.push(rawReturnPct);
     trades.push({
       index: i,
-      time: candles[i].openTime,
+      exitIndex,
+      time: entryCandle.openTime,
       entryPrice,
       exitPrice,
       stopLossPrice,
@@ -282,6 +336,7 @@ export function runBacktest(
       marketRegime: classifyBarRegime(ind),
     });
     lastSignalIdx = i;
+    lastExitIdx = exitIndex;
   }
 
   const signalCount = trades.length;
