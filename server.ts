@@ -12,6 +12,7 @@ import { ALL_TIMEFRAMES } from './src/engine/types.ts';
 import type {
   BacktestConfig,
   Candle,
+  PaperPortfolioConfig,
   ConnectionDiagnostics,
   ScannerSettings,
   TelegramCardTheme,
@@ -834,7 +835,7 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
 
 app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const body = req.body || {};
-  const patch: Record<string, number | boolean> = {};
+  const patch: Partial<PaperPortfolioConfig> = {};
 
   if (body.startingBalanceUsd !== undefined) {
     const val = Number(body.startingBalanceUsd);
