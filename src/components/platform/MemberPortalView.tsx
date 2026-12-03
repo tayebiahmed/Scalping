@@ -1213,16 +1213,34 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setMemberCardStyle((current) => current === 'glow' ? 'compact' : 'glow')}
-            aria-pressed={memberCardStyle === 'compact'}
-            title={isAr ? 'التبديل بين مظهرَي بطاقات الإشارات' : 'Switch signal card style'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-[#2A3858] bg-[#111C33] text-slate-200 hover:border-[#38D6C5]/50 whitespace-nowrap shrink-0"
+          <div
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[#2A3858] bg-[#111C33] shrink-0"
+            role="group"
+            aria-label={isAr ? 'اختيار مظهر الإشارات' : 'Choose signal appearance'}
           >
-            {memberCardStyle === 'glow' ? <List className="w-3.5 h-3.5 text-[#38D6C5]" /> : <LayoutGrid className="w-3.5 h-3.5 text-[#38D6C5]" />}
-            <span>{isAr ? (memberCardStyle === 'glow' ? 'المظهر الفاخر' : 'المظهر المؤسسي') : (memberCardStyle === 'glow' ? 'Premium style' : 'Institutional style')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setMemberCardStyle('glow')}
+              aria-pressed={memberCardStyle === 'glow'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
+                memberCardStyle === 'glow' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>{isAr ? 'فاخر' : 'Premium'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMemberCardStyle('compact')}
+              aria-pressed={memberCardStyle === 'compact'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
+                memberCardStyle === 'compact' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>{isAr ? 'مؤسسي' : 'Compact'}</span>
+            </button>
+          </div>
 
           <button
             type="button"
