@@ -3,6 +3,7 @@ name: Validate
 on:
   push:
     branches:
+      - main
       - feature/postgresql-platform-persistence
       - feature/admin-paper-trading
   pull_request:

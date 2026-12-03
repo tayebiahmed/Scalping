@@ -81,8 +81,14 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
     setBusy(true);
     setError(null);
     setFeedback(null);
-    // Ensure latest draft edits are saved before publish
-    await platformApi.saveMemberPageDraft(draft);
+    // Publish only after the latest draft is durably saved.
+    const saved = await platformApi.saveMemberPageDraft(draft);
+    if (!saved.ok || !saved.data?.record) {
+      setBusy(false);
+      setError(saved.error || (isAr ? 'تعذر حفظ المسودة قبل النشر' : 'Could not save the latest draft before publishing'));
+      return;
+    }
+    setRecord(saved.data.record);
     const res = await platformApi.publishMemberPage(
       publishNote.trim() || (isAr ? 'نشر تحديث صفحة الأعضاء' : 'Published portal update')
     );
