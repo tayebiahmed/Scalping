@@ -60,8 +60,25 @@ export function openPaperPosition(
   const sym = input.symbol.trim().toUpperCase();
   const nowMs = input.nowMs ?? Date.now();
 
-  if (!sym || !Number.isFinite(input.entryPrice) || input.entryPrice <= 0) {
-    return { ok: false, reason: 'Invalid symbol or entry price', portfolio };
+  if (
+    !sym ||
+    !Number.isFinite(input.entryPrice) ||
+    input.entryPrice <= 0 ||
+    !Number.isFinite(input.stopLoss) ||
+    input.stopLoss <= 0 ||
+    input.stopLoss >= input.entryPrice ||
+    !Number.isFinite(input.tp1) ||
+    input.tp1 <= input.entryPrice ||
+    !Number.isFinite(input.tp2) ||
+    input.tp2 <= input.tp1 ||
+    !Number.isFinite(input.tp3) ||
+    input.tp3 <= input.tp2
+  ) {
+    return {
+      ok: false,
+      reason: 'A valid entry, stop-loss, and ascending TP1/TP2/TP3 levels are required',
+      portfolio,
+    };
   }
 
   const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
@@ -84,13 +101,6 @@ export function openPaperPosition(
 
   const entryFeeUsd = Number((notionalUsd * feeRate).toFixed(4));
   const initialQty = notionalUsd / input.entryPrice;
-  const safeSl =
-    input.stopLoss > 0 && input.stopLoss < input.entryPrice
-      ? input.stopLoss
-      : input.entryPrice * 0.965;
-  const safeTp1 = input.tp1 > input.entryPrice ? input.tp1 : input.entryPrice * 1.03;
-  const safeTp2 = input.tp2 > safeTp1 ? input.tp2 : safeTp1 * 1.025;
-  const safeTp3 = input.tp3 > safeTp2 ? input.tp3 : safeTp2 * 1.035;
 
   const position: PaperTradePosition = {
     id: `paper-${sym}-${nowMs}`,
@@ -103,11 +113,11 @@ export function openPaperPosition(
     initialQty,
     remainingQty: initialQty,
     initialNotionalUsd: notionalUsd,
-    stopLoss: safeSl,
-    currentStopLoss: safeSl,
-    tp1: safeTp1,
-    tp2: safeTp2,
-    tp3: safeTp3,
+    stopLoss: input.stopLoss,
+    currentStopLoss: input.stopLoss,
+    tp1: input.tp1,
+    tp2: input.tp2,
+    tp3: input.tp3,
     tp1Hit: false,
     tp2Hit: false,
     tp3Hit: false,
