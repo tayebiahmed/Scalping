@@ -18,6 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
+import type { PaperPortfolioConfig, PaperPortfolioState, PaperPortfolioStats, Timeframe } from '../../engine/types.ts';
+import { PaperPortfolioView } from '../PaperPortfolioView.tsx';
 import type { Language } from '../../i18n.ts';
 import { t } from '../../i18n.ts';
 import { AdminMarketsAndSignalsView } from './AdminMarketsAndSignalsView.tsx';
@@ -32,6 +34,7 @@ export type AdminConsolePageId =
   | 'adminSignals'
   | 'adminMemberPage'
   | 'adminStrategyIntel'
+  | 'adminPaperTrading'
   | 'adminDemo'
   | 'adminAudit'
   | 'adminData'
@@ -46,6 +49,12 @@ interface AdminConsoleShellProps {
   onOpenScanner: () => void;
   onOpenMemberPortal: () => void;
   onLogout: () => void;
+  paperPortfolio: PaperPortfolioState;
+  paperStats: PaperPortfolioStats;
+  onUpdatePaperConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<void>;
+  onClosePaperPosition: (id: string) => Promise<void>;
+  onResetPaperPortfolio: (startingBalanceUsd?: number) => Promise<void>;
+  onOpenPaperChart: (symbol: string, tf?: Timeframe) => void;
 }
 
 export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
@@ -57,6 +66,12 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
   onOpenScanner,
   onOpenMemberPortal,
   onLogout,
+  paperPortfolio,
+  paperStats,
+  onUpdatePaperConfig,
+  onClosePaperPosition,
+  onResetPaperPortfolio,
+  onOpenPaperChart,
 }) => {
   const isAr = lang === 'ar';
   const dict = t(lang);
@@ -83,6 +98,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
       items: [
         { id: 'adminMemberPage', label: dict.navAdminMemberPage, icon: LayoutTemplate },
         { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel, icon: BarChart3 },
+        { id: 'adminPaperTrading', label: isAr ? 'التداول الافتراضي' : 'Paper Trading', icon: FlaskConical },
       ],
     },
     {
@@ -104,6 +120,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
     { id: 'adminSignals', label: dict.navAdminSignals },
     { id: 'adminMemberPage', label: dict.navAdminMemberPage },
     { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel },
+    { id: 'adminPaperTrading', label: isAr ? 'التداول الافتراضي' : 'Paper Trading' },
   ];
 
   return (
@@ -315,6 +332,18 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           )}
           {activePage === 'adminStrategyIntel' && (
             <AdminStrategyIntelligenceView lang={lang} />
+          )}
+          {activePage === 'adminPaperTrading' && (
+            <PaperPortfolioView
+              portfolio={paperPortfolio}
+              stats={paperStats}
+              lang={lang}
+              onUpdateConfig={onUpdatePaperConfig}
+              onClosePosition={onClosePaperPosition}
+              onResetPortfolio={onResetPaperPortfolio}
+              onOpenChart={onOpenPaperChart}
+              onGoToRadar={onOpenScanner}
+            />
           )}
           {activePage === 'adminDemo' && (
             <AdminPlatformOpsView lang={lang} initialTab="demo" />
