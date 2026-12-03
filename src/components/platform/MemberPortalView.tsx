@@ -50,14 +50,14 @@ type RailTabId = 'radar' | 'early' | 'breakout' | 'scalping' | 'strong' | 'histo
 
 function formatStatusLabel(status: SignalLifecycleStatus, isAr: boolean): { label: string; tone: string } {
   const map: Record<SignalLifecycleStatus, { ar: string; en: string; tone: string }> = {
-    detected: { ar: 'مكتشفة', en: 'Detected', tone: 'text-slate-300' },
-    review: { ar: 'قيد المراجعة', en: 'In Review', tone: 'text-amber-300' },
-    published: { ar: 'منشورة', en: 'Published', tone: 'text-emerald-400' },
-    active: { ar: 'نشطة الآن', en: 'Active', tone: 'text-emerald-400' },
-    weakened: { ar: 'ضعف الزخم', en: 'Weakened', tone: 'text-amber-400' },
-    expired: { ar: 'منتهية', en: 'Expired', tone: 'text-slate-400' },
-    invalidated: { ar: 'ملغاة فنياً', en: 'Invalidated', tone: 'text-rose-400' },
-    archived: { ar: 'مؤرشفة', en: 'Archived', tone: 'text-slate-500' },
+    detected: { ar: 'مكتشفة', en: 'Detected', tone: 'text-slate-600' },
+    review: { ar: 'قيد المراجعة', en: 'In Review', tone: 'text-amber-700' },
+    published: { ar: 'منشورة', en: 'Published', tone: 'text-emerald-700' },
+    active: { ar: 'نشطة الآن', en: 'Active', tone: 'text-emerald-700' },
+    weakened: { ar: 'ضعف الزخم', en: 'Weakened', tone: 'text-amber-700' },
+    expired: { ar: 'منتهية', en: 'Expired', tone: 'text-slate-600' },
+    invalidated: { ar: 'ملغاة فنياً', en: 'Invalidated', tone: 'text-rose-700' },
+    archived: { ar: 'مؤرشفة', en: 'Archived', tone: 'text-slate-600' },
   };
   const found = map[status] || map.published;
   return { label: isAr ? found.ar : found.en, tone: found.tone };
@@ -82,33 +82,33 @@ function getStrategyStageBadge(strategyId: string, isAr: boolean): { tag: string
     case 'preBreakout':
       return {
         tag: isAr ? 'PRE-BREAKOUT' : 'PRE-BREAKOUT',
-        cls: 'border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6]',
+        cls: 'border-teal-200 bg-teal-50 text-teal-800',
       };
     case 'earlyDetection':
       return {
         tag: isAr ? 'EARLY RADAR' : 'EARLY RADAR',
-        cls: 'border-sky-400/45 bg-sky-500/10 text-sky-300',
+        cls: 'border-sky-200 bg-sky-50 text-sky-800',
       };
     case 'breakout':
       return {
         tag: isAr ? 'BREAKOUT' : 'BREAKOUT',
-        cls: 'border-[#38D6C5]/60 bg-[#38D6C5]/15 text-[#38D6C5]',
+        cls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
       };
     case 'scalpingExplosion':
     case 'scalping':
       return {
         tag: isAr ? 'SCALPING' : 'SCALPING',
-        cls: 'border-[#A78BFA]/50 bg-[#A78BFA]/10 text-[#A78BFA]',
+        cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     case 'momentum':
       return {
         tag: isAr ? 'MOMENTUM' : 'MOMENTUM',
-        cls: 'border-[#A78BFA]/45 bg-[#A78BFA]/10 text-[#C4B5FD]',
+        cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     default:
       return {
         tag: strategyId.toUpperCase().slice(0, 14),
-        cls: 'border-cyan-400/40 bg-cyan-500/10 text-cyan-300',
+        cls: 'border-cyan-200 bg-cyan-50 text-cyan-800',
       };
   }
 }
@@ -160,7 +160,7 @@ const ScoreGaugeSvg: React.FC<{ score: number; size?: 'sm' | 'md' }> = ({
     return (
       <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
         <svg viewBox="0 0 36 36" className="w-9 h-9 -rotate-90">
-          <circle cx="18" cy="18" r={r} fill="none" stroke="#132A34" strokeWidth="3" />
+          <circle cx="18" cy="18" r={r} fill="none" stroke="#E2E8F0" strokeWidth="3" />
           <circle
             cx="18"
             cy="18"
@@ -187,7 +187,7 @@ const ScoreGaugeSvg: React.FC<{ score: number; size?: 'sm' | 'md' }> = ({
   return (
     <div className="relative w-24 h-24 flex items-center justify-center shrink-0 mx-auto">
       <svg viewBox="0 0 92 92" className="w-24 h-24 -rotate-90">
-        <circle cx="46" cy="46" r={r} fill="none" stroke="#122831" strokeWidth="7" />
+        <circle cx="46" cy="46" r={r} fill="none" stroke="#E2E8F0" strokeWidth="7" />
         <circle
           cx="46"
           cy="46"
@@ -901,7 +901,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className="group relative cursor-pointer overflow-hidden rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(56,214,197,0.13),transparent_42%),linear-gradient(145deg,#172442,#090F20)] border border-[#3A4D76] hover:border-[#5CE6D6]/75 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_18px_48px_rgba(0,0,0,0.34)] hover:shadow-[0_20px_56px_rgba(56,214,197,0.16)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-[#5CE6D6]/70 before:to-transparent"
+        className="group relative cursor-pointer overflow-hidden rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent"
       >
         {/* Top Row: Coin + Title + Stage Tag */}
         <div className="relative flex flex-wrap items-center justify-between gap-3">
@@ -909,14 +909,14 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <CoinEmblem baseAsset={sig.baseAsset} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight truncate">
+                <h3 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight truncate">
                   {sig.customTitle || `${sig.baseAsset}/USDT`}
                 </h3>
                 {el.showSignalStatus && (
                   <span className={`text-[11px] font-medium ${st.tone}`}>· {st.label}</span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#38D6C5]" aria-hidden="true" />
                 <span>
                   BINANCE SPOT · {sig.timeframe}
@@ -946,10 +946,10 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           <div className={`${isMobilePreview ? '' : 'md:col-span-4'} space-y-2.5`}>
             {el.showEntryZone && entryVal !== null && entryVal !== undefined && (
               <div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-slate-500">
                   {isAr ? 'السعر وقت الإشارة' : 'Signal Entry'}
                 </div>
-                <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white mt-0.5">
+                <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-950 mt-0.5">
                   ${formatPrice(entryVal)}
                 </div>
               </div>
@@ -957,17 +957,17 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
             {el.showSignalPrice && currentVal !== null && (
               <div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-slate-500">
                   {isAr ? 'السعر الحالي' : 'Current Price'}
                 </div>
                 <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
-                  <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-white">
+                  <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900">
                     ${formatPrice(currentVal)}
                   </span>
                   {typeof liveDeltaPct === 'number' && Number.isFinite(liveDeltaPct) && (
                     <span
                       className={`text-xs font-bold font-mono tabular-nums ${
-                        liveDeltaPct >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
+                        liveDeltaPct >= 0 ? 'text-emerald-700' : 'text-rose-600'
                       }`}
                     >
                       {liveDeltaPct >= 0 ? '▲' : '▼'} {formatPct(liveDeltaPct)}
@@ -980,27 +980,27 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.tp2 || snap.tp3 || snap.stopLoss) && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px] font-mono tabular-nums text-slate-300">
                 {snap.tp1 && (
-                  <span className="rounded-xl bg-gradient-to-br from-emerald-500/[0.16] to-emerald-500/[0.04] border border-emerald-400/25 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
+                  <span className="rounded-xl bg-gradient-to-br from-emerald-50 to-white border border-emerald-200 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
                     <span className="text-slate-500">TP1</span>
-                    <span className="text-emerald-300 font-bold">${formatPrice(snap.tp1)}</span>
+                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp1)}</span>
                   </span>
                 )}
                 {snap.tp2 && (
-                  <span className="rounded-lg bg-emerald-500/[0.07] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                  <span className="rounded-lg bg-emerald-50 border border-emerald-100 px-2.5 py-2 flex flex-col gap-1">
                     <span className="text-slate-500">TP2</span>
-                    <span className="text-emerald-200 font-bold">${formatPrice(snap.tp2)}</span>
+                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp2)}</span>
                   </span>
                 )}
                 {snap.tp3 && (
-                  <span className="rounded-lg bg-emerald-500/[0.06] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                  <span className="rounded-lg bg-emerald-50/70 border border-emerald-100 px-2.5 py-2 flex flex-col gap-1">
                     <span className="text-slate-500">TP3</span>
-                    <span className="text-emerald-100 font-bold">${formatPrice(snap.tp3)}</span>
+                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp3)}</span>
                   </span>
                 )}
                 {snap.stopLoss && (
-                  <span className="rounded-xl bg-gradient-to-br from-rose-500/[0.16] to-rose-500/[0.04] border border-rose-400/25 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
+                  <span className="rounded-xl bg-gradient-to-br from-rose-50 to-white border border-rose-200 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
                     <span className="text-slate-500">SL</span>
-                    <span className="text-rose-300 font-bold">${formatPrice(snap.stopLoss)}</span>
+                    <span className="text-rose-700 font-bold">${formatPrice(snap.stopLoss)}</span>
                   </span>
                 )}
               </div>
@@ -1021,15 +1021,15 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         {/* Indicators Strip: RSI · Volume · MACD */}
         {el.showIndicatorDetails &&
           (snap.rsi !== undefined || snap.volumeRatio20 !== undefined || snap.macdHistogram !== undefined) && (
-            <div className="rounded-xl bg-black/20 border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               {el.showRsi && snap.rsi !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-700 flex items-center justify-center text-[10px]">
                     <Activity className="w-3 h-3" />
                   </span>
                   <div>
                     <div className="text-[10px] text-slate-500 leading-none">RSI</div>
-                    <div className="font-mono tabular-nums font-bold text-white mt-0.5">
+                    <div className="font-mono tabular-nums font-bold text-slate-900 mt-0.5">
                       {snap.rsi.toFixed(1)}
                     </div>
                   </div>
@@ -1038,12 +1038,12 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
               {el.showVolume && snap.volumeRatio20 !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-700 flex items-center justify-center text-[10px]">
                     <TrendingUp className="w-3 h-3" />
                   </span>
                   <div>
                     <div className="text-[10px] text-slate-500 leading-none">Volume</div>
-                    <div className="font-mono tabular-nums font-bold text-white mt-0.5">
+                    <div className="font-mono tabular-nums font-bold text-slate-900 mt-0.5">
                       {snap.volumeRatio20.toFixed(2)}x
                     </div>
                   </div>
@@ -1052,7 +1052,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
 
               {el.showMacd && snap.macdHistogram !== undefined && (
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-300 flex items-center justify-center text-[10px]">
+                  <span className="w-6 h-6 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-700 flex items-center justify-center text-[10px]">
                     <BarChart2 className="w-3 h-3" />
                   </span>
                   <div>
@@ -1072,18 +1072,18 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
 
         {/* Rationale + Relative Timestamp */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-white/[0.07] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 border-t border-slate-200 pt-3">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[#A78BFA] shrink-0" aria-hidden="true">
               💡
             </span>
-            <span className="text-slate-400 shrink-0">
+            <span className="text-slate-500 shrink-0">
               {isAr ? 'أسباب الاكتشاف:' : 'Rationale:'}
             </span>
-            <span className="text-slate-200 truncate">{reasonText}</span>
+            <span className="text-slate-800 truncate">{reasonText}</span>
           </div>
           {el.showLastUpdate && (
-            <div className="flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
+            <div className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
               <Clock className="w-3 h-3" />
               <span>{formatRelativeAge(sig.publishedAt || sig.detectedAt, isAr)}</span>
             </div>
@@ -1098,7 +1098,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               e.stopPropagation();
               openDetail(sig);
             }}
-            className="w-full py-2 px-3 rounded-lg bg-[#081A21] hover:bg-[#0D2730] border border-[#14404A] text-[#5CE6D6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 border border-sky-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
           >
             <BarChart2 className="w-3.5 h-3.5" />
             <span>{isAr ? 'تفاصيل التحليل' : 'Analysis Details'}</span>
@@ -1110,7 +1110,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="w-full py-2 px-3 rounded-lg bg-[#16150A] hover:bg-[#23200D] border border-[#A78BFA]/45 text-[#A78BFA] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <span>Binance</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1122,7 +1122,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 e.stopPropagation();
                 openDetail(sig);
               }}
-              className="w-full py-2 px-3 rounded-lg bg-[#111C33] border border-[#14303B] text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              className="w-full py-2 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
             >
               <span>{isAr ? 'عرض الإعداد' : 'View Setup'}</span>
             </button>
@@ -1210,7 +1210,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/admin/users')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#38D6C5]/45 bg-[#38D6C5]/10 text-[#5CE6D6] hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
