@@ -977,18 +977,30 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               </div>
             )}
 
-            {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.stopLoss) && (
+            {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.tp2 || snap.tp3 || snap.stopLoss) && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px] font-mono tabular-nums text-slate-300">
                 {snap.tp1 && (
-                  <span>
-                    <span className="text-slate-500 me-1">TP1</span>
-                    <span className="text-[#10B981]">${formatPrice(snap.tp1)}</span>
+                  <span className="rounded-lg bg-emerald-500/[0.08] border border-emerald-500/20 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP1</span>
+                    <span className="text-emerald-300 font-bold">${formatPrice(snap.tp1)}</span>
+                  </span>
+                )}
+                {snap.tp2 && (
+                  <span className="rounded-lg bg-emerald-500/[0.07] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP2</span>
+                    <span className="text-emerald-200 font-bold">${formatPrice(snap.tp2)}</span>
+                  </span>
+                )}
+                {snap.tp3 && (
+                  <span className="rounded-lg bg-emerald-500/[0.06] border border-emerald-500/15 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">TP3</span>
+                    <span className="text-emerald-100 font-bold">${formatPrice(snap.tp3)}</span>
                   </span>
                 )}
                 {snap.stopLoss && (
-                  <span>
-                    <span className="text-slate-500 me-1">SL</span>
-                    <span className="text-rose-400">${formatPrice(snap.stopLoss)}</span>
+                  <span className="rounded-lg bg-rose-500/[0.07] border border-rose-500/20 px-2.5 py-2 flex flex-col gap-1">
+                    <span className="text-slate-500">SL</span>
+                    <span className="text-rose-300 font-bold">${formatPrice(snap.stopLoss)}</span>
                   </span>
                 )}
               </div>
