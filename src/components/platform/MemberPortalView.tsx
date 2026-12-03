@@ -11,6 +11,8 @@ import {
   Flame,
   Globe,
   Home,
+  LayoutGrid,
+  List,
   LogOut,
   Radar,
   RefreshCw,
@@ -460,6 +462,27 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   const isPreview = Boolean(previewConfig);
   const isMobilePreview = previewViewport === 'mobile';
 
+  type MemberCardStyle = 'glow' | 'compact';
+  const [memberCardStyle, setMemberCardStyle] = useState<MemberCardStyle>(() => {
+    if (typeof window === 'undefined') return 'glow';
+    try {
+      return window.localStorage.getItem(`cryptoscanner:member-card-style:${user.id}`) === 'compact'
+        ? 'compact'
+        : 'glow';
+    } catch {
+      return 'glow';
+    }
+  });
+
+  useEffect(() => {
+    if (isPreview || typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(`cryptoscanner:member-card-style:${user.id}`, memberCardStyle);
+    } catch {
+      // Keep the portal usable when browser storage is unavailable.
+    }
+  }, [memberCardStyle, user.id, isPreview]);
+
   const [config, setConfig] = useState<MemberPageConfig | null>(previewConfig);
   const [strategies, setStrategies] = useState<
     Array<{ strategyKey: string; nameAr: string; nameEn: string; isEnabled: boolean }>
@@ -901,7 +924,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className="group relative cursor-pointer overflow-hidden rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent"
+        className={`group relative cursor-pointer overflow-hidden transition-all duration-300 space-y-4 ${
+          memberCardStyle === 'glow'
+            ? 'rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 p-4 sm:p-5 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent'
+            : 'rounded-xl bg-white border border-slate-200 hover:border-slate-400 p-3 sm:p-4 shadow-sm hover:shadow-md'
+        }`}
       >
         {/* Top Row: Coin + Title + Stage Tag */}
         <div className="relative flex flex-wrap items-center justify-between gap-3">
@@ -1185,6 +1212,35 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
               </span>
             </div>
           )}
+
+          <div
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[#2A3858] bg-[#111C33] shrink-0"
+            role="group"
+            aria-label={isAr ? 'اختيار مظهر الإشارات' : 'Choose signal appearance'}
+          >
+            <button
+              type="button"
+              onClick={() => setMemberCardStyle('glow')}
+              aria-pressed={memberCardStyle === 'glow'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
+                memberCardStyle === 'glow' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>{isAr ? 'فاخر' : 'Premium'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMemberCardStyle('compact')}
+              aria-pressed={memberCardStyle === 'compact'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
+                memberCardStyle === 'compact' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>{isAr ? 'مؤسسي' : 'Compact'}</span>
+            </button>
+          </div>
 
           <button
             type="button"

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { platformDatabase } from './platformDatabase.ts';
+import { closePaperPositionManually, createInitialPaperPortfolio, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
 import type {
   AccountStatus,
@@ -29,7 +30,7 @@ import type {
   StrategyIntelligenceRow,
   StrategyRecommendation,
 } from '../src/engine/platformTypes.ts';
-import type { Timeframe, UnifiedScanResult } from '../src/engine/types.ts';
+import type { PaperPortfolioConfig, PaperPortfolioState, Timeframe, UnifiedScanResult } from '../src/engine/types.ts';
 
 export interface PlatformPersistedState {
   schemaVersion: number;
@@ -47,6 +48,7 @@ export interface PlatformPersistedState {
   platformSettings: PlatformSettings;
   backtestRuns: PlatformBacktestRun[];
   recommendations: StrategyRecommendation[];
+  paperPortfolio: PaperPortfolioState;
 }
 
 const DEFAULT_PLATFORM_DB = path.resolve(process.cwd(), 'data', 'platform-state.json');
@@ -616,6 +618,58 @@ export class PlatformStore {
     if (!platformDatabase) this.ensureEnvAdminSeeded();
   }
 
+  getPaperPortfolio(): PaperPortfolioState {
+    return structuredClone(this.state.paperPortfolio);
+  }
+
+  savePaperPortfolio(next: PaperPortfolioState): PaperPortfolioState {
+    this.state.paperPortfolio = structuredClone(next);
+    this.persist();
+    return this.getPaperPortfolio();
+  }
+
+  openPaperTrade(input: OpenPaperTradeInput) {
+    const result = openPaperPosition(this.state.paperPortfolio, input);
+    if (result.ok) {
+      this.state.paperPortfolio = result.portfolio;
+      this.persist();
+    }
+    return result;
+  }
+
+  closePaperTrade(positionId: string, exitPriceOverride?: number) {
+    const result = closePaperPositionManually(this.state.paperPortfolio, positionId, exitPriceOverride);
+    if (result.ok) {
+      this.state.paperPortfolio = result.portfolio;
+      this.persist();
+    }
+    return result;
+  }
+
+  updatePaperConfig(patch: Partial<PaperPortfolioConfig>): PaperPortfolioState {
+    this.state.paperPortfolio = {
+      ...this.state.paperPortfolio,
+      config: {
+        ...this.state.paperPortfolio.config,
+        ...patch,
+        // Keep automatic entries disabled until Telegram delivery can be verified per signal.
+        autoEnterPreBreakout: false,
+      },
+      updatedAt: Date.now(),
+    };
+    this.persist();
+    return this.getPaperPortfolio();
+  }
+
+  resetPaperPortfolio(configOverride?: Partial<PaperPortfolioConfig>): PaperPortfolioState {
+    this.state.paperPortfolio = createInitialPaperPortfolio({
+      ...this.state.paperPortfolio.config,
+      ...(configOverride || {}),
+    });
+    this.persist();
+    return this.getPaperPortfolio();
+  }
+
   private createDefaults(): PlatformPersistedState {
     const now = Date.now();
     const defaultCfg = createDefaultMemberPageConfig();
@@ -661,6 +715,7 @@ export class PlatformStore {
       platformSettings: createDefaultPlatformSettings(),
       backtestRuns: [],
       recommendations: [],
+      paperPortfolio: createInitialPaperPortfolio(),
     };
   }
 
@@ -696,6 +751,15 @@ export class PlatformStore {
       },
       backtestRuns: Array.isArray(parsed.backtestRuns) ? parsed.backtestRuns : [],
       recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+      paperPortfolio: parsed.paperPortfolio
+        ? {
+            ...createInitialPaperPortfolio(),
+            ...parsed.paperPortfolio,
+            config: { ...DEFAULT_PAPER_CONFIG, ...(parsed.paperPortfolio.config || {}) },
+            positions: Array.isArray(parsed.paperPortfolio.positions) ? parsed.paperPortfolio.positions : [],
+            equityHistory: Array.isArray(parsed.paperPortfolio.equityHistory) ? parsed.paperPortfolio.equityHistory : createInitialPaperPortfolio().equityHistory,
+          }
+        : createInitialPaperPortfolio(),
     };
   }
 

@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feature/postgresql-platform-persistence
+      - feature/admin-paper-trading
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -23,7 +23,7 @@ import type {
   WhaleOverviewItem,
 } from './src/engine/types.ts';
 import { analyzeOrderBookDepth, computeCvdMetrics } from './src/engine/whales.ts';
-import { authMiddleware, verifyCsrfOrigin } from './server/authMiddleware.ts';
+import { authMiddleware, verifyCsrfOrigin, type AuthenticatedRequest } from './server/authMiddleware.ts';
 import { createAuthRouter } from './server/authRoutes.ts';
 import { binanceService } from './server/binanceService.ts';
 import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
@@ -594,8 +594,8 @@ app.delete('/api/outcomes', (_req, res) => {
 });
 
 // Virtual Paper Trading Simulator (100% virtual simulation — no live orders)
-app.get('/api/paper-portfolio', (_req, res) => {
-  const portfolio = storage.getPaperPortfolio();
+app.get('/api/paper-portfolio', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (_req, res) => {
+  const portfolio = platformStore.getPaperPortfolio();
   res.json({
     ok: true,
     portfolio,
@@ -603,7 +603,7 @@ app.get('/api/paper-portfolio', (_req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/open', (req, res) => {
+app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const symbol = String(req.body?.symbol || '')
     .trim()
     .toUpperCase();
@@ -650,30 +650,38 @@ app.post('/api/paper-portfolio/open', (req, res) => {
         ? pe.lifecycle.invalidationLevel
         : refs && refs.stopLoss > 0 && refs.stopLoss < entryPrice
           ? refs.stopLoss
-          : entryPrice * 0.965;
+          : 0;
 
   const tp1 =
     Number.isFinite(rawTp1) && rawTp1 > entryPrice
       ? rawTp1
       : refs && refs.tp1 > entryPrice
         ? refs.tp1
-        : entryPrice * 1.03;
+        : 0;
 
   const tp2 =
     Number.isFinite(rawTp2) && rawTp2 > tp1
       ? rawTp2
       : refs && refs.tp2 > tp1
         ? refs.tp2
-        : tp1 * 1.025;
+        : 0;
 
   const tp3 =
     Number.isFinite(rawTp3) && rawTp3 > tp2
       ? rawTp3
       : refs && refs.tp3 > tp2
         ? refs.tp3
-        : tp2 * 1.035;
+        : 0;
 
-  const result = storage.openPaperTrade({
+  if (!(stopLoss > 0 && stopLoss < entryPrice && tp1 > entryPrice && tp2 > tp1 && tp3 > tp2)) {
+    res.status(400).json({
+      ok: false,
+      error: 'This signal has no complete validated stop-loss and TP1/TP2/TP3 levels. No simulated position was opened.',
+    });
+    return;
+  }
+
+  const result = platformStore.openPaperTrade({
     symbol,
     baseAsset: symbol.replace(/USDT$/, ''),
     timeframe,
@@ -696,6 +704,17 @@ app.post('/api/paper-portfolio/open', (req, res) => {
     return;
   }
 
+  platformStore.addAuditLog({
+    actorUserId: req.authUser!.id,
+    actorUsername: req.authUser!.username,
+    action: 'paper_trade.open',
+    targetType: 'paper_position',
+    targetId: result.position?.id || symbol,
+    summary: `Opened virtual position for ${symbol}`,
+    details: { symbol, timeframe, entryPrice, stopLoss, tp1, tp2, tp3 },
+    ipHash: req.actorIpHash || 'unknown',
+  });
+
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
@@ -705,14 +724,14 @@ app.post('/api/paper-portfolio/open', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/close', (req, res) => {
+app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const id = String(req.body?.id || '').trim();
   if (!id || id.length > 80) {
     res.status(400).json({ ok: false, error: 'Invalid position id' });
     return;
   }
 
-  const cur = storage.getPaperPortfolio();
+  const cur = platformStore.getPaperPortfolio();
   const pos = cur.positions.find((p) => p.id === id);
   if (!pos) {
     res.status(404).json({ ok: false, error: 'Position not found' });
@@ -731,11 +750,22 @@ app.post('/api/paper-portfolio/close', (req, res) => {
       ? bodyExit
       : liveTicker?.lastPrice || scanMatch?.price || pos.currentPrice;
 
-  const result = storage.closePaperTrade(id, exitPrice);
+  const result = platformStore.closePaperTrade(id, exitPrice);
   if (!result.ok) {
     res.status(400).json({ ok: false, error: 'Position is already closed' });
     return;
   }
+
+  platformStore.addAuditLog({
+    actorUserId: req.authUser!.id,
+    actorUsername: req.authUser!.username,
+    action: 'paper_trade.close',
+    targetType: 'paper_position',
+    targetId: id,
+    summary: `Closed virtual position for ${pos.symbol}`,
+    details: { symbol: pos.symbol, exitPrice },
+    ipHash: req.actorIpHash || 'unknown',
+  });
 
   scannerRunner.emitPaperUpdate();
   res.json({
@@ -745,7 +775,7 @@ app.post('/api/paper-portfolio/close', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/config', (req, res) => {
+app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const body = req.body || {};
   const patch: Record<string, number | boolean> = {};
 
@@ -785,7 +815,18 @@ app.post('/api/paper-portfolio/config', (req, res) => {
     patch.autoEnterPreBreakout = body.autoEnterPreBreakout;
   }
 
-  const portfolio = storage.updatePaperConfig(patch);
+  const portfolio = platformStore.updatePaperConfig(patch);
+  platformStore.addAuditLog({
+    actorUserId: req.authUser!.id,
+    actorUsername: req.authUser!.username,
+    action: 'paper_trade.config_update',
+    targetType: 'paper_portfolio',
+    targetId: 'global',
+    summary: 'Updated virtual Paper Trading configuration',
+    details: patch,
+    ipHash: req.actorIpHash || 'unknown',
+  });
+
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
@@ -794,13 +835,24 @@ app.post('/api/paper-portfolio/config', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/reset', (req, res) => {
+app.post('/api/paper-portfolio/reset', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const starting = Number(req.body?.startingBalanceUsd);
   const override =
     Number.isFinite(starting) && starting >= 100 && starting <= 1_000_000
       ? { startingBalanceUsd: starting }
       : undefined;
-  const portfolio = storage.resetPaperPortfolio(override);
+  const portfolio = platformStore.resetPaperPortfolio(override);
+  platformStore.addAuditLog({
+    actorUserId: req.authUser!.id,
+    actorUsername: req.authUser!.username,
+    action: 'paper_trade.reset',
+    targetType: 'paper_portfolio',
+    targetId: 'global',
+    summary: 'Reset virtual Paper Trading portfolio',
+    details: { startingBalanceUsd: portfolio.config.startingBalanceUsd },
+    ipHash: req.actorIpHash || 'unknown',
+  });
+
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
