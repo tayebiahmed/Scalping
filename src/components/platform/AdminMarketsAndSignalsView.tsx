@@ -279,78 +279,71 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
             </form>
           </div>
 
-          <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-x-auto">
+          <div>
             {loading ? (
-              <div className="p-6 text-xs text-slate-400">{isAr ? 'جاري التحميل...' : 'Loading...'}</div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">{isAr ? 'جاري تحميل بيانات الأسواق...' : 'Loading market data...'}</div>
             ) : filteredMarkets.length === 0 ? (
-              <div className="p-6 text-xs text-slate-400">
-                {isAr
-                  ? 'لا توجد أسواق مضافة بعد — شغّل الفحص أو أضف زوجاً يدوياً.'
-                  : 'No markets synced yet — run a scan or add a USDT pair.'}
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
+                {isAr ? 'لا توجد أسواق مضافة بعد — شغّل الفحص أو أضف زوجاً يدوياً.' : 'No markets synced yet — run a scan or add a USDT pair.'}
               </div>
             ) : (
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-[#1E2D47] text-slate-400">
-                    <th className="py-3 px-4 text-start font-medium">{isAr ? 'الزوج' : 'Symbol'}</th>
-                    <th className="py-3 px-4 text-end font-medium">{isAr ? 'آخر سعر' : 'Last Price'}</th>
-                    <th className="py-3 px-4 text-end font-medium">{isAr ? 'السيولة 24س' : '24h Vol'}</th>
-                    <th className="py-3 px-4 text-center font-medium">{isAr ? 'الفحص مفعّل' : 'Scan Enabled'}</th>
-                    <th className="py-3 px-4 text-center font-medium">{isAr ? 'ظاهر للأعضاء' : 'Visible to Members'}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMarkets.slice(0, 100).map((m) => (
-                    <tr key={m.id} className="border-b border-[#1E2D47]/60 last:border-0 hover:bg-[#101A2E]">
-                      <td className="py-2.5 px-4 font-semibold text-white">
-                        {m.symbol}
-                        <span className="ms-2 text-[11px] font-normal text-slate-500">
-                          {m.sourceStatus}
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+                {filteredMarkets.slice(0, 100).map((m) => {
+                  const positive = (m.priceChangePercent ?? 0) >= 0;
+                  return (
+                    <article key={m.id} className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_28px_rgba(30,55,90,0.07)] transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-[0_16px_38px_rgba(30,75,130,0.13)]">
+                      <div className={`absolute inset-x-0 top-0 h-1 ${positive ? 'bg-gradient-to-r from-emerald-400 via-teal-500 to-sky-400' : 'bg-gradient-to-r from-rose-400 via-orange-400 to-amber-300'}`} />
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-slate-700 text-sm font-black tracking-wide text-white shadow-md">
+                            {m.baseAsset.slice(0, 3)}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900">{m.baseAsset}<span className="ms-1.5 text-xs font-semibold text-slate-400">/{m.quoteAsset}</span></h3>
+                            <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">{m.symbol} · {m.sourceStatus}</p>
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${m.binanceStatus === 'TRADING' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'}`}>
+                          {m.binanceStatus === 'TRADING' ? (isAr ? 'تداول متاح' : 'Trading') : m.binanceStatus}
                         </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-200">
-                        {m.lastPrice !== null ? `$${formatPrice(m.lastPrice)}` : '—'}
-                      </td>
-                      <td className="py-2.5 px-4 text-end font-mono tabular-nums text-slate-400">
-                        {m.quoteVolume !== null ? formatCompactUsd(m.quoteVolume) : '—'}
-                      </td>
-                      <td className="py-2.5 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => toggleMarketProp(m, 'isEnabled')}
-                          className={`px-2.5 py-1 rounded text-[11px] font-medium ${
-                            m.isEnabled
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-slate-800 text-slate-400 border border-[#1E2D47]'
-                          }`}
-                        >
-                          {m.isEnabled ? (isAr ? 'مفعّل' : 'Enabled') : (isAr ? 'معطّل' : 'Disabled')}
+                      </div>
+
+                      <div className="mt-5 grid grid-cols-2 gap-3">
+                        <div className="rounded-xl bg-slate-50 p-3">
+                          <p className="text-[10px] font-medium text-slate-500">{isAr ? 'آخر سعر مسجل' : 'Last recorded price'}</p>
+                          <p className="mt-1 truncate font-mono text-lg font-extrabold tabular-nums text-slate-900">{m.lastPrice !== null ? `$${formatPrice(m.lastPrice)}` : '—'}</p>
+                        </div>
+                        <div className={`rounded-xl p-3 ${positive ? 'bg-emerald-50' : 'bg-rose-50'}`}>
+                          <p className="text-[10px] font-medium text-slate-500">{isAr ? 'التغير خلال 24 ساعة' : '24h change'}</p>
+                          <p className={`mt-1 font-mono text-lg font-extrabold tabular-nums ${positive ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {m.priceChangePercent !== null ? `${positive ? '+' : ''}${m.priceChangePercent.toFixed(2)}%` : '—'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                        <span className="text-xs text-slate-500">{isAr ? 'حجم التداول 24س' : '24h quote volume'}</span>
+                        <strong className="font-mono text-xs tabular-nums text-slate-800">{m.quoteVolume !== null ? formatCompactUsd(m.quoteVolume) : '—'}</strong>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {m.allowedTimeframes.slice(0, 5).map((tf) => <span key={tf} className="rounded-md bg-sky-50 px-2 py-1 font-mono text-[10px] font-semibold text-sky-700">{tf}</span>)}
+                        {m.categoryTags.slice(0, 2).map((tag) => <span key={tag} className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-medium text-violet-700">{tag}</span>)}
+                        {m.allowedTimeframes.length === 0 && <span className="text-[10px] text-slate-400">{isAr ? 'لا توجد أطر زمنية محددة' : 'No timeframes configured'}</span>}
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => toggleMarketProp(m, 'isEnabled')} className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${m.isEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'}`}>
+                          {m.isEnabled ? (isAr ? '✓ الفحص مفعّل' : '✓ Scanning on') : (isAr ? 'الفحص متوقف' : 'Scanning off')}
                         </button>
-                      </td>
-                      <td className="py-2.5 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => toggleMarketProp(m, 'isVisibleToMembers')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium ${
-                            m.isVisibleToMembers
-                              ? 'bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30'
-                              : 'bg-slate-800 text-slate-400 border border-[#1E2D47]'
-                          }`}
-                        >
-                          {m.isVisibleToMembers ? (
-                            <Eye className="w-3 h-3" />
-                          ) : (
-                            <EyeOff className="w-3 h-3" />
-                          )}
-                          <span>
-                            {m.isVisibleToMembers ? (isAr ? 'مرئي' : 'Visible') : (isAr ? 'مخفي' : 'Hidden')}
-                          </span>
+                        <button type="button" onClick={() => toggleMarketProp(m, 'isVisibleToMembers')} className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${m.isVisibleToMembers ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'}`}>
+                          {m.isVisibleToMembers ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                          {m.isVisibleToMembers ? (isAr ? 'ظاهر للأعضاء' : 'Member visible') : (isAr ? 'مخفي عن الأعضاء' : 'Hidden from members')}
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                      <p className="mt-3 text-end text-[10px] text-slate-400">{m.lastUpdatedAt ? formatDateTime(m.lastUpdatedAt, lang) : (isAr ? 'لم يحدّث بعد' : 'Not updated yet')}</p>
+                    </article>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
