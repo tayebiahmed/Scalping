@@ -105,6 +105,63 @@ function isValidTimeframe(tf: string): tf is Timeframe {
   return (ALL_TIMEFRAMES as readonly string[]).includes(tf);
 }
 
+
+ // Continuous virtual auto-trading cycle. Uses scanner results + read-only Binance prices only.
+ // Actual position monitoring/SL/TP settlement remains in ScannerRunner's paper tick evaluator.
+ let autoPaperCycleBusy = false;
+ const autoPaperSymbolCooldown = new Map<string, number>();
+ setInterval(async () => {
+   if (autoPaperCycleBusy) return;
+   const portfolio = platformStore.getPaperPortfolio();
+   if (!portfolio.config.autoTradingEnabled) return;
+   if (portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).length >= portfolio.config.maxOpenPositions) return;
+   autoPaperCycleBusy = true;
+   try {
+     const now = Date.now();
+     const live = new Map(binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t]));
+     const openSymbols = new Set(portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).map((p) => p.symbol));
+     const candidates = scannerRunner.getResults()
+       .filter((r) => now - r.updatedAt <= 90_000 && !openSymbols.has(r.symbol))
+       .map((r) => {
+         const votes = [
+           { strategy: 'سكالبينغ سريع', score: r.scalpingExplosion?.score ?? 0, tf: r.scalpingExplosion?.timeframe },
+           { strategy: 'تأكيد مرتفع', score: r.preExplosion?.preExplosionScore ?? 0, tf: r.earlyDetection?.timeframe },
+           { strategy: 'اكتشاف مبكر', score: r.earlyDetection?.score ?? 0, tf: r.earlyDetection?.timeframe },
+         ].sort((a, b) => b.score - a.score);
+         return { result: r, vote: votes[0], ticker: live.get(r.symbol) };
+       })
+       .filter((x) => x.ticker && x.ticker.lastPrice > 0 && x.vote.score >= 78)
+       .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
+       .sort((a, b) => b.vote.score - a.vote.score || (b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0));
+     const chosen = candidates[0];
+     if (!chosen) return;
+     const entry = chosen.ticker!.lastPrice;
+     const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
+     const target = entry * (1 + portfolio.config.targetProfitPct / 100);
+     const tf = chosen.vote.tf || '5m';
+     const opened = platformStore.openPaperTrade({
+       symbol: chosen.result.symbol,
+       baseAsset: chosen.result.baseAsset,
+       timeframe: tf,
+       stageAtEntry: chosen.vote.strategy,
+       scoreAtEntry: chosen.vote.score,
+       entryPrice: entry,
+       stopLoss,
+       tp1: target,
+       tp2: target * 1.01,
+       tp3: target * 1.02,
+     });
+     if (opened.ok) {
+       autoPaperSymbolCooldown.set(chosen.result.symbol, now);
+       scannerRunner.emitPaperUpdate();
+     }
+   } catch (error) {
+     console.error('[paper-auto] cycle failed:', error);
+   } finally {
+     autoPaperCycleBusy = false;
+   }
+ }, 5000);
+
 // Health & Diagnostics
 app.get('/api/diagnostics', (_req, res) => {
   const conn = binanceService.getConnectionInfo();
@@ -813,6 +870,34 @@ app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddlewa
   }
   if (typeof body.autoEnterPreBreakout === 'boolean') {
     patch.autoEnterPreBreakout = body.autoEnterPreBreakout;
+  }
+
+  if (body.positionSizeUsd !== undefined) {
+    const val = Number(body.positionSizeUsd);
+    if (!Number.isFinite(val) || val < 10 || val > 100000) {
+      res.status(400).json({ ok: false, error: 'positionSizeUsd must be 10..100,000' });
+      return;
+    }
+    patch.positionSizeUsd = val;
+  }
+  if (body.targetProfitPct !== undefined) {
+    const val = Number(body.targetProfitPct);
+    if (!Number.isFinite(val) || val < 0.1 || val > 20) {
+      res.status(400).json({ ok: false, error: 'targetProfitPct must be 0.1..20' });
+      return;
+    }
+    patch.targetProfitPct = val;
+  }
+  if (body.stopLossPct !== undefined) {
+    const val = Number(body.stopLossPct);
+    if (!Number.isFinite(val) || val < 0.1 || val > 15) {
+      res.status(400).json({ ok: false, error: 'stopLossPct must be 0.1..15' });
+      return;
+    }
+    patch.stopLossPct = val;
+  }
+  if (typeof body.autoTradingEnabled === 'boolean') {
+    patch.autoTradingEnabled = body.autoTradingEnabled;
   }
 
   const portfolio = platformStore.updatePaperConfig(patch);
