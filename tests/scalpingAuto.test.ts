@@ -6,7 +6,15 @@ function makeResult(overrides: Record<string, unknown> = {}) {
   const base = {
     reliabilityScore: 82,
     riskLevel: 'medium',
-    ignition: { stage: 'ignition_entry' },
+    quoteVolume: 25_000_000,
+    preExplosion: { dataQuality: 'complete' },
+    ignition: {
+      stage: 'ignition_entry',
+      alignedStrategiesCount: 3,
+      takerBuyPct: 56,
+      spreadPct: 0.05,
+      orderbookBuyPct: 55,
+    },
     mtf: { aligned: true },
     scalpingByTimeframe: {
       '3m': { timeframe: '3m', score: 84, metConditions: Array(6).fill({}) },
@@ -21,25 +29,41 @@ function makeResult(overrides: Record<string, unknown> = {}) {
   };
   return { ...base, ...overrides } as unknown as Pick<
     UnifiedScanResult,
-    'scalpingByTimeframe' | 'scalpingExplosionByTimeframe' | 'reliabilityScore' | 'riskLevel' | 'ignition' | 'mtf'
+    'scalpingByTimeframe' | 'scalpingExplosionByTimeframe' | 'reliabilityScore' |
+    'riskLevel' | 'ignition' | 'mtf' | 'quoteVolume' | 'preExplosion'
   >;
 }
 
 describe('Paper scalping timeframe selector', () => {
-  it('chooses the strongest qualified setup only from 3m, 5m, and 15m', () => {
+  it('chooses the strongest fully-qualified setup from 3m, 5m, and 15m', () => {
     const selected = selectBestPaperScalpingSetup(makeResult());
     expect(selected?.timeframe).toBe('5m');
     expect(selected?.combinedScore).toBe(88);
   });
 
   it('rejects weak reliability, high risk, or unaligned market structure', () => {
-    expect(selectBestPaperScalpingSetup(makeResult({ reliabilityScore: 69 }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({ reliabilityScore: 74 }))).toBeNull();
     expect(selectBestPaperScalpingSetup(makeResult({ riskLevel: 'high' }))).toBeNull();
     expect(selectBestPaperScalpingSetup(makeResult({ mtf: { aligned: false } }))).toBeNull();
   });
 
-  it('rejects late entries and overextended setups', () => {
-    expect(selectBestPaperScalpingSetup(makeResult({ ignition: { stage: 'late_chasing' } }))).toBeNull();
+  it('rejects insufficient liquidity and weak order-flow confluence', () => {
+    expect(selectBestPaperScalpingSetup(makeResult({ quoteVolume: 999_999 }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 1, takerBuyPct: 56, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 3, takerBuyPct: 49, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 3, takerBuyPct: 56, spreadPct: 0.2, orderbookBuyPct: 55 },
+    }))).toBeNull();
+  });
+
+  it('rejects late, exhausted, or merely consolidating setups', () => {
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'late_chasing', alignedStrategiesCount: 3, takerBuyPct: 56, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
     const result = makeResult({
       scalpingExplosionByTimeframe: {
         '3m': { timeframe: '3m', score: 90, phase: 'overextended_exhaustion' },
