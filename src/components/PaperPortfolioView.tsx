@@ -41,6 +41,8 @@ interface PaperPortfolioViewProps {
   onClosePosition: (id: string) => Promise<void>;
   onResetPortfolio: (startingBalanceUsd?: number) => Promise<void>;
   onOpenChart: (symbol: string, tf?: Timeframe) => void;
+  autoTradingStatus?: PaperAutoTradingStatus | null;
+  onGoToRadar?: () => void;
 }
 
 function getStatusBadge(
@@ -94,6 +96,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   onClosePosition,
   onResetPortfolio,
   onOpenChart,
+  autoTradingStatus = null,
 }) => {
   const isAr = lang === 'ar';
   const [confirmReset, setConfirmReset] = useState(false);
