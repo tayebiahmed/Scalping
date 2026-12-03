@@ -650,28 +650,36 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
         ? pe.lifecycle.invalidationLevel
         : refs && refs.stopLoss > 0 && refs.stopLoss < entryPrice
           ? refs.stopLoss
-          : entryPrice * 0.965;
+          : 0;
 
   const tp1 =
     Number.isFinite(rawTp1) && rawTp1 > entryPrice
       ? rawTp1
       : refs && refs.tp1 > entryPrice
         ? refs.tp1
-        : entryPrice * 1.03;
+        : 0;
 
   const tp2 =
     Number.isFinite(rawTp2) && rawTp2 > tp1
       ? rawTp2
       : refs && refs.tp2 > tp1
         ? refs.tp2
-        : tp1 * 1.025;
+        : 0;
 
   const tp3 =
     Number.isFinite(rawTp3) && rawTp3 > tp2
       ? rawTp3
       : refs && refs.tp3 > tp2
         ? refs.tp3
-        : tp2 * 1.035;
+        : 0;
+
+  if (!(stopLoss > 0 && stopLoss < entryPrice && tp1 > entryPrice && tp2 > tp1 && tp3 > tp2)) {
+    res.status(400).json({
+      ok: false,
+      error: 'This signal has no complete validated stop-loss and TP1/TP2/TP3 levels. No simulated position was opened.',
+    });
+    return;
+  }
 
   const result = platformStore.openPaperTrade({
     symbol,
