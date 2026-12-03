@@ -9,6 +9,10 @@ import type {
 export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   startingBalanceUsd: 1000,
   positionSizePct: 10,
+  positionSizeUsd: 100,
+  targetProfitPct: 1,
+  stopLossPct: 1.5,
+  autoTradingEnabled: false,
   feePct: 0.1,
   maxOpenPositions: 5,
   autoEnterPreBreakout: false,
@@ -89,8 +93,10 @@ export function openPaperPosition(
     return { ok: false, reason: 'Max open paper positions reached', portfolio };
   }
 
-  const targetNotional =
-    (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
+  const configuredNotional = Number(portfolio.config.positionSizeUsd);
+  const targetNotional = Number.isFinite(configuredNotional) && configuredNotional >= 10
+    ? configuredNotional
+    : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
   const feeRate = portfolio.config.feePct / 100;
   const affordableNotional = portfolio.cashBalanceUsd / (1 + feeRate);
   const notionalUsd = Number(Math.min(targetNotional, affordableNotional).toFixed(2));
