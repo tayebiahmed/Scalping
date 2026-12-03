@@ -709,7 +709,7 @@ export class PlatformStore {
     this.state.paperPortfolio = {
       ...prev,
       cashBalanceUsd: nextCash,
-      positions: [position, ...prev.positions].slice(0, 150),
+      positions: [position, ...prev.positions].slice(0, 300),
       updatedAt: nowMs,
     };
     this.persist();
@@ -771,7 +771,7 @@ export class PlatformStore {
     nextState.equityHistory = [
       ...prev.equityHistory,
       { ts: nowMs, equityUsd: stats.totalEquityUsd },
-    ].slice(-120);
+    ].slice(-300);
 
     this.state.paperPortfolio = nextState;
     this.persist();
@@ -1013,17 +1013,30 @@ export class PlatformStore {
   }
 
   private ensureEnvAdminSeeded(): void {
-    if (this.hasAnyAdmin()) return;
     const envUser = process.env.ADMIN_USERNAME?.trim();
     const envEmail = process.env.ADMIN_EMAIL?.trim();
     const envPass = process.env.ADMIN_PASSWORD?.trim();
-    if (envUser && envPass && envPass.length >= 8) {
+    if ((!envUser && !envEmail) || !envPass || envPass.length < 6) {
+      return;
+    }
+
+    const resolvedEmail = (
+      envEmail || `${envUser!.toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'admin'}@local.admin`
+    ).toLowerCase();
+    const derivedUserBase = (envUser || resolvedEmail.split('@')[0] || 'admin')
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '')
+      .slice(0, 32);
+    const resolvedUsername = derivedUserBase.length >= 3 ? derivedUserBase : `${derivedUserBase}admin`.slice(0, 32);
+
+    const admins = this.state.users.filter((u) => u.role === 'admin');
+    if (admins.length === 0) {
       const now = Date.now();
       this.state.users.push({
         id: `usr-admin-${now}`,
         displayName: 'System Admin',
-        username: envUser.toLowerCase(),
-        email: (envEmail || `${envUser}@local.admin`).toLowerCase(),
+        username: resolvedUsername,
+        email: resolvedEmail,
         passwordHash: hashPassword(envPass),
         role: 'admin',
         status: 'active',
@@ -1035,6 +1048,42 @@ export class PlatformStore {
         createdAt: now,
         updatedAt: now,
       });
+      this.persist();
+      return;
+    }
+
+    // Sync configured env admin credentials when env vars override or replace an earlier seeded/single admin
+    const targetAdmin =
+      admins.find(
+        (u) =>
+          u.email.toLowerCase() === resolvedEmail ||
+          u.username.toLowerCase() === resolvedUsername
+      ) ||
+      admins.find((u) => u.adminNotes === 'Seeded from environment variables') ||
+      (admins.length === 1 ? admins[0] : null);
+
+    if (!targetAdmin) return;
+
+    const needsEmailUpdate = targetAdmin.email.toLowerCase() !== resolvedEmail;
+    const needsUsernameUpdate = Boolean(envUser) && targetAdmin.username.toLowerCase() !== resolvedUsername;
+    const needsPasswordUpdate = !verifyPassword(envPass, targetAdmin.passwordHash);
+    const needsActivate = targetAdmin.status !== 'active';
+
+    if (needsEmailUpdate || needsUsernameUpdate || needsPasswordUpdate || needsActivate) {
+      const now = Date.now();
+      targetAdmin.email = resolvedEmail;
+      if (envUser || targetAdmin.adminNotes === 'Seeded from environment variables') {
+        targetAdmin.username = resolvedUsername;
+      }
+      if (needsPasswordUpdate) {
+        targetAdmin.passwordHash = hashPassword(envPass);
+      }
+      targetAdmin.status = 'active';
+      targetAdmin.adminNotes = 'Seeded from environment variables';
+      targetAdmin.updatedAt = now;
+      if (needsEmailUpdate || needsPasswordUpdate) {
+        this.state.sessions = this.state.sessions.filter((s) => s.userId !== targetAdmin.id);
+      }
       this.persist();
     }
   }

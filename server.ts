@@ -184,6 +184,7 @@ function buildAutoPaperStatusPayload() {
     {
       mode,
       minScore,
+      feePct: portfolio.config.feePct,
       openSymbols,
       cooldownLastAtBySymbol: autoPaperSymbolCooldown,
       limit: 6,
@@ -283,6 +284,18 @@ async function runAutoPaperCycle(): Promise<void> {
       Number.isFinite(portfolio.config.minEntryScore)
         ? portfolio.config.minEntryScore
         : 72;
+
+    const feePct = Number.isFinite(portfolio.config.feePct)
+      ? Math.max(0, Number(portfolio.config.feePct))
+      : 0.1;
+    const estimatedRoundTripCostPct = Number((feePct * 2 + 0.1).toFixed(2));
+    const netTargetAfterFeesPct = Number(
+      (portfolio.config.targetProfitPct - estimatedRoundTripCostPct).toFixed(2)
+    );
+    if (netTargetAfterFeesPct < 0.8) {
+      autoPaperStatus.lastSkipReason = `هدف الربح (${portfolio.config.targetProfitPct}%) غير كافٍ بعد خصم رسوم البيع والشراء (${estimatedRoundTripCostPct}%) — ارفع الهدف إلى ${(estimatedRoundTripCostPct + 0.8).toFixed(1)}%+`;
+      return;
+    }
 
     if (mode === 'scalping_strict') {
       const strategyCandidates = results
@@ -434,6 +447,7 @@ async function runAutoPaperCycle(): Promise<void> {
     const extracted = extractTopStrategyOpportunities(results, {
       mode,
       minScore,
+      feePct,
       openSymbols,
       cooldownLastAtBySymbol: autoPaperSymbolCooldown,
       nowMs: now,

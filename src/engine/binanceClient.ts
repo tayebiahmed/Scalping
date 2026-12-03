@@ -45,6 +45,15 @@ const BINANCE_PUBLIC_MIRRORS = [
 
 let activeMirrorIndex = 0;
 let lastClientBtcRegime: BtcRegimeSnapshot | null = null;
+let memorySessionToken: string | null = null;
+
+export function setMemorySessionToken(token: string | null | undefined): void {
+  memorySessionToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getMemorySessionToken(): string | null {
+  return memorySessionToken;
+}
 
 export function getLastClientBtcRegime(): BtcRegimeSnapshot | null {
   return lastClientBtcRegime;
@@ -65,6 +74,10 @@ export async function safeFetchJson<T = unknown>(
 
   try {
     const isSameOriginApi = url.startsWith('/');
+    const authHeaders: Record<string, string> =
+      isSameOriginApi && memorySessionToken
+        ? { Authorization: `Bearer ${memorySessionToken}` }
+        : {};
     const res = await fetch(url, {
       ...init,
       ...(isSameOriginApi ? { credentials: init?.credentials || 'same-origin' } : {}),
@@ -72,6 +85,7 @@ export async function safeFetchJson<T = unknown>(
       headers: {
         Accept: 'application/json, text/plain, */*',
         ...(isSameOriginApi ? { 'X-Requested-With': 'XMLHttpRequest' } : {}),
+        ...authHeaders,
         ...(init?.headers || {}),
       },
     });

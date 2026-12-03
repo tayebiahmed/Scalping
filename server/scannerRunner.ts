@@ -613,10 +613,11 @@ export class ScannerRunner {
         neededTfs.add(settings.timeframes.breakout);
       }
 
-      // Paper scalping always evaluates its three supported execution horizons.
+      // Paper & Spot confluence always evaluates 3m, 5m, 15m execution horizons alongside 1h primary trend.
       neededTfs.add('3m');
       neededTfs.add('5m');
       neededTfs.add('15m');
+      neededTfs.add('1h');
 
       const uniqueTfs = Array.from(neededTfs);
       const collected: UnifiedScanResult[] = [];
@@ -1084,6 +1085,7 @@ export class ScannerRunner {
     // Prioritize the #1 Unified Strongest Spot Opportunity first so Telegram and Portfolio stay aligned
     const unifiedTop = selectSingleStrongestSpotOpportunity(results, {
       minScore: tg.minScore,
+      feePct: platformStore.getPaperPortfolio().config.feePct,
     });
     const orderedResults = unifiedTop
       ? [

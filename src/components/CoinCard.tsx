@@ -1,5 +1,6 @@
 import { Camera, Check, Copy, ExternalLink, LineChart, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { getMemorySessionToken } from '../engine/platformClient.ts';
 import { getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, StrategyId, UnifiedScanResult } from '../engine/types.ts';
 import { t } from '../i18n.ts';
@@ -633,7 +634,11 @@ export const CoinCard: React.FC<CoinCardProps> = ({
                 type="button"
                 onClick={async () => {
                   try {
-                    const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`);
+                    const token = getMemorySessionToken();
+                    const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, {
+                      credentials: 'same-origin',
+                      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                    });
                     const blob = await res.blob();
                     const blobUrl = URL.createObjectURL(blob);
                     const a = document.createElement('a');

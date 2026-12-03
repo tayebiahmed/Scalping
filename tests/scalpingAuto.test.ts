@@ -265,6 +265,94 @@ describe('extractTopStrategyOpportunities', () => {
     expect(single?.pillars?.length).toBe(6);
     expect(single?.pillars?.every((p) => p.passed)).toBe(true);
   });
+
+  it('enforces >=2 distinct strategies, 5m/15m/1h trend alignment, anti-chop, no-chasing pullback, and net-after-fees targets', () => {
+    // Rule 1: Single strategy only (< 2 distinct strategies aligned) is filtered
+    const singleStrat = makeFullScanResult('ONEUSDT', {
+      ignition: {
+        stage: 'ignition_entry',
+        alignedStrategiesCount: 1,
+        totalStrategies: 7,
+        takerBuyPct: 58,
+        prevTakerBuyPct: 54,
+        tradesSurgeRatio: 1.5,
+        spreadPct: 0.04,
+        orderbookBuyPct: 56,
+      },
+      preExplosion: { preExplosionScore: 30, dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 70 } },
+      preBreakout: { timeframe: '15m', score: 30, reasonsAr: [], reasonsEn: [] },
+      breakout: { timeframe: '15m', score: 85, phase: 'confirmed_breakout', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      momentum: { timeframe: '1h', score: 40, phase: 'flat', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      scalping: { timeframe: '5m', score: 45, metConditions: [], reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 40, phase: 'consolidating', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      earlyDetection: { timeframe: '1h', score: 40, classification: 'Neutral', reasonsAr: [], reasonsEn: [] },
+      scalpingByTimeframe: {},
+      scalpingExplosionByTimeframe: {},
+    });
+
+    // Rule 2: Bearish 1h row blocks entry even when 5m and 15m are bullish
+    const bearish1h = makeFullScanResult('MTFUSDT', {
+      mtf: {
+        aligned: true,
+        rows: [
+          { timeframe: '5m', trend: 'bullish' },
+          { timeframe: '15m', trend: 'bullish' },
+          { timeframe: '1h', trend: 'bearish' },
+        ],
+      },
+    });
+
+    // Rule 3: Weak volume / choppy market is filtered
+    const choppy = makeFullScanResult('CHOPUSDT', {
+      primaryIndicators: { volumeRatio20: 0.85, atrPct: 0.12, ema21SlopePct: -0.1, rsi: 55 },
+    });
+
+    // Rule 4: Extended pump (24h >= 18% or overbought RSI >= 73) is filtered
+    const chasingPump = makeFullScanResult('PUMPUSDT', {
+      priceChangePercent: 21.5,
+      primaryIndicators: { volumeRatio20: 2.0, rsi: 76 },
+    });
+
+    // Rule 5: Insufficient target after round-trip fees + slippage is filtered
+    const tinyTarget = makeFullScanResult('FEEUSDT', {
+      referenceLevels: {
+        entryPrice: 100,
+        stopLoss: 97,
+        tp1: 100.6,
+        tp2: 101.2,
+        tp3: 102.0,
+        riskRewardRatio: 0.2,
+      },
+    });
+
+    // Clean pullback setup passing all 5 gates
+    const cleanPullback = makeFullScanResult('SUIUSDT', {
+      price: 100,
+      priceChangePercent: 3.2,
+      primaryIndicators: { volumeRatio20: 1.9, atrPct: 1.1, ema21SlopePct: 0.25, rsi: 54, ema21: 99 },
+      mtf: {
+        aligned: true,
+        rows: [
+          { timeframe: '5m', trend: 'bullish' },
+          { timeframe: '15m', trend: 'bullish' },
+          { timeframe: '1h', trend: 'bullish' },
+        ],
+      },
+    });
+
+    const ranked = extractTopStrategyOpportunities(
+      [singleStrat, bearish1h, choppy, chasingPump, tinyTarget, cleanPullback],
+      { mode: 'smart_confluence', minScore: 70, feePct: 0.1 }
+    );
+
+    expect(ranked[0].symbol).toBe('SUIUSDT');
+    expect(ranked[0].eligibleForAuto).toBe(true);
+    expect(ranked[0].netExpectedTp1Pct).toBeCloseTo(3.7, 2);
+
+    for (const badSym of ['ONEUSDT', 'MTFUSDT', 'CHOPUSDT', 'PUMPUSDT', 'FEEUSDT']) {
+      const opp = ranked.find((o) => o.symbol === badSym);
+      expect(opp?.eligibleForAuto).toBe(false);
+      expect(opp?.eligibilityState).toBe('filtered');
+    }
+  });
 });
-
-

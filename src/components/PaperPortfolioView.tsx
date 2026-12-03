@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { isPaperPositionOpen } from '../engine/paperTrading.ts';
+import { safeFetchJson } from '../engine/binanceClient.ts';
 import {
   extractTopStrategyOpportunities,
   selectSingleStrongestSpotOpportunity,
@@ -398,11 +399,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
     if (serverList.length >= 2) {
       return serverList.slice(0, 6);
     }
+    const feePct = portfolio.config.feePct ?? 0.1;
     if (scanResults.length > 0) {
       const openSymbols = new Set(openPositions.map((p) => p.symbol));
       const extracted = extractTopStrategyOpportunities(scanResults, {
         mode: currentMode,
         minScore: currentMinScore,
+        feePct,
         openSymbols,
         limit: 6,
       });
@@ -410,12 +413,20 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
       const single = selectSingleStrongestSpotOpportunity(scanResults, {
         mode: currentMode,
         minScore: currentMinScore,
+        feePct,
         openSymbols,
       });
       return single ? [single] : serverList;
     }
     return serverList;
-  }, [autoTradingStatus?.topOpportunities, scanResults, openPositions, currentMode, currentMinScore]);
+  }, [
+    autoTradingStatus?.topOpportunities,
+    scanResults,
+    openPositions,
+    currentMode,
+    currentMinScore,
+    portfolio.config.feePct,
+  ]);
 
   const strongestOpportunity = rankedOpportunities[0] ?? null;
   const runnerUpOpportunities = rankedOpportunities.slice(1, 5);
@@ -494,20 +505,19 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
     setLabLoading(true);
     setLabError('');
     try {
-      const response = await fetch('/api/admin/strategy-lab/run', {
+      const response = await safeFetchJson<any>('/api/admin/strategy-lab/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({
           symbol: labSymbol.trim().toUpperCase(),
           timeframe: labTimeframe,
           lookbackBars: 1000,
         }),
       });
-      const payload = await response.json();
-      if (!response.ok || !payload?.ok)
-        throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
-      setLabResult(payload);
+      if (!response.ok || !response.data?.ok) {
+        throw new Error(response.data?.error || response.error || 'تعذر تشغيل الاختبار');
+      }
+      setLabResult(response.data);
     } catch (error) {
       setLabError(
         error instanceof Error ? error.message : 'تعذر تشغيل الاختبار'
@@ -1052,6 +1062,244 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             />
           </div>
         </div>
+
+        {/* Benchmark Validation Tracker & Per-Strategy Performance Evaluation */}
+        <div className="border-t border-[#182436] pt-6 space-y-5">
+          {(() => {
+            const vp = stats.validationProgress ?? {
+              closedTradesCount: stats.closedTradesCount,
+              targetTradesCount: 200,
+              winRatePct: stats.winRatePct,
+              targetWinRatePct: 60,
+              profitFactor: stats.profitFactor,
+              targetProfitFactor: 1.5,
+              sampleReady: stats.closedTradesCount >= 200,
+              winRateTargetMet: stats.winRatePct >= 60,
+              profitFactorTargetMet: stats.profitFactor > 1.5,
+            };
+            const sampleProgressPct = Math.min(
+              100,
+              Math.round((vp.closedTradesCount / vp.targetTradesCount) * 100)
+            );
+            const allMet = vp.sampleReady && vp.winRateTargetMet && vp.profitFactorTargetMet;
+            const breakdown = stats.strategyBreakdown ?? [];
+
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white">
+                      {isAr
+                        ? 'معيار اعتماد الاستراتيجيات وتقييم كل استراتيجية منفردة (بعد الرسوم)'
+                        : 'Quantitative Strategy Validation & Per-Strategy Breakdown'}
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {isAr
+                        ? 'المعيار المستهدف قبل الحكم على الربحية: 200+ صفقة افتراضية · نجاح ≥ 60% · Profit Factor > 1.5'
+                        : 'Target before live sizing: 200+ closed virtual trades · Win Rate ≥ 60% · Profit Factor > 1.5'}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono text-xs font-semibold px-2.5 py-1 rounded border ${
+                      allMet
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    {allMet
+                      ? isAr
+                        ? '✓ مستوفية للمعيار الكمي'
+                        : '✓ Quantitatively Validated'
+                      : isAr
+                        ? `قيد الاختبار · متبقي ${Math.max(0, vp.targetTradesCount - vp.closedTradesCount)} صفقة`
+                        : `Testing · ${Math.max(0, vp.targetTradesCount - vp.closedTradesCount)} trades left`}
+                  </span>
+                </div>
+
+                {/* 3 Benchmark Gate Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-[#182436] bg-[#070D17] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{isAr ? 'حجم العينة (الهدف 200)' : 'Sample Size (200 Target)'}</span>
+                      <span
+                        className={`font-mono font-semibold ${
+                          vp.sampleReady ? 'text-emerald-400' : 'text-sky-300'
+                        }`}
+                      >
+                        {sampleProgressPct}%
+                      </span>
+                    </div>
+                    <div className="font-mono text-lg font-bold tabular-nums text-white">
+                      {vp.closedTradesCount} / {vp.targetTradesCount}
+                    </div>
+                    <div className="h-1.5 w-full bg-[#131F31] rounded overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${
+                          vp.sampleReady ? 'bg-emerald-400' : 'bg-sky-400'
+                        }`}
+                        style={{ width: `${sampleProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#182436] bg-[#070D17] p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{isAr ? 'نسبة النجاح الصافية' : 'Net Win Rate'}</span>
+                      <span className="font-mono text-slate-400">
+                        {isAr ? 'الهدف ≥ 60%' : 'Target ≥ 60%'}
+                      </span>
+                    </div>
+                    <div
+                      className={`font-mono text-lg font-bold tabular-nums ${
+                        vp.winRateTargetMet ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {vp.winRatePct.toFixed(1)}%
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {vp.closedTradesCount === 0
+                        ? isAr
+                          ? 'في انتظار إغلاق الصفقات'
+                          : 'Awaiting closed trades'
+                        : vp.winRateTargetMet
+                          ? isAr
+                            ? '✓ أعلى من الحد الأدنى 60%'
+                            : '✓ Above 60% minimum'
+                          : isAr
+                            ? 'تحت المستهدف 60% حالياً'
+                            : 'Below 60% target'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#182436] bg-[#070D17] p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{isAr ? 'معامل الربح (Profit Factor)' : 'Net Profit Factor'}</span>
+                      <span className="font-mono text-slate-400">
+                        {isAr ? 'الهدف > 1.50' : 'Target > 1.50'}
+                      </span>
+                    </div>
+                    <div
+                      className={`font-mono text-lg font-bold tabular-nums ${
+                        vp.profitFactorTargetMet ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {vp.profitFactor >= 99 ? '∞' : vp.profitFactor.toFixed(2)}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {vp.closedTradesCount === 0
+                        ? isAr
+                          ? 'مقاس بعد خصم الرسوم'
+                          : 'Measured net of Spot fees'
+                        : vp.profitFactorTargetMet
+                          ? isAr
+                            ? '✓ يتجاوز معامل الربح 1.5'
+                            : '✓ Exceeds 1.50 threshold'
+                          : isAr
+                            ? 'يحتاج تجاوز 1.50 بعد الرسوم'
+                            : 'Needs > 1.50 net of fees'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-Strategy Breakdown Table */}
+                {breakdown.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#1E2D47] bg-[#070D17] px-4 py-5 text-center text-xs text-slate-400">
+                    {isAr
+                      ? 'سيتم تفصيل أداء كل استراتيجية منفردة (عدد الصفقات، نسبة النجاح الصافية، Profit Factor، صافي الربح بعد الرسوم) فور إغلاق أول صفقة.'
+                      : 'Per-strategy performance metrics (trades, net win rate, profit factor, net PnL after fees) will appear after the first trade closes.'}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#182436] bg-[#070D17] overflow-x-auto">
+                    <table className="w-full text-xs text-start">
+                      <thead className="border-b border-[#182436] text-[11px] text-slate-400">
+                        <tr>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'الاستراتيجية' : 'Strategy'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'الصفقات' : 'Trades'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'ربح / خسارة' : 'W / L'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'نسبة النجاح' : 'Win Rate'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">PF</th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'الصافي بعد الرسوم' : 'Net PnL'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'الرسوم' : 'Fees'}
+                          </th>
+                          <th className="py-2.5 px-3 font-medium text-start">
+                            {isAr ? 'الحالة' : 'Benchmark'}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#142033] font-mono tabular-nums">
+                        {breakdown.map((row) => (
+                          <tr key={row.strategyKey} className="hover:bg-[#0B1424]">
+                            <td className="py-2.5 px-3 font-sans font-semibold text-white">
+                              {isAr ? row.labelAr : row.labelEn}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-200">{row.tradesCount}</td>
+                            <td className="py-2.5 px-3 text-slate-300">
+                              <span className="text-emerald-400">{row.winsCount}</span>
+                              <span className="text-slate-600"> / </span>
+                              <span className="text-rose-400">{row.lossesCount}</span>
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-semibold ${
+                                row.winRatePct >= 60 ? 'text-emerald-400' : 'text-amber-300'
+                              }`}
+                            >
+                              {row.winRatePct.toFixed(1)}%
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-semibold ${
+                                row.profitFactor > 1.5 ? 'text-emerald-400' : 'text-amber-300'
+                              }`}
+                            >
+                              {row.profitFactor >= 99 ? '∞' : row.profitFactor.toFixed(2)}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-bold ${
+                                row.netPnlUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {row.netPnlUsd >= 0 ? '+' : '−'}${Math.abs(row.netPnlUsd).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-amber-300">
+                              ${row.totalFeesUsd.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 font-sans">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded border text-[11px] font-medium ${
+                                  row.meetsTargets
+                                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                                    : 'border-[#24344D] bg-[#0B1220] text-slate-400'
+                                }`}
+                              >
+                                {row.meetsTargets
+                                  ? isAr
+                                    ? 'مستوفٍ'
+                                    : 'Pass'
+                                  : isAr
+                                    ? 'قيد التطوير'
+                                    : 'Watching'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       </section>
 
       {actionMsg && (
@@ -1323,7 +1571,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     ${formatPrice(strongestOpportunity.price)}
                   </div>
                   <div className="text-xs text-emerald-400">
-                    {isAr ? 'العائد المتوقع:' : 'Target:'} +{strongestOpportunity.expectedTp1Pct.toFixed(1)}% · R:R 1:{strongestOpportunity.riskRewardRatio.toFixed(1)}
+                    {isAr ? 'صافي بعد الرسوم:' : 'Net Target:'} +
+                    {(
+                      strongestOpportunity.netExpectedTp1Pct ??
+                      strongestOpportunity.expectedTp1Pct - ((portfolio.config.feePct ?? 0.1) * 2 + 0.1)
+                    ).toFixed(1)}
+                    % ({isAr ? 'إجمالي' : 'Gross'} +{strongestOpportunity.expectedTp1Pct.toFixed(1)}%) · R:R 1:
+                    {strongestOpportunity.riskRewardRatio.toFixed(1)}
                   </div>
                 </div>
               </div>
@@ -1464,7 +1718,12 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </span>{' '}
                       ·{' '}
                       <span className="font-mono text-emerald-400 tabular-nums">
-                        +{opp.expectedTp1Pct.toFixed(1)}%
+                        {isAr ? 'صافي' : 'Net'} +
+                        {(
+                          opp.netExpectedTp1Pct ??
+                          opp.expectedTp1Pct - ((portfolio.config.feePct ?? 0.1) * 2 + 0.1)
+                        ).toFixed(1)}
+                        %
                       </span>
                     </div>
                   </div>

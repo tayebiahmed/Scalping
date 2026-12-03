@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  closePaperPositionManually,
+  computePaperPortfolioStats,
   createInitialPaperPortfolio,
   evaluatePaperPortfolioTick,
   openPaperPosition,
@@ -274,3 +276,86 @@ describe('binance spot market trader safety', () => {
     expect(zeroSell.error).toContain('No free SOL balance available');
   });
 });
+
+describe('per-strategy net breakdown and 200-trade validation tracking', () => {
+  it('computes per-strategy win rate, profit factor, and net PnL after fees and retains 210 closed trades', () => {
+    let portfolio = createInitialPaperPortfolio({
+      startingBalanceUsd: 10000,
+      positionSizeUsd: 100,
+      feePct: 0.1,
+      maxOpenPositions: 10,
+    });
+
+    // Open and close 2 breakout wins (+5%) and 1 momentum loss (-4%)
+    const trades = [
+      { symbol: 'SOLUSDT', stage: 'AUTO:BREAKOUT 15m', exitPrice: 105 },
+      { symbol: 'ETHUSDT', stage: 'AUTO:BREAKOUT 15m', exitPrice: 106 },
+      { symbol: 'DOGEUSDT', stage: 'AUTO:MOMENTUM 1h', exitPrice: 96 },
+    ];
+
+    let ts = 1_710_000_000_000;
+    for (const t of trades) {
+      ts += 10_000;
+      const opened = openPaperPosition(portfolio, {
+        symbol: t.symbol,
+        timeframe: '15m',
+        stageAtEntry: t.stage,
+        scoreAtEntry: 85,
+        entryPrice: 100,
+        stopLoss: 95,
+        tp1: 104,
+        tp2: 107,
+        tp3: 110,
+        nowMs: ts,
+      });
+      expect(opened.ok).toBe(true);
+      const closed = closePaperPositionManually(opened.portfolio, opened.position!.id, t.exitPrice, ts + 5000);
+      expect(closed.ok).toBe(true);
+      portfolio = closed.portfolio;
+    }
+
+    const stats = computePaperPortfolioStats(portfolio);
+    expect(stats.validationProgress?.targetTradesCount).toBe(200);
+    expect(stats.validationProgress?.targetWinRatePct).toBe(60);
+    expect(stats.validationProgress?.targetProfitFactor).toBe(1.5);
+    expect(stats.validationProgress?.closedTradesCount).toBe(3);
+    expect(stats.validationProgress?.sampleReady).toBe(false);
+    expect(stats.validationProgress?.winRateTargetMet).toBe(true); // 2/3 = 66.7% >= 60%
+
+    const breakoutStats = stats.strategyBreakdown?.find((s) => s.strategyKey === 'breakout');
+    const momentumStats = stats.strategyBreakdown?.find((s) => s.strategyKey === 'momentum');
+    expect(breakoutStats?.tradesCount).toBe(2);
+    expect(breakoutStats?.winsCount).toBe(2);
+    expect(breakoutStats?.winRatePct).toBe(100);
+    expect(breakoutStats?.meetsTargets).toBe(true);
+    expect(momentumStats?.tradesCount).toBe(1);
+    expect(momentumStats?.lossesCount).toBe(1);
+    expect(momentumStats?.netPnlUsd).toBeLessThan(0);
+
+    // Ensure portfolio retains >= 200 closed trades without premature truncation
+    for (let i = 0; i < 207; i++) {
+      ts += 2_000;
+      const sym = `PAIR${i}USDT`;
+      const opened = openPaperPosition(portfolio, {
+        symbol: sym,
+        timeframe: '5m',
+        stageAtEntry: 'AUTO:SCALPING 5m',
+        scoreAtEntry: 86,
+        entryPrice: 100,
+        stopLoss: 96,
+        tp1: 103,
+        tp2: 106,
+        tp3: 110,
+        nowMs: ts,
+      });
+      if (!opened.ok || !opened.position) break;
+      const closed = closePaperPositionManually(opened.portfolio, opened.position.id, 102, ts + 1000);
+      portfolio = closed.portfolio;
+    }
+
+    const fullStats = computePaperPortfolioStats(portfolio);
+    expect(fullStats.closedTradesCount).toBe(210);
+    expect(fullStats.validationProgress?.sampleReady).toBe(true);
+  });
+});
+

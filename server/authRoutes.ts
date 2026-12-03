@@ -71,6 +71,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     res.status(201).json({
       ok: true,
       user: created.user,
+      sessionToken: rawToken,
     });
   });
 
@@ -128,6 +129,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     res.json({
       ok: true,
       user: auth.user,
+      sessionToken: rawToken,
     });
   });
 
@@ -163,6 +165,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
         updatedAt: Date.now(),
       },
       isDemo: true,
+      sessionToken: rawToken,
     });
   });
 

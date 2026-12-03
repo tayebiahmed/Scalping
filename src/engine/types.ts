@@ -1260,6 +1260,8 @@ export interface PaperStrategyOpportunity {
   tp3: number;
   expectedTp1Pct: number;
   expectedTp3Pct: number;
+  netExpectedTp1Pct?: number;
+  estimatedRoundTripCostPct?: number;
   riskPct: number;
   riskRewardRatio: number;
   reasonAr: string;
@@ -1297,6 +1299,34 @@ export interface PaperPortfolioState {
   updatedAt: number;
 }
 
+export interface PaperStrategyBreakdownItem {
+  strategyKey: string;
+  labelAr: string;
+  labelEn: string;
+  tradesCount: number;
+  winsCount: number;
+  lossesCount: number;
+  winRatePct: number;
+  grossProfitUsd: number;
+  grossLossUsd: number;
+  netPnlUsd: number;
+  profitFactor: number;
+  totalFeesUsd: number;
+  meetsTargets: boolean;
+}
+
+export interface PaperValidationProgress {
+  closedTradesCount: number;
+  targetTradesCount: number;
+  winRatePct: number;
+  targetWinRatePct: number;
+  profitFactor: number;
+  targetProfitFactor: number;
+  sampleReady: boolean;
+  winRateTargetMet: boolean;
+  profitFactorTargetMet: boolean;
+}
+
 export interface PaperPortfolioStats {
   startingBalanceUsd: number;
   cashBalanceUsd: number;
@@ -1314,5 +1344,7 @@ export interface PaperPortfolioStats {
   profitFactor: number;
   maxDrawdownPct: number;
   totalFeesPaidUsd: number;
+  strategyBreakdown?: PaperStrategyBreakdownItem[];
+  validationProgress?: PaperValidationProgress;
 }
 

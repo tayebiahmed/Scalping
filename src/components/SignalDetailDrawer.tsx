@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Language, UnifiedScanResult } from '../engine/types.ts';
+import { getMemorySessionToken } from '../engine/platformClient.ts';
 import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
 import { SetupImportanceIcon } from './SetupImportanceIcon.tsx';
@@ -62,7 +63,11 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
     if (!coin) return;
     try {
       const url = `/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`;
-      const res = await fetch(url);
+      const token = getMemorySessionToken();
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');

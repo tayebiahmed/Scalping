@@ -1,4 +1,5 @@
-import { safeFetchJson } from './binanceClient.ts';
+import { safeFetchJson, setMemorySessionToken, getMemorySessionToken } from './binanceClient.ts';
+export { getMemorySessionToken };
 import type {
   AuditLogEntry,
   DemoConfig,
@@ -69,33 +70,52 @@ export const platformApi = {
   getSession() {
     return apiJson<AuthSessionState>('/api/auth/session', 'GET');
   },
-  bootstrapAdmin(payload: {
+  async bootstrapAdmin(payload: {
     displayName: string;
     username: string;
     email: string;
     password: string;
   }) {
-    return apiJson<{ ok: boolean; user: PlatformUser }>(
+    const res = await apiJson<{ ok: boolean; user: PlatformUser; sessionToken?: string }>(
       '/api/auth/bootstrap-admin',
       'POST',
       payload
     );
+    if (res.ok && res.data?.sessionToken) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
+    return res;
   },
-  login(identifier: string, password: string) {
-    return apiJson<{ ok: boolean; user: PlatformUser }>('/api/auth/login', 'POST', {
-      identifier,
-      password,
-    });
-  },
-  demoLogin() {
-    return apiJson<{ ok: boolean; user: PlatformUser; isDemo: boolean }>(
-      '/api/auth/demo-login',
+  async login(identifier: string, password: string) {
+    const res = await apiJson<{ ok: boolean; user: PlatformUser; sessionToken?: string }>(
+      '/api/auth/login',
       'POST',
-      {}
+      {
+        identifier,
+        password,
+      }
     );
+    if (res.ok && res.data?.sessionToken) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
+    return res;
   },
-  logout() {
-    return apiJson<{ ok: boolean }>('/api/auth/logout', 'POST', {});
+  async demoLogin() {
+    const res = await apiJson<{
+      ok: boolean;
+      user: PlatformUser;
+      isDemo: boolean;
+      sessionToken?: string;
+    }>('/api/auth/demo-login', 'POST', {});
+    if (res.ok && res.data?.sessionToken) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
+    return res;
+  },
+  async logout() {
+    const res = await apiJson<{ ok: boolean }>('/api/auth/logout', 'POST', {});
+    setMemorySessionToken(null);
+    return res;
   },
 
   // ---- Member Portal (also used by Demo with server-enforced isolation) ----

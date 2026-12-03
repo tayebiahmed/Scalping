@@ -64,6 +64,25 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const localizeAuthError = (raw: string | undefined, status: number): string => {
+    if (!isAr) {
+      return raw || 'Invalid username/email or password.';
+    }
+    if (status === 429) {
+      return 'محاولات دخول متكررة؛ انتظر بضع دقائق ثم أعد المحاولة.';
+    }
+    if (raw?.toLowerCase().includes('expired')) {
+      return 'انتهت صلاحية العضوية؛ تواصل مع مدير المنصة.';
+    }
+    if (raw?.toLowerCase().includes('inactive')) {
+      return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
+    }
+    if (status === 401 || raw?.toLowerCase().includes('invalid')) {
+      return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. إذا غيّرتهما في أسرار الاستضافة (ADMIN_EMAIL و ADMIN_PASSWORD)، أعد تشغيل الخادم ليتم التحديث تلقائياً.';
+    }
+    return raw || 'تعذر تسجيل الدخول؛ تحقق من البيانات.';
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -77,7 +96,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const res = await platformApi.login(identifier.trim(), password);
       if (!res.ok || !res.data?.user) {
-        setError(res.error || (isAr ? 'بيانات الدخول غير صحيحة' : 'Invalid credentials'));
+        setError(localizeAuthError(res.error, res.status));
         return;
       }
       onAuthenticated(res.data.user, res.data.user.role === 'demo');

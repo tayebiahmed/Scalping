@@ -75,16 +75,23 @@ export function verifyCsrfOrigin(req: Request, res: Response, next: NextFunction
     return;
   }
 
-  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
+  const validHosts = new Set<string>();
+  const addHosts = (raw: string | string[] | undefined) => {
+    if (!raw) return;
+    const str = Array.isArray(raw) ? raw.join(',') : String(raw);
+    for (const part of str.split(',')) {
+      const clean = part.trim().toLowerCase();
+      if (clean) validHosts.add(clean);
+    }
+  };
+  addHosts(req.headers['x-forwarded-host']);
+  addHosts(req.headers.host);
 
   const originHeader = req.headers.origin ? String(req.headers.origin).trim() : '';
   if (originHeader && originHeader !== 'null') {
     try {
       const originHost = new URL(originHeader).host.toLowerCase();
-      if (hostHeader && originHost !== hostHeader) {
+      if (validHosts.size > 0 && !validHosts.has(originHost)) {
         res.status(403).json({ ok: false, error: 'Cross-origin request blocked (CSRF)' });
         return;
       }
@@ -95,7 +102,7 @@ export function verifyCsrfOrigin(req: Request, res: Response, next: NextFunction
   } else if (req.headers.referer) {
     try {
       const refHost = new URL(String(req.headers.referer)).host.toLowerCase();
-      if (hostHeader && refHost !== hostHeader) {
+      if (validHosts.size > 0 && !validHosts.has(refHost)) {
         res.status(403).json({ ok: false, error: 'Cross-origin referer blocked (CSRF)' });
         return;
       }
@@ -144,8 +151,12 @@ export function createAuthMiddlewares(store: PlatformStore = platformStore) {
       .trim();
     req.actorIpHash = hashIpAddress(rawIp);
 
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
     const cookies = parseCookies(req.headers.cookie);
-    const token = cookies[SESSION_COOKIE_NAME];
+    const token = bearerToken || cookies[SESSION_COOKIE_NAME];
     if (token) {
       const found = store.getActiveSessionAndUser(token);
       if (found) {

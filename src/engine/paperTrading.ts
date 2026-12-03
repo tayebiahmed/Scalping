@@ -2,6 +2,7 @@ import type {
   PaperPortfolioConfig,
   PaperPortfolioState,
   PaperPortfolioStats,
+  PaperStrategyBreakdownItem,
   PaperTradePosition,
   Timeframe,
 } from './types.ts';
@@ -153,7 +154,7 @@ export function openPaperPosition(
   const nextState: PaperPortfolioState = {
     ...portfolio,
     cashBalanceUsd: nextCash,
-    positions: [position, ...portfolio.positions].slice(0, 150),
+    positions: [position, ...portfolio.positions].slice(0, 300),
     updatedAt: nowMs,
   };
 
@@ -325,7 +326,7 @@ export function evaluatePaperPortfolioTick(
       nextState.equityHistory = [
         ...portfolio.equityHistory,
         { ts: nowMs, equityUsd: stats.totalEquityUsd },
-      ].slice(-120);
+      ].slice(-300);
     }
   }
 
@@ -380,9 +381,57 @@ export function closePaperPositionManually(
   nextState.equityHistory = [
     ...portfolio.equityHistory,
     { ts: nowMs, equityUsd: stats.totalEquityUsd },
-  ].slice(-120);
+  ].slice(-300);
 
   return { ok: true, portfolio: nextState };
+}
+
+function classifyStrategyFromStage(stageAtEntry: string): {
+  strategyKey: string;
+  labelAr: string;
+  labelEn: string;
+} {
+  const upper = (stageAtEntry || '').toUpperCase();
+  if (upper.includes('PREEXPLOSION') || upper.includes('PRE_EXPLOSION') || upper.includes('PREBREAKOUT')) {
+    return {
+      strategyKey: 'preExplosion',
+      labelAr: 'رادار ما قبل الانفجار',
+      labelEn: 'Pre-Explosion Radar',
+    };
+  }
+  if (upper.includes('SCALPING')) {
+    return {
+      strategyKey: 'scalpingExplosion',
+      labelAr: 'سكالبينغ انفجاري',
+      labelEn: 'Scalping Explosion',
+    };
+  }
+  if (upper.includes('BREAKOUT')) {
+    return {
+      strategyKey: 'breakout',
+      labelAr: 'اختراق مؤكد',
+      labelEn: 'Confirmed Breakout',
+    };
+  }
+  if (upper.includes('MOMENTUM')) {
+    return {
+      strategyKey: 'momentum',
+      labelAr: 'الزخم الصاعد',
+      labelEn: 'Momentum Surge',
+    };
+  }
+  if (upper.includes('EARLY')) {
+    return {
+      strategyKey: 'earlyDetection',
+      labelAr: 'الكشف المبكر',
+      labelEn: 'Early Detection',
+    };
+  }
+  return {
+    strategyKey: 'manual_or_other',
+    labelAr: 'دخول يدوي / مخصص',
+    labelEn: 'Manual / Custom Spot',
+  };
 }
 
 export function computePaperPortfolioStats(
@@ -428,6 +477,59 @@ export function computePaperPortfolioStats(
     portfolio.positions.reduce((s, p) => s + p.feesPaidUsd, 0).toFixed(2)
   );
 
+  // Per-strategy individual net-after-fee breakdown
+  const bucketMap = new Map<
+    string,
+    {
+      strategyKey: string;
+      labelAr: string;
+      labelEn: string;
+      trades: PaperTradePosition[];
+    }
+  >();
+  for (const pos of closedPositions) {
+    const meta = classifyStrategyFromStage(pos.stageAtEntry);
+    const existing = bucketMap.get(meta.strategyKey);
+    if (existing) {
+      existing.trades.push(pos);
+    } else {
+      bucketMap.set(meta.strategyKey, { ...meta, trades: [pos] });
+    }
+  }
+
+  const strategyBreakdown: PaperStrategyBreakdownItem[] = Array.from(bucketMap.values())
+    .map((bucket) => {
+      const tradesCount = bucket.trades.length;
+      const stratWins = bucket.trades.filter((p) => p.netPnlUsd > 0);
+      const stratLosses = bucket.trades.filter((p) => p.netPnlUsd <= 0);
+      const gWin = stratWins.reduce((s, p) => s + p.netPnlUsd, 0);
+      const gLoss = Math.abs(stratLosses.reduce((s, p) => s + p.netPnlUsd, 0));
+      const net = bucket.trades.reduce((s, p) => s + p.netPnlUsd, 0);
+      const fees = bucket.trades.reduce((s, p) => s + p.feesPaidUsd, 0);
+      const wr = tradesCount > 0 ? Number(((stratWins.length / tradesCount) * 100).toFixed(1)) : 0;
+      const pf = gLoss > 0 ? Number((gWin / gLoss).toFixed(2)) : gWin > 0 ? 99 : 0;
+      return {
+        strategyKey: bucket.strategyKey,
+        labelAr: bucket.labelAr,
+        labelEn: bucket.labelEn,
+        tradesCount,
+        winsCount: stratWins.length,
+        lossesCount: stratLosses.length,
+        winRatePct: wr,
+        grossProfitUsd: Number(gWin.toFixed(2)),
+        grossLossUsd: Number(gLoss.toFixed(2)),
+        netPnlUsd: Number(net.toFixed(2)),
+        profitFactor: pf,
+        totalFeesUsd: Number(fees.toFixed(2)),
+        meetsTargets: wr >= 60 && pf > 1.5,
+      };
+    })
+    .sort((a, b) => b.netPnlUsd - a.netPnlUsd || b.profitFactor - a.profitFactor);
+
+  const winRatePct = closedPositions.length
+    ? Number(((wins.length / closedPositions.length) * 100).toFixed(1))
+    : 0;
+
   return {
     startingBalanceUsd: portfolio.config.startingBalanceUsd,
     cashBalanceUsd: Number(portfolio.cashBalanceUsd.toFixed(2)),
@@ -441,11 +543,21 @@ export function computePaperPortfolioStats(
     closedTradesCount: closedPositions.length,
     winsCount: wins.length,
     lossesCount: losses.length,
-    winRatePct: closedPositions.length
-      ? Number(((wins.length / closedPositions.length) * 100).toFixed(1))
-      : 0,
+    winRatePct,
     profitFactor,
     maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
     totalFeesPaidUsd,
+    strategyBreakdown,
+    validationProgress: {
+      closedTradesCount: closedPositions.length,
+      targetTradesCount: 200,
+      winRatePct,
+      targetWinRatePct: 60,
+      profitFactor,
+      targetProfitFactor: 1.5,
+      sampleReady: closedPositions.length >= 200,
+      winRateTargetMet: winRatePct >= 60,
+      profitFactorTargetMet: profitFactor > 1.5,
+    },
   };
 }

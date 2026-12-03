@@ -459,4 +459,60 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     expect(backupText).not.toContain('passwordHash');
     expect(backupText).not.toContain('scrypt:');
   });
+
+  it('seeds and updates admin credentials from ADMIN_EMAIL + ADMIN_PASSWORD without ADMIN_USERNAME and supports Bearer token sessions', async () => {
+    const prevUser = process.env.ADMIN_USERNAME;
+    const prevEmail = process.env.ADMIN_EMAIL;
+    const prevPass = process.env.ADMIN_PASSWORD;
+    const tmpEnvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-env-admin-'));
+    try {
+      delete process.env.ADMIN_USERNAME;
+      process.env.ADMIN_EMAIL = 'owner@domain.com';
+      process.env.ADMIN_PASSWORD = 'FirstDeployPassword!9';
+
+      const envStore = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
+      await envStore.initialize();
+      const app2 = buildTestPlatformApp(envStore);
+      const srv2 = await new Promise<http.Server>((resolve) => {
+        const s = app2.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const addr = srv2.address();
+      const port = addr && typeof addr === 'object' ? addr.port : 0;
+      const url2 = `http://127.0.0.1:${port}`;
+
+      // 1) Email-only ADMIN_EMAIL + ADMIN_PASSWORD logs in and returns Bearer sessionToken
+      const login1 = await fetch(`${url2}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'owner@domain.com', password: 'FirstDeployPassword!9' }),
+      });
+      expect(login1.status).toBe(200);
+      const body1 = await login1.json();
+      expect(body1.sessionToken).toBeTruthy();
+
+      // 2) Bearer token authenticates without cookies
+      const usersRes = await fetch(`${url2}/api/admin/users`, {
+        headers: { Authorization: `Bearer ${body1.sessionToken}` },
+      });
+      expect(usersRes.status).toBe(200);
+
+      // 3) Updating ADMIN_EMAIL / ADMIN_PASSWORD syncs across restart even with existing admin in state
+      process.env.ADMIN_EMAIL = 'newowner@domain.com';
+      process.env.ADMIN_PASSWORD = 'UpdatedPassword!2026';
+      const envStoreReloaded = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
+      await envStoreReloaded.initialize();
+      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(true);
+
+      await new Promise<void>((resolve) => srv2.close(() => resolve()));
+    } finally {
+      if (prevUser === undefined) delete process.env.ADMIN_USERNAME;
+      else process.env.ADMIN_USERNAME = prevUser;
+      if (prevEmail === undefined) delete process.env.ADMIN_EMAIL;
+      else process.env.ADMIN_EMAIL = prevEmail;
+      if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+      else process.env.ADMIN_PASSWORD = prevPass;
+      fs.rmSync(tmpEnvDir, { recursive: true, force: true });
+    }
+  });
 });
+
