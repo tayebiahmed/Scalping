@@ -36,7 +36,19 @@ export function selectBestPaperScalpingSetup(
   if (result.ignition.spreadPct !== null && result.ignition.spreadPct > 0.15) return null;
   if (result.ignition.orderbookBuyPct !== null && result.ignition.orderbookBuyPct !== undefined &&
       result.ignition.orderbookBuyPct < 48) return null;
-  if (result.preExplosion?.dataQuality === 'insufficient') return null;
+  if (result.preExplosion) {
+    // The deeper structure layer is optional for legacy scans, but if present
+    // it must be complete, based on closed candles, and not conflict with MTF.
+    if (result.preExplosion.dataQuality !== 'complete') return null;
+    if (!result.preExplosion.closedCandlesOnly) return null;
+    if (result.preExplosion.mtfMatrix.hasConflict) return null;
+    if (result.preExplosion.mtfMatrix.alignmentScore < 55) return null;
+  }
+  if (result.ignition.tradesSurgeRatio < 1.05) return null;
+  if (
+    result.ignition.prevTakerBuyPct > 0 &&
+    result.ignition.takerBuyPct + 1 < result.ignition.prevTakerBuyPct
+  ) return null;
 
   const allowed: PaperScalpingTimeframe[] = ['3m', '5m', '15m'];
   const setups: PaperScalpingSetup[] = [];
@@ -48,6 +60,10 @@ export function selectBestPaperScalpingSetup(
     if (scalp.score < 80 || impulse.score < 72) continue;
     if (impulse.phase !== 'ignition_starting' && impulse.phase !== 'exploding_now') continue;
     if (scalp.metConditions.length < 5) continue;
+    // Require a genuine, not-overheated impulse with positive momentum and volume expansion.
+    if (impulse.volumeSurgeRatio < 1.15 || impulse.impulseAtrMultiple < 0.4) continue;
+    if (impulse.rsi < 48 || impulse.rsi > 75 || impulse.macdHistogram <= 0) continue;
+    if (!impulse.brokeMicroResistance && !impulse.brokeUpperBand) continue;
     const combinedScore = Math.round(scalp.score * 0.6 + impulse.score * 0.4);
     setups.push({ timeframe, score: scalp.score, explosionScore: impulse.score, combinedScore });
   }

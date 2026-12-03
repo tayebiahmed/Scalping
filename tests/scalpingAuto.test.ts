@@ -7,7 +7,7 @@ function makeResult(overrides: Record<string, unknown> = {}) {
     reliabilityScore: 82,
     riskLevel: 'medium',
     quoteVolume: 25_000_000,
-    preExplosion: { dataQuality: 'complete' },
+    preExplosion: { dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 72 } },
     ignition: {
       stage: 'ignition_entry',
       alignedStrategiesCount: 3,
@@ -22,9 +22,9 @@ function makeResult(overrides: Record<string, unknown> = {}) {
       '15m': { timeframe: '15m', score: 85, metConditions: Array(6).fill({}) },
     },
     scalpingExplosionByTimeframe: {
-      '3m': { timeframe: '3m', score: 80, phase: 'ignition_starting' },
-      '5m': { timeframe: '5m', score: 86, phase: 'exploding_now' },
-      '15m': { timeframe: '15m', score: 78, phase: 'consolidating' },
+      '3m': { timeframe: '3m', score: 80, phase: 'ignition_starting', volumeSurgeRatio: 1.3, impulseAtrMultiple: 0.8, rsi: 58, macdHistogram: 0.2, brokeMicroResistance: true, brokeUpperBand: false },
+      '5m': { timeframe: '5m', score: 86, phase: 'exploding_now', volumeSurgeRatio: 1.6, impulseAtrMultiple: 1.1, rsi: 63, macdHistogram: 0.4, brokeMicroResistance: true, brokeUpperBand: true },
+      '15m': { timeframe: '15m', score: 78, phase: 'consolidating', volumeSurgeRatio: 1.1, impulseAtrMultiple: 0.2, rsi: 55, macdHistogram: 0.1, brokeMicroResistance: false, brokeUpperBand: false },
     },
   };
   return { ...base, ...overrides } as unknown as Pick<
@@ -66,9 +66,9 @@ describe('Paper scalping timeframe selector', () => {
     }))).toBeNull();
     const result = makeResult({
       scalpingExplosionByTimeframe: {
-        '3m': { timeframe: '3m', score: 90, phase: 'overextended_exhaustion' },
-        '5m': { timeframe: '5m', score: 70, phase: 'consolidating' },
-        '15m': { timeframe: '15m', score: 70, phase: 'consolidating' },
+        '3m': { timeframe: '3m', score: 90, phase: 'overextended_exhaustion', volumeSurgeRatio: 1.5, impulseAtrMultiple: 1, rsi: 70, macdHistogram: 0.3, brokeMicroResistance: true, brokeUpperBand: true },
+        '5m': { timeframe: '5m', score: 70, phase: 'consolidating', volumeSurgeRatio: 1.2, impulseAtrMultiple: 0.5, rsi: 60, macdHistogram: 0.2, brokeMicroResistance: true, brokeUpperBand: false },
+        '15m': { timeframe: '15m', score: 70, phase: 'consolidating', volumeSurgeRatio: 1.2, impulseAtrMultiple: 0.5, rsi: 60, macdHistogram: 0.2, brokeMicroResistance: true, brokeUpperBand: false },
       },
     });
     expect(selectBestPaperScalpingSetup(result)).toBeNull();
@@ -85,4 +85,36 @@ describe('Paper scalping timeframe selector', () => {
     });
     expect(selectBestPaperScalpingSetup(result)).toBeNull();
   });
+  it('rejects weak impulse confirmation even when raw strategy scores are high', () => {
+    const result = makeResult({
+      scalpingExplosionByTimeframe: {
+        '3m': { timeframe: '3m', score: 90, phase: 'ignition_starting', volumeSurgeRatio: 0.9, impulseAtrMultiple: 0.8, rsi: 58, macdHistogram: 0.2, brokeMicroResistance: true, brokeUpperBand: false },
+        '5m': { timeframe: '5m', score: 91, phase: 'exploding_now', volumeSurgeRatio: 1.4, impulseAtrMultiple: 0.8, rsi: 82, macdHistogram: 0.2, brokeMicroResistance: true, brokeUpperBand: true },
+        '15m': { timeframe: '15m', score: 89, phase: 'ignition_starting', volumeSurgeRatio: 1.4, impulseAtrMultiple: 0.8, rsi: 58, macdHistogram: -0.1, brokeMicroResistance: true, brokeUpperBand: false },
+      },
+    });
+    expect(selectBestPaperScalpingSetup(result)).toBeNull();
+  });
+
+  it('rejects weakening order flow and low trade participation', () => {
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 3, takerBuyPct: 52, prevTakerBuyPct: 57, tradesSurgeRatio: 1.2, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 3, takerBuyPct: 56, prevTakerBuyPct: 0, tradesSurgeRatio: 0.8, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
+  });
+
+  it('requires complete closed-candle structure when the deeper layer is available', () => {
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'partial', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 80 } },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'complete', closedCandlesOnly: false, mtfMatrix: { hasConflict: false, alignmentScore: 80 } },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: true, alignmentScore: 80 } },
+    }))).toBeNull();
+  });
+
 });
