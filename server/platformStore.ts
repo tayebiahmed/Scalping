@@ -649,7 +649,12 @@ export class PlatformStore {
   updatePaperConfig(patch: Partial<PaperPortfolioConfig>): PaperPortfolioState {
     this.state.paperPortfolio = {
       ...this.state.paperPortfolio,
-      config: { ...this.state.paperPortfolio.config, ...patch },
+      config: {
+        ...this.state.paperPortfolio.config,
+        ...patch,
+        // Keep automatic entries disabled until Telegram delivery can be verified per signal.
+        autoEnterPreBreakout: false,
+      },
       updatedAt: Date.now(),
     };
     this.persist();
