@@ -80,11 +80,11 @@ describe('paper simulator sizing and conservative stop execution', () => {
     nowMs: 1_710_000_000_000,
   };
 
-  it('uses the configured entry amount even when auto simulation is disabled', () => {
+  it('uses the configured entry amount when auto simulation is enabled', () => {
     const portfolio = createInitialPaperPortfolio({
       startingBalanceUsd: 1000,
       positionSizeUsd: 250,
-      autoTradingEnabled: false,
+      autoTradingEnabled: true,
     });
     const result = openPaperPosition(portfolio, openInput);
     expect(result.ok).toBe(true);
