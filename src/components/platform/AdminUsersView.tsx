@@ -222,31 +222,31 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
   const statusTone = (st: AccountStatus) => {
     if (st === 'active') return 'text-emerald-400';
     if (st === 'pending') return 'text-amber-300';
-    if (st === 'expired') return 'text-slate-400';
+    if (st === 'expired') return 'text-slate-500';
     return 'text-rose-400';
   };
 
   return (
     <div className="space-y-5">
       {/* Header & Tabs */}
-      <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white">
+          <h2 className="text-lg font-bold text-slate-900">
             {isAr ? 'إدارة الأعضاء والمجموعات والصلاحيات' : 'Members, Groups & Access Control'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             {isAr
               ? 'إنشاء الحسابات الخاصة، إدارة الانتهاء، الإيقاف الفوري، وإنهاء الجلسات من الخادم.'
               : 'Provision private member accounts, manage expiry, suspend access, and revoke active sessions.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex bg-[#060A13] border border-[#1E2D47] rounded-lg p-1 text-xs">
+          <div className="flex bg-[#F3F6FB] border border-[#DCE4EF] rounded-lg p-1 text-xs">
             <button
               type="button"
               onClick={() => setTab('users')}
               className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap ${
-                tab === 'users' ? 'bg-[#1E2D47] text-white' : 'text-slate-400 hover:text-white'
+                tab === 'users' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               {isAr ? 'الأعضاء والحسابات' : 'Accounts'} ({users.length})
@@ -255,7 +255,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
               type="button"
               onClick={() => setTab('groups')}
               className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap ${
-                tab === 'groups' ? 'bg-[#1E2D47] text-white' : 'text-slate-400 hover:text-white'
+                tab === 'groups' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               {isAr ? 'المجموعات' : 'Groups'} ({groups.length})
@@ -264,7 +264,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
           <button
             type="button"
             onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13] hover:bg-[#d9a608] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB] hover:bg-[#d9a608] whitespace-nowrap"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>{isAr ? 'إضافة عضو' : 'Add User'}</span>
@@ -273,12 +273,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-500/40 text-xs text-rose-700">
           {error}
         </div>
       )}
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200">
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-700">
           {feedback}
         </div>
       )}
@@ -287,16 +287,16 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
       {showCreate && (
         <form
           onSubmit={handleCreateUser}
-          className="bg-[#0B1220] border border-[#F0B90B]/40 rounded-xl p-5 space-y-4"
+          className="bg-[#FFFFFF] border border-[#C58B16]/40 rounded-xl p-5 space-y-4"
         >
-          <div className="flex items-center justify-between border-b border-[#1E2D47] pb-3">
-            <h3 className="text-sm font-semibold text-white">
+          <div className="flex items-center justify-between border-b border-[#DCE4EF] pb-3">
+            <h3 className="text-sm font-semibold text-slate-900">
               {isAr ? 'إنشاء حساب عضو / مدير جديد' : 'Create Provisioned Account'}
             </h3>
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="text-xs text-slate-400 hover:text-white"
+              className="text-xs text-slate-500 hover:text-slate-900"
             >
               {isAr ? 'إغلاق' : 'Close'}
             </button>
@@ -304,39 +304,39 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'الاسم المعروض' : 'Display Name'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'الاسم المعروض' : 'Display Name'}</label>
               <input
                 type="text"
                 required
                 value={newDisplayName}
                 onChange={(e) => setNewDisplayName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'اسم المستخدم' : 'Username'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'اسم المستخدم' : 'Username'}</label>
               <input
                 type="text"
                 required
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
                 placeholder="member_01"
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
               />
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'البريد الإلكتروني' : 'Email'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'البريد الإلكتروني' : 'Email'}</label>
               <input
                 type="email"
                 required
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
                 placeholder="member@domain.com"
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">
+              <label className="block text-slate-600 mb-1">
                 {isAr ? 'كلمة المرور (8+ أحرف)' : 'Password (8+ chars)'}
               </label>
               <input
@@ -345,26 +345,26 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'الدور' : 'Role'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'الدور' : 'Role'}</label>
               <select
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as 'member' | 'admin')}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               >
                 <option value="member">{isAr ? 'عضو (Member)' : 'Member'}</option>
                 <option value="admin">{isAr ? 'مدير (Admin)' : 'Administrator'}</option>
               </select>
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'الحالة الأولية' : 'Initial Status'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'الحالة الأولية' : 'Initial Status'}</label>
               <select
                 value={newStatus}
                 onChange={(e) => setNewStatus(e.target.value as 'active' | 'pending')}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               >
                 <option value="active">{isAr ? 'مفعّل' : 'Active'}</option>
                 <option value="pending">{isAr ? 'معلّق' : 'Pending'}</option>
@@ -373,11 +373,11 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
             {newRole === 'member' && (
               <>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'المجموعة' : 'Group'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'المجموعة' : 'Group'}</label>
                   <select
                     value={newGroupId}
                     onChange={(e) => setNewGroupId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>
@@ -387,7 +387,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">
+                  <label className="block text-slate-600 mb-1">
                     {isAr ? 'مدة الصلاحية بالأيام (0 = مفتوح)' : 'Expiry Days (0 = Unlimited)'}
                   </label>
                   <input
@@ -395,18 +395,18 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                     min={0}
                     value={newExpiresDays}
                     onChange={(e) => setNewExpiresDays(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
               </>
             )}
             <div>
-              <label className="block text-slate-300 mb-1">{isAr ? 'ملاحظات إدارية' : 'Admin Notes'}</label>
+              <label className="block text-slate-600 mb-1">{isAr ? 'ملاحظات إدارية' : 'Admin Notes'}</label>
               <input
                 type="text"
                 value={newNotes}
                 onChange={(e) => setNewNotes(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
               />
             </div>
           </div>
@@ -415,13 +415,13 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="px-4 py-2 text-xs rounded-lg border border-[#1E2D47] text-slate-300"
+              className="px-4 py-2 text-xs rounded-lg border border-[#DCE4EF] text-slate-600"
             >
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13]"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB]"
             >
               {isAr ? 'حفظ وإنشاء الحساب' : 'Create Account'}
             </button>
@@ -433,10 +433,10 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
       {resetTarget && (
         <form
           onSubmit={handleResetPasswordSubmit}
-          className="bg-[#0B1220] border border-[#F0B90B]/50 rounded-xl p-4 flex flex-wrap items-end gap-3"
+          className="bg-[#FFFFFF] border border-[#C58B16]/50 rounded-xl p-4 flex flex-wrap items-end gap-3"
         >
           <div className="flex-1 min-w-[220px]">
-            <label className="block text-xs text-slate-300 mb-1">
+            <label className="block text-xs text-slate-600 mb-1">
               {isAr
                 ? `كلمة مرور جديدة للمستخدم ${resetTarget.username} (سيتم طرد جلساته الحالية)`
                 : `New password for ${resetTarget.username} (revokes existing sessions)`}
@@ -448,12 +448,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
               value={resetPwd}
               onChange={(e) => setResetPwd(e.target.value)}
               placeholder="8+ characters"
-              className="w-full px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13]"
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB]"
           >
             {isAr ? 'تعيين' : 'Apply'}
           </button>
@@ -463,7 +463,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
               setResetTarget(null);
               setResetPwd('');
             }}
-            className="px-3 py-2 text-xs rounded-lg border border-[#1E2D47] text-slate-300"
+            className="px-3 py-2 text-xs rounded-lg border border-[#DCE4EF] text-slate-600"
           >
             {isAr ? 'إلغاء' : 'Cancel'}
           </button>
@@ -473,18 +473,18 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
       {tab === 'users' ? (
         <div className="space-y-3">
           {/* Filters */}
-          <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-3 flex flex-wrap items-center gap-3">
+          <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-3 flex flex-wrap items-center gap-3">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={isAr ? 'بحث بالاسم أو البريد...' : 'Search username or email...'}
-              className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+              className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
             />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-slate-200"
+              className="px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-700"
             >
               <option value="">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
               <option value="active">{isAr ? 'مفعّل' : 'Active'}</option>
@@ -495,7 +495,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
             <button
               type="button"
               onClick={loadAll}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#1E2D47] text-slate-300 hover:text-white"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#DCE4EF] text-slate-600 hover:text-slate-900"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{isAr ? 'تحديث' : 'Refresh'}</span>
@@ -503,17 +503,17 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
           </div>
 
           {/* Users Table */}
-          <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-x-auto">
+          <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl overflow-x-auto">
             {loading ? (
-              <div className="p-6 text-xs text-slate-400">{isAr ? 'جاري التحميل...' : 'Loading...'}</div>
+              <div className="p-6 text-xs text-slate-500">{isAr ? 'جاري التحميل...' : 'Loading...'}</div>
             ) : filteredUsers.length === 0 ? (
-              <div className="p-6 text-xs text-slate-400">
+              <div className="p-6 text-xs text-slate-500">
                 {isAr ? 'لا يوجد مستخدمون مطابقون' : 'No matching users'}
               </div>
             ) : (
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-[#1E2D47] text-slate-400">
+                  <tr className="border-b border-[#DCE4EF] text-slate-500">
                     <th className="py-3 px-4 text-start font-medium">{isAr ? 'المستخدم' : 'Account'}</th>
                     <th className="py-3 px-4 text-start font-medium">{isAr ? 'الدور والحالة' : 'Role & Status'}</th>
                     <th className="py-3 px-4 text-start font-medium">{isAr ? 'المجموعة' : 'Group'}</th>
@@ -523,27 +523,27 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                 </thead>
                 <tbody>
                   {filteredUsers.map((u) => (
-                    <tr key={u.id} className="border-b border-[#1E2D47]/60 last:border-0 hover:bg-[#101A2E]">
+                    <tr key={u.id} className="border-b border-[#DCE4EF]/60 last:border-0 hover:bg-[#101A2E]">
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-white">{u.displayName}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">
+                        <div className="font-semibold text-slate-900">{u.displayName}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">
                           @{u.username} · {u.email}
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium text-slate-200 uppercase">{u.role}</div>
+                        <div className="font-medium text-slate-700 uppercase">{u.role}</div>
                         <div className={`text-[11px] font-medium ${statusTone(u.status)}`}>
                           {u.status}
                         </div>
                       </td>
                       <td className="py-3 px-4">
                         {u.role === 'admin' ? (
-                          <span className="text-slate-400">{isAr ? 'صلاحية كاملة' : 'Full Access'}</span>
+                          <span className="text-slate-500">{isAr ? 'صلاحية كاملة' : 'Full Access'}</span>
                         ) : (
                           <select
                             value={u.groupId || ''}
                             onChange={(e) => handleGroupChange(u, e.target.value)}
-                            className="px-2 py-1 rounded bg-[#060A13] border border-[#1E2D47] text-slate-200 text-xs"
+                            className="px-2 py-1 rounded bg-[#F3F6FB] border border-[#DCE4EF] text-slate-700 text-xs"
                           >
                             {groups.map((g) => (
                               <option key={g.id} value={g.id}>
@@ -553,7 +553,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                           </select>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-300">
+                      <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600">
                         <div>
                           {u.expiresAt
                             ? `${isAr ? 'ينتهي:' : 'Exp:'} ${formatDateTime(u.expiresAt, lang)}`
@@ -576,7 +576,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                               type="button"
                               onClick={() => handleToggleStatus(u)}
                               title={u.status === 'active' ? 'Suspend' : 'Activate'}
-                              className="px-2 py-1 rounded border border-[#1E2D47] text-slate-200 hover:border-slate-500"
+                              className="px-2 py-1 rounded border border-[#DCE4EF] text-slate-700 hover:border-slate-500"
                             >
                               {u.status === 'active' ? (
                                 <ShieldBan className="w-3.5 h-3.5 text-amber-400" />
@@ -589,7 +589,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                             <button
                               type="button"
                               onClick={() => handleExtendDays(u, 30)}
-                              className="px-2 py-1 rounded border border-[#1E2D47] text-[11px] text-slate-200 hover:border-slate-500"
+                              className="px-2 py-1 rounded border border-[#DCE4EF] text-[11px] text-slate-700 hover:border-slate-500"
                             >
                               +30d
                             </button>
@@ -601,14 +601,14 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                               setResetPwd('');
                             }}
                             title={isAr ? 'تغيير كلمة المرور' : 'Reset password'}
-                            className="px-2 py-1 rounded border border-[#1E2D47] text-slate-200 hover:border-slate-500"
+                            className="px-2 py-1 rounded border border-[#DCE4EF] text-slate-700 hover:border-slate-500"
                           >
                             <KeyRound className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleRevokeSessions(u)}
-                            className="px-2 py-1 rounded border border-[#1E2D47] text-[11px] text-slate-300 hover:border-rose-500/40"
+                            className="px-2 py-1 rounded border border-[#DCE4EF] text-[11px] text-slate-600 hover:border-rose-500/40"
                           >
                             {isAr ? 'طرد الجلسات' : 'Revoke'}
                           </button>
@@ -617,7 +617,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                               type="button"
                               onClick={() => handleDeleteUser(u)}
                               title={isAr ? 'حذف' : 'Delete'}
-                              className="px-2 py-1 rounded border border-[#1E2D47] text-rose-400 hover:border-rose-500/50"
+                              className="px-2 py-1 rounded border border-[#DCE4EF] text-rose-400 hover:border-rose-500/50"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -638,15 +638,15 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
             {groups.map((g) => (
               <div
                 key={g.id}
-                className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4 flex items-center justify-between gap-4"
+                className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4 flex items-center justify-between gap-4"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-[#F0B90B]" />
-                    <span className="font-semibold text-white text-sm">{g.name}</span>
+                    <Users className="w-4 h-4 text-[#C58B16]" />
+                    <span className="font-semibold text-slate-900 text-sm">{g.name}</span>
                     <span className="text-xs font-mono text-slate-500">{g.id}</span>
                   </div>
-                  <p className="text-xs text-slate-400 mt-1">{g.description || '—'}</p>
+                  <p className="text-xs text-slate-500 mt-1">{g.description || '—'}</p>
                   <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
                     {isAr ? 'حد الإشارات المرئية:' : 'Max visible signals:'}{' '}
                     {g.settings.maxSignalsVisible} · TF: {g.settings.allowedTimeframes.join(', ')}
@@ -660,7 +660,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                     setGroupDesc(g.description);
                     setGroupMaxSignals(g.settings.maxSignalsVisible);
                   }}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-[#1E2D47] text-slate-200 hover:border-[#F0B90B]/50"
+                  className="px-3 py-1.5 text-xs rounded-lg border border-[#DCE4EF] text-slate-700 hover:border-[#C58B16]/50"
                 >
                   {isAr ? 'تعديل' : 'Edit'}
                 </button>
@@ -671,10 +671,10 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
           {/* Group Editor */}
           <form
             onSubmit={handleSaveGroup}
-            className="lg:col-span-5 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4 self-start"
+            className="lg:col-span-5 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4 self-start"
           >
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Plus className="w-4 h-4 text-[#F0B90B]" />
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Plus className="w-4 h-4 text-[#C58B16]" />
               <span>
                 {editingGroupId
                   ? isAr
@@ -687,26 +687,26 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
             </h3>
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'اسم المجموعة' : 'Name'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'اسم المجموعة' : 'Name'}</label>
                 <input
                   type="text"
                   required
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'الوصف' : 'Description'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'الوصف' : 'Description'}</label>
                 <input
                   type="text"
                   value={groupDesc}
                   onChange={(e) => setGroupDesc(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">
+                <label className="block text-slate-600 mb-1">
                   {isAr ? 'الحد الأقصى للإشارات المرئية' : 'Max Signals Visible'}
                 </label>
                 <input
@@ -715,14 +715,14 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                   max={200}
                   value={groupMaxSignals}
                   onChange={(e) => setGroupMaxSignals(Number(e.target.value) || 25)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                 />
               </div>
             </div>
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="flex-1 py-2 px-4 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13]"
+                className="flex-1 py-2 px-4 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB]"
               >
                 {isAr ? 'حفظ المجموعة' : 'Save Group'}
               </button>
@@ -734,7 +734,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({ lang, currentUse
                     setGroupName('');
                     setGroupDesc('');
                   }}
-                  className="py-2 px-3 text-xs rounded-lg border border-[#1E2D47] text-slate-300"
+                  className="py-2 px-3 text-xs rounded-lg border border-[#DCE4EF] text-slate-600"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
