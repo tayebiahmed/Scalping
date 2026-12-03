@@ -112,7 +112,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
       className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F3F6FB] text-[#17243A] flex flex-col"
     >
       {/* Standalone Admin Management Top Bar */}
-      <header className="sticky top-0 z-30 w-full bg-[#F3F6FB]/90 backdrop-blur-xl border-b border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.2)] px-3 sm:px-5 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+      <header className="sticky top-0 z-30 w-full bg-[#F3F6FB]/90 backdrop-blur-xl border-b border-slate-200 shadow-[0_8px_30px_rgba(30,55,90,0.06)] px-3 sm:px-5 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
