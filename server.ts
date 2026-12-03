@@ -143,7 +143,7 @@ function isValidTimeframe(tf: string): tf is Timeframe {
        symbol: chosen.result.symbol,
        baseAsset: chosen.result.baseAsset,
        timeframe: tf,
-       stageAtEntry: chosen.vote.strategy,
+       stageAtEntry: `AUTO:${chosen.vote.strategy}`,
        scoreAtEntry: chosen.vote.score,
        entryPrice: entry,
        stopLoss,
