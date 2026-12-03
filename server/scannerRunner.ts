@@ -821,6 +821,10 @@ export class ScannerRunner {
       }
       if (entry.telegramSent) {
         summary.sent++;
+        platformStore.recordTelegramDeliveredSignal(payload, {
+          deliveredAt: entry.timestamp,
+          deliveredCount: Math.max(1, Object.keys(entry.telegramMessageIdsByChat || {}).length),
+        });
         if (
           payload.entryPrice &&
           payload.stopLoss &&
