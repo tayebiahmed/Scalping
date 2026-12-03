@@ -994,32 +994,7 @@ export class ScannerRunner {
           pe.preExplosionScore >= minScore
       );
 
-      // Optional Auto Paper Entry when configured on virtual portfolio
-      const paperCfg = platformStore.getPaperPortfolio().config;
-      if (
-        !btcBlocked &&
-        paperCfg.autoEnterPreBreakout &&
-        isQualifyingPreBreakout &&
-        pe &&
-        refs.tp1 > refs.entryPrice &&
-        refs.stopLoss > 0
-      ) {
-        const paperRes = platformStore.openPaperTrade({
-          symbol: r.symbol,
-          baseAsset: r.baseAsset,
-          timeframe: settings.primaryTimeframe || r.earlyDetection.timeframe,
-          stageAtEntry: pe.lifecycle.stage,
-          scoreAtEntry: pe.preExplosionScore,
-          entryPrice: r.price,
-          stopLoss: pe.lifecycle.invalidationLevel > 0 ? pe.lifecycle.invalidationLevel : refs.stopLoss,
-          tp1: refs.tp1,
-          tp2: refs.tp2,
-          tp3: refs.tp3,
-        });
-        if (paperRes.ok) {
-          this.emitPaperUpdate();
-        }
-      }
+      // Auto-entry is intentionally disabled until a signal's Telegram delivery is confirmed.
 
       if (
         !btcBlocked &&
