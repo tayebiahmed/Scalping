@@ -14,7 +14,7 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   stopLossPct: 1.5,
   autoTradingEnabled: false,
   feePct: 0.1,
-  maxOpenPositions: 5,
+  maxOpenPositions: 1,
   autoEnterPreBreakout: false,
 };
 
@@ -187,6 +187,28 @@ export function evaluatePaperPortfolioTick(
       next.netPnlUsd = next.realizedPnlUsd;
       next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
       next.status = next.tp1Hit ? 'closed_breakeven' : 'closed_sl';
+      next.closedAt = nowMs;
+      next.updatedAt = nowMs;
+      changed = true;
+      return next;
+    }
+
+    // Auto-managed positions close fully at the user-defined percentage target.
+    if (next.stageAtEntry.startsWith('AUTO:') && live >= next.tp1 && next.remainingQty > 0) {
+      const proceeds = next.remainingQty * next.tp1;
+      const exitFee = proceeds * feeRate;
+      const realizedDelta = (next.tp1 - next.entryPrice) * next.remainingQty - exitFee;
+      cash += proceeds - exitFee;
+      next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
+      next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+      next.remainingQty = 0;
+      next.unrealizedPnlUsd = 0;
+      next.netPnlUsd = next.realizedPnlUsd;
+      next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+      next.tp1Hit = true;
+      next.tp2Hit = true;
+      next.tp3Hit = true;
+      next.status = 'closed_tp3';
       next.closedAt = nowMs;
       next.updatedAt = nowMs;
       changed = true;
