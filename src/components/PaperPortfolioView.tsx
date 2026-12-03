@@ -185,7 +185,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
               <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
                 <div className="text-[10px] text-slate-500">التكاليف لكل جهة</div>
-                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم حسب الإعداد + انزلاق محاكاة 0.05% لكل جهة + انزلاق محاكاة 0.05% لكل جهة</div>
+                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم 0.1% + انزلاق افتراضي 0.05% لكل جهة</div>
               </div>
             </div>
             {labResult.dataIssues?.length > 0 && (
@@ -220,18 +220,19 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                         <span className="rounded-md border border-rose-400/30 bg-rose-400/10 px-2 py-1 text-[10px] font-bold text-rose-200">{run.losingTradesCount ?? losers.length} خاسرة</span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-3 xl:grid-cols-6">
+                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-7">
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">صافي العائد</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="mt-1 font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">إجمالي الصفقات</div><div className="mt-1 font-mono text-lg font-bold text-white">{run.summary.signalCount}</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">معامل الربح</div><div className="mt-1 font-mono text-lg font-bold text-sky-300">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">التوقع لكل صفقة</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.expectancyPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.expectancyPct ?? 0).toFixed(2)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">أقصى تراجع</div><div className="mt-1 font-mono text-lg font-bold text-rose-300">{Number(run.summary.maxDrawdownPct ?? 0).toFixed(2)}%</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">نجاح خارج العينة</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.outOfSample?.winRatePct ?? 0) >= 50 ? 'text-emerald-300' : 'text-rose-300'}`}>{run.summary.outOfSample?.signalCount ? Number(run.summary.outOfSample.winRatePct).toFixed(1) + '%' : '—'}</div></div>
                     </div>
                     <div className="space-y-2 p-3">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
                         <span>الصفقات الرابحة بعد الرسوم والانزلاق</span>
-                        <span>{run.sampleSufficient ? 'عينة أولية ≥ 30' : 'عينة محدودة'}</span>
+                        <span>{run.sampleSufficient ? 'عينة أولية ≥ 30' : 'عينة محدودة — لا تعتمد عليها'}</span>
                       </div>
                       {winners.length === 0 ? (
                         <div className="rounded-lg border border-dashed border-[#34445E] bg-[#08111F]/70 p-4 text-center text-xs text-slate-400">
