@@ -94,8 +94,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const [stopDraft, setStopDraft] = useState(portfolio.config.stopLossPct ?? 1.5);
   const [maxOpenDraft, setMaxOpenDraft] = useState(portfolio.config.maxOpenPositions);
 
-  const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
-  const closedPositions = portfolio.positions.filter((p) => !isPaperPositionOpen(p.status));
+  // Keep active trades in their original entry order; newest closed trades appear first.
+  const openPositions = portfolio.positions
+    .filter((p) => isPaperPositionOpen(p.status))
+    .sort((a, b) => a.openedAt - b.openedAt);
+  const closedPositions = portfolio.positions
+    .filter((p) => !isPaperPositionOpen(p.status))
+    .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt));
 
   const handleClose = async (id: string) => {
     setBusyId(id);
@@ -121,7 +126,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: 'all', lookbackBars: 1000 }),
+        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: labTimeframe, lookbackBars: 1000 }),
       });
       const payload = await response.json();
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
@@ -324,7 +329,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9 gap-3 text-xs">
           <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
             <div className="text-slate-400">{isAr ? 'إجمالي الرصيد' : 'Total Equity'}</div>
             <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
@@ -374,6 +379,11 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
           </div>
 
+          <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
+            <div className="text-slate-400">{isAr ? 'إجمالي الرسوم' : 'Total Fees'}</div>
+            <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">${stats.totalFeesPaidUsd.toFixed(2)}</div>
+            <div className="text-[10px] text-slate-500">{isAr ? 'دخول + خروج' : 'Entry + exit'}</div>
+          </div>
           <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
             <div className="text-slate-400">{isAr ? 'أقصى تراجع' : 'Max Drawdown'}</div>
             <div className="font-mono text-lg font-bold text-[#EF4444] tabular-nums mt-0.5">
@@ -478,7 +488,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       <td className="py-3 px-4">
                         <div className="font-mono font-bold text-white">{pos.symbol}</div>
                         <div className="text-[10px] text-slate-400">
-                          {pos.stageAtEntry} · ${pos.initialNotionalUsd.toFixed(0)}
+                          {pos.stageAtEntry} · {pos.timeframe} · ${pos.initialNotionalUsd.toFixed(0)}
+                        </div>
+                        <div className="mt-1 text-[10px] text-slate-500">{isAr ? 'بدأت:' : 'Opened:'} {formatDateTime(pos.openedAt, lang)}
                         </div>
                       </td>
                       <td className="py-3 px-3">
@@ -565,8 +577,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   <th className="py-2.5 px-4 text-start">{isAr ? 'العملة' : 'Pair'}</th>
                   <th className="py-2.5 px-3 text-start">{isAr ? 'سبب الإغلاق' : 'Outcome'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'سعر الدخول' : 'Entry'}</th>
+                  <th className="py-2.5 px-3 text-start">{isAr ? 'الإطار / الاستراتيجية' : 'Frame / Strategy'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'سعر الإغلاق' : 'Exit'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'صافي الربح/الخسارة' : 'Realized PnL'}</th>
+                  <th className="py-2.5 px-3 text-end">{isAr ? 'الرسوم' : 'Fees'}</th>
                   <th className="py-2.5 px-4 text-end">{isAr ? 'التوقيت' : 'Closed At'}</th>
                 </tr>
               </thead>
@@ -592,6 +606,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       <td className="py-2.5 px-3 text-end font-mono tabular-nums text-slate-300">
                         ${formatPrice(pos.entryPrice)}
                       </td>
+                      <td className="py-2.5 px-3 text-start text-slate-400">
+                        <span className="font-mono text-cyan-300">{pos.timeframe}</span>
+                        <span className="block text-[10px] text-slate-500">{pos.stageAtEntry}</span>
+                      </td>
                       <td className="py-2.5 px-3 text-end font-mono tabular-nums text-slate-200">
                         ${formatPrice(pos.currentPrice)}
                       </td>
@@ -612,6 +630,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                             {pos.netPnlPct}%)
                           </span>
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-end font-mono text-amber-300">
+                        ${pos.feesPaidUsd.toFixed(2)}
                       </td>
                       <td className="py-2.5 px-4 text-end text-slate-400 font-mono text-[11px]">
                         {formatDateTime(pos.closedAt || pos.updatedAt, lang)}
