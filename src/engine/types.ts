@@ -1211,6 +1211,10 @@ export interface PaperTradePosition {
 export interface PaperPortfolioConfig {
   startingBalanceUsd: number;
   positionSizePct: number;
+  positionSizeUsd: number;
+  targetProfitPct: number;
+  stopLossPct: number;
+  autoTradingEnabled: boolean;
   feePct: number;
   maxOpenPositions: number;
   autoEnterPreBreakout: boolean;
