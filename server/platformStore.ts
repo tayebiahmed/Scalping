@@ -732,11 +732,12 @@ export class PlatformStore {
   }
 
   private persist(): void {
-    if (platformDatabase) {
+    const database = platformDatabase;
+    if (database) {
       const snapshot = JSON.stringify(this.state);
       const schemaVersion = this.state.schemaVersion;
       this.persistenceQueue = this.persistenceQueue.then(async () => {
-        await platformDatabase.query(
+        await database.query(
           'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW()',
           ['primary', schemaVersion, snapshot]
         );
