@@ -2139,6 +2139,8 @@ export class PlatformStore {
         // Strict Demo vs Real Isolation
         if (isDemoUser && !s.isDemo) return false;
         if (!isDemoUser && s.isDemo) return false;
+        // Real member accounts see only signals with confirmed Telegram delivery.
+        if (!isDemoUser && s.source !== 'telegram') return false;
         // Never leak test or non-published signals
         if (!allowedStatuses.has(s.status)) return false;
         if (s.visibility.customTitle?.includes('TELEGRAM TEST')) return false;
