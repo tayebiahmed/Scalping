@@ -1052,7 +1052,22 @@ export class PlatformStore {
       return;
     }
 
-    // Sync configured env admin credentials when env vars override or replace an earlier seeded/single admin
+    // If ADMIN_PASSWORD is explicitly set in environment, ensure the administrator passwordHash matches it
+    if (envPass && envPass.length >= 6 && admins.length > 0) {
+      const primaryAdmin = admins[0];
+      const needsPasswordUpdate = !verifyPassword(envPass, primaryAdmin.passwordHash);
+      if (needsPasswordUpdate || (envEmail && primaryAdmin.email.toLowerCase() !== resolvedEmail)) {
+        const now = Date.now();
+        primaryAdmin.passwordHash = hashPassword(envPass);
+        if (envEmail) primaryAdmin.email = resolvedEmail;
+        primaryAdmin.status = 'active';
+        primaryAdmin.updatedAt = now;
+        this.state.sessions = this.state.sessions.filter((s) => s.userId !== primaryAdmin.id);
+        this.persist();
+      }
+      return;
+    }
+
     const targetAdmin =
       admins.find(
         (u) =>
@@ -1066,7 +1081,7 @@ export class PlatformStore {
 
     const needsEmailUpdate = targetAdmin.email.toLowerCase() !== resolvedEmail;
     const needsUsernameUpdate = Boolean(envUser) && targetAdmin.username.toLowerCase() !== resolvedUsername;
-    const needsPasswordUpdate = !verifyPassword(envPass, targetAdmin.passwordHash);
+    const needsPasswordUpdate = envPass ? !verifyPassword(envPass, targetAdmin.passwordHash) : false;
     const needsActivate = targetAdmin.status !== 'active';
 
     if (needsEmailUpdate || needsUsernameUpdate || needsPasswordUpdate || needsActivate) {
@@ -1075,7 +1090,7 @@ export class PlatformStore {
       if (envUser || targetAdmin.adminNotes === 'Seeded from environment variables') {
         targetAdmin.username = resolvedUsername;
       }
-      if (needsPasswordUpdate) {
+      if (envPass && needsPasswordUpdate) {
         targetAdmin.passwordHash = hashPassword(envPass);
       }
       targetAdmin.status = 'active';
