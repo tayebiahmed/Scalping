@@ -209,7 +209,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 font-mono text-xs font-bold text-cyan-200">{run.timeframe}</span>
-                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{winners.length} صفقة رابحة</span>
+                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} صفقة رابحة</span>
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
