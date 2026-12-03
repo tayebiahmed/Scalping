@@ -123,13 +123,17 @@ function isValidTimeframe(tf: string): tf is Timeframe {
      const live = new Map(binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t]));
      const openSymbols = new Set(portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).map((p) => p.symbol));
      const candidates = scannerRunner.getResults()
-       .filter((r) => now - r.updatedAt <= 90_000 && !openSymbols.has(r.symbol))
+       // Only use a fresh completed scan and a fresh exchange ticker snapshot.
+       .filter((r) => now - r.updatedAt >= 0 && now - r.updatedAt <= 60_000 && !openSymbols.has(r.symbol))
        .map((r) => ({
          result: r,
          setup: selectBestPaperScalpingSetup(r),
          ticker: live.get(r.symbol),
        }))
        .filter((x) => x.setup && x.ticker && x.ticker.lastPrice > 0)
+       .filter((x) => now - x.ticker!.updatedAt >= 0 && now - x.ticker!.updatedAt <= 15_000)
+       // Avoid chasing a price that has materially moved since the closed-candle analysis.
+       .filter((x) => Math.abs(x.ticker!.lastPrice - x.result.price) / x.result.price <= 0.003)
        .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
        .sort((a, b) =>
          (b.setup?.combinedScore ?? 0) - (a.setup?.combinedScore ?? 0) ||
