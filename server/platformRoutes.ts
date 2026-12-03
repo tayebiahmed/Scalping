@@ -713,7 +713,7 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         return;
       }
 
-      // Compare three real, distinct engines. The early-detection engine is intentionally
+      // Compare seven existing, distinct strategy engines. The early-detection engine is intentionally
       // excluded until this lab has a genuinely separate higher-timeframe confirmation series.
       const plans = [
         { id: 'scalping', labelAr: 'سكالبينغ أساسي', labelEn: 'Core Scalping', categoryAr: 'قصير جداً', strategy: 'scalping' as BacktestStrategyId, holdingBars: 6, minScore: 70 },
