@@ -122,7 +122,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const runStrategyLab = async () => {
     setLabLoading(true);
     setLabError('');
-    setLabResult(null);
     try {
       const response = await fetch('/api/admin/strategy-lab/run', {
         method: 'POST',
@@ -186,7 +185,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
               <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
                 <div className="text-[10px] text-slate-500">التكاليف لكل جهة</div>
-                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم 0.1% + انزلاق 0.05%</div>
+                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم حسب الإعداد + انزلاق محاكاة 0.05% لكل جهة + انزلاق محاكاة 0.05% لكل جهة</div>
               </div>
             </div>
             {labResult.dataIssues?.length > 0 && (
@@ -442,10 +441,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <input
                 type="number"
                 min={1}
-                max={15}
+                max={20}
                 value={maxOpenDraft}
                 onChange={(e) => setMaxOpenDraft(Number(e.target.value))}
-                onBlur={() => onUpdateConfig({ maxOpenPositions: Math.min(15, Math.max(1, maxOpenDraft || 5)) })}
+                onBlur={() => onUpdateConfig({ maxOpenPositions: Math.min(20, Math.max(1, maxOpenDraft || 5)) })}
                 className="w-10 bg-transparent font-mono font-bold text-white outline-hidden"
               />
             </label>
@@ -453,7 +452,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
 
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
-              <span>{isAr ? 'رأس المال الافتراضي USDT' : 'Virtual starting balance'}</span>
+              <span>{isAr ? 'رأس المال عند إعادة الضبط USDT' : 'Virtual balance on reset'}</span>
               <input type="number" min={100} max={1000000} step={50} value={balanceDraft} onChange={(e) => setBalanceDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ startingBalanceUsd: Math.max(100, Math.min(1000000, balanceDraft || 1000)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
             </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
