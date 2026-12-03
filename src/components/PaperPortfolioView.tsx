@@ -370,7 +370,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <span className="font-bold text-white">{isAr ? 'تشغيل المحاكاة الآلية' : 'Enable auto simulation'}</span>
             </label>
           </div>
-          <p className="text-[11px] text-amber-200">{isAr ? 'يختار النظام أفضل نتيجة من الاستراتيجيات الثلاث وفق درجة لا تقل عن 78، مع صفقة افتراضية فقط. راقب النتائج؛ لا توجد أرباح مضمونة.' : 'Selects the highest-scoring of three strategies (minimum score 78). Virtual simulation only; results are not guaranteed.'}</p>
+          <p className="text-[11px] text-amber-200">{isAr ? 'يفتح النظام محاكاة فقط عند توافق شروط السكالبينج القوية على فريم 3m أو 5m أو 15m، وبعد اجتياز فلاتر الجودة والمخاطر. لا توجد أرباح مضمونة.' : 'Opens virtual scalping simulations only on 3m, 5m, or 15m after strict quality and risk filters. Results are not guaranteed.'}</p>
         </div>
       </section>
 
