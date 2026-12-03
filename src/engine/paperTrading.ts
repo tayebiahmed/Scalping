@@ -14,9 +14,14 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   startingBalanceUsd: 1000,
   positionSizePct: 10,
   positionSizeUsd: 100,
-  targetProfitPct: 1,
+  targetProfitPct: 2,
   stopLossPct: 1.5,
   autoTradingEnabled: false,
+  executionMode: 'paper',
+  maxSingleOrderUsd: 250,
+  dailyLossLimitUsd: 50,
+  autoStrategyMode: 'smart_confluence',
+  minEntryScore: 72,
   feePct: 0.1,
   maxOpenPositions: 1,
   autoEnterPreBreakout: false,
@@ -178,6 +183,16 @@ export function evaluatePaperPortfolioTick(
 
     let next = { ...pos, currentPrice: live };
     let localChanged = Math.abs(live - pos.currentPrice) / pos.currentPrice >= 0.0005;
+
+    // Live Binance Spot positions are only closed via an actual signed Binance MARKET SELL order.
+    if (pos.executionMode === 'live_binance') {
+      next.unrealizedPnlUsd = Number(((live - next.entryPrice) * next.remainingQty).toFixed(4));
+      next.netPnlUsd = Number((next.realizedPnlUsd + next.unrealizedPnlUsd).toFixed(4));
+      next.netPnlPct = Number(((next.netPnlUsd / Math.max(1, next.initialNotionalUsd)) * 100).toFixed(2));
+      next.updatedAt = nowMs;
+      if (localChanged) changed = true;
+      return next;
+    }
 
     // Check Stop Loss / Breakeven first (conservative order)
     if (live <= next.currentStopLoss) {

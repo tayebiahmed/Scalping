@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Save,
   Settings2,
+  ShieldCheck,
 } from 'lucide-react';
 import { platformApi } from '../../engine/platformClient.ts';
 import type {
@@ -16,17 +17,22 @@ import type {
   PlatformSettings,
   PlatformSignal,
 } from '../../engine/platformTypes.ts';
+import type { BinanceSpotStatus } from '../PaperPortfolioView.tsx';
 import type { Language } from '../../i18n.ts';
 import { formatDateTime } from '../../utils/format.ts';
 
 interface AdminPlatformOpsViewProps {
   lang: Language;
   initialTab?: 'demo' | 'audit' | 'data' | 'settings';
+  binanceSpotStatus?: BinanceSpotStatus | null;
+  onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
 }
 
 export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
   lang,
   initialTab = 'demo',
+  binanceSpotStatus,
+  onRefreshBinanceStatus,
 }) => {
   const isAr = lang === 'ar';
   const [tab, setTab] = useState<'demo' | 'audit' | 'data' | 'settings'>(initialTab);
@@ -475,6 +481,58 @@ export const AdminPlatformOpsView: React.FC<AdminPlatformOpsViewProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {tab === 'settings' && (
+        <section className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4EF] pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#0F9D78]" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                {isAr
+                  ? 'حالة مفاتيح Binance Spot المحمية في أسرار الخادم (Secrets)'
+                  : 'Server-Side Binance Spot Secrets Status'}
+              </h3>
+            </div>
+            {onRefreshBinanceStatus && (
+              <button
+                type="button"
+                onClick={() => void onRefreshBinanceStatus(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE4EF] bg-[#F3F6FB] text-slate-700 hover:border-[#0F9D78]"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تحديث الحالة' : 'Refresh'}</span>
+              </button>
+            )}
+          </div>
+
+          <p className="text-slate-600">
+            {isAr
+              ? 'لأمان المنصة ومنع الاختراق، تبقى مفاتيح BINANCE_API_KEY و BINANCE_API_SECRET و BINANCE_USE_TESTNET داخل إعدادات أسرار الخادم فقط ولا تُخزن أو تُعرض كاملة في المتصفح.'
+              : 'For platform security, BINANCE_API_KEY, BINANCE_API_SECRET, and BINANCE_USE_TESTNET stay strictly in server Secrets.'}
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] p-3">
+              <div className="font-mono text-[11px] text-slate-500">BINANCE_API_KEY</div>
+              <div className="mt-1 font-semibold text-slate-900">
+                {binanceSpotStatus?.configured ? binanceSpotStatus.maskedKey : isAr ? 'غير مضاف' : 'Not configured'}
+              </div>
+            </div>
+            <div className="rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] p-3">
+              <div className="font-mono text-[11px] text-slate-500">BINANCE_API_SECRET</div>
+              <div className="mt-1 font-semibold text-slate-900">
+                {binanceSpotStatus?.configured ? (isAr ? 'مشفر بالخادم' : 'Secured on server') : isAr ? 'غير مضاف' : 'Not configured'}
+              </div>
+            </div>
+            <div className="rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] p-3">
+              <div className="font-mono text-[11px] text-slate-500">BINANCE_USE_TESTNET</div>
+              <div className="mt-1 font-mono font-semibold text-slate-900">
+                {binanceSpotStatus?.testnet ? 'true (Testnet)' : 'false (Mainnet)'}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

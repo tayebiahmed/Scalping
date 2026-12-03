@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createInitialPaperPortfolio,
   evaluatePaperPortfolioTick,
   openPaperPosition,
 } from '../src/engine/paperTrading.ts';
+import {
+  binanceSpotTrader,
+  floorToStep,
+} from '../server/binanceSpotTrader.ts';
 
 describe('paper trading safety validation', () => {
   it('rejects incomplete or invalid price levels instead of inventing replacements', () => {
@@ -104,5 +108,169 @@ describe('paper simulator sizing and conservative stop execution', () => {
     expect(closed?.status).toBe('closed_sl');
     expect(closed?.currentPrice).toBe(90);
     expect(closed?.netPnlUsd).toBeCloseTo(-10.28, 2);
+  });
+
+  it('never virtually closes a live_binance position without a real Spot MARKET SELL', () => {
+    const basePortfolio = createInitialPaperPortfolio({ executionMode: 'live_binance' });
+    const portfolioWithLive = {
+      ...basePortfolio,
+      positions: [
+        {
+          id: 'live-BTCUSDT-1710000000000',
+          symbol: 'BTCUSDT',
+          baseAsset: 'BTC',
+          timeframe: '5m' as const,
+          stageAtEntry: 'LIVE:SMART',
+          scoreAtEntry: 90,
+          entryPrice: 100,
+          initialQty: 1,
+          remainingQty: 1,
+          initialNotionalUsd: 100,
+          stopLoss: 96,
+          currentStopLoss: 96,
+          tp1: 103,
+          tp2: 106,
+          tp3: 110,
+          tp1Hit: false,
+          tp2Hit: false,
+          tp3Hit: false,
+          currentPrice: 100,
+          realizedPnlUsd: -0.1,
+          unrealizedPnlUsd: 0,
+          netPnlUsd: -0.1,
+          netPnlPct: -0.1,
+          feesPaidUsd: 0.1,
+          status: 'open' as const,
+          executionMode: 'live_binance' as const,
+          orderType: 'MARKET' as const,
+          binanceOrderId: '99887766',
+          openedAt: 1_710_000_000_000,
+          updatedAt: 1_710_000_000_000,
+        },
+      ],
+    };
+
+    const tick = evaluatePaperPortfolioTick(
+      portfolioWithLive,
+      new Map([['BTCUSDT', 90]]),
+      1_710_000_060_000,
+    );
+    const livePos = tick.portfolio.positions[0];
+    expect(livePos.status).toBe('open');
+    expect(livePos.currentPrice).toBe(90);
+    expect(livePos.unrealizedPnlUsd).toBe(-10);
+    expect(tick.changed).toBe(true);
+  });
+});
+
+describe('binance spot market trader safety', () => {
+  const origKey = process.env.BINANCE_API_KEY;
+  const origSecret = process.env.BINANCE_API_SECRET;
+  const origTestnet = process.env.BINANCE_USE_TESTNET;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (origKey === undefined) delete process.env.BINANCE_API_KEY;
+    else process.env.BINANCE_API_KEY = origKey;
+    if (origSecret === undefined) delete process.env.BINANCE_API_SECRET;
+    else process.env.BINANCE_API_SECRET = origSecret;
+    if (origTestnet === undefined) delete process.env.BINANCE_USE_TESTNET;
+    else process.env.BINANCE_USE_TESTNET = origTestnet;
+  });
+
+  it('floors sell quantities strictly to exchange LOT_SIZE stepSize', () => {
+    expect(floorToStep(1.23456789, '0.00100000')).toBe('1.234');
+    expect(floorToStep(19.9999, '1.00000000')).toBe('19');
+    expect(floorToStep(0.00499, '0.00100000')).toBe('0.004');
+    expect(floorToStep(-5, '0.00100000')).toBe('0');
+  });
+
+  it('rejects leveraged tokens and missing credentials safely', async () => {
+    const badSym = await binanceSpotTrader.placeSpotMarketBuy('BTCUPUSDT', 100);
+    expect(badSym.ok).toBe(false);
+    expect(badSym.error).toContain('Invalid Spot USDT symbol');
+
+    const status = await binanceSpotTrader.getStatus(true);
+    expect(status.configured).toBe(false);
+    expect(status.canTrade).toBe(false);
+  });
+
+  it('verifies order fill via GET /api/v3/order when initial buy response is pending and rejects insufficient USDT', async () => {
+    process.env.BINANCE_API_KEY = 'test_api_key_value_123456';
+    process.env.BINANCE_API_SECRET = 'test_api_secret_value_123456';
+    process.env.BINANCE_USE_TESTNET = 'true';
+
+    let freeUsdt = '25.00';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'SOLUSDT',
+                filters: [
+                  { filterType: 'LOT_SIZE', stepSize: '0.01000000', minQty: '0.01' },
+                  { filterType: 'NOTIONAL', minNotional: '5' },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/account')) {
+        return new Response(
+          JSON.stringify({
+            canTrade: true,
+            balances: [
+              { asset: 'USDT', free: freeUsdt },
+              { asset: 'SOL', free: '0.00' },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/order') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            orderId: 55443322,
+            symbol: 'SOLUSDT',
+            status: 'NEW',
+            executedQty: '0',
+            cummulativeQuoteQty: '0',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/order') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            orderId: 55443322,
+            status: 'FILLED',
+            executedQty: '0.50000000',
+            cummulativeQuoteQty: '100.00',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ msg: 'Not mocked' }), { status: 404 });
+    });
+
+    const lowBal = await binanceSpotTrader.placeSpotMarketBuy('SOLUSDT', 100);
+    expect(lowBal.ok).toBe(false);
+    expect(lowBal.error).toContain('Insufficient free USDT balance');
+
+    freeUsdt = '500.00';
+    const buyRes = await binanceSpotTrader.placeSpotMarketBuy('SOLUSDT', 100);
+    expect(buyRes.ok).toBe(true);
+    expect(buyRes.status).toBe('FILLED');
+    expect(buyRes.orderId).toBe('55443322');
+    expect(buyRes.executedQty).toBe(0.5);
+    expect(buyRes.avgPrice).toBe(200);
+
+    const zeroSell = await binanceSpotTrader.placeSpotMarketSell('SOLUSDT', 'SOL', 0.5);
+    expect(zeroSell.ok).toBe(false);
+    expect(zeroSell.error).toContain('No free SOL balance available');
   });
 });

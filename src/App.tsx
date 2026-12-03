@@ -40,7 +40,11 @@ import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
-import { PaperPortfolioView, type PaperAutoTradingStatus } from './components/PaperPortfolioView.tsx';
+import {
+  PaperPortfolioView,
+  type BinanceSpotStatus,
+  type PaperAutoTradingStatus,
+} from './components/PaperPortfolioView.tsx';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import {
   PumpAndInvestView,
@@ -84,6 +88,7 @@ import type {
   PaperPortfolioConfig,
   PaperPortfolioState,
   PaperPortfolioStats,
+  PaperStrategyOpportunity,
   ScannerSettings,
   SignalHistoryEntry,
   StrategyId,
@@ -257,6 +262,7 @@ export default function App() {
     null
   );
   const [autoPaperTradingStatus, setAutoPaperTradingStatus] = useState<PaperAutoTradingStatus | null>(null);
+  const [binanceSpotStatus, setBinanceSpotStatus] = useState<BinanceSpotStatus | null>(null);
   const [progress, setProgress] = useState<ProgressSnapshot>({
     running: false,
     scanned: 0,
@@ -489,7 +495,7 @@ export default function App() {
   const fetchAllData = useCallback(async () => {
     const requestId = ++fetchRequestIdRef.current;
     try {
-      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes] =
+      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes, binanceSpotRes] =
         await Promise.all([
           safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
           safeFetchJson<{
@@ -515,7 +521,12 @@ export default function App() {
             ok: boolean;
             portfolio: PaperPortfolioState;
             stats: PaperPortfolioStats;
+            autoPaperTrading?: PaperAutoTradingStatus;
           }>('/api/paper-portfolio', undefined, 4000),
+          safeFetchJson<{
+            ok: boolean;
+            status?: BinanceSpotStatus;
+          }>('/api/binance-spot/status', undefined, 4000),
         ]);
 
       // Polls can overlap; only the newest complete snapshot may update the UI.
@@ -608,11 +619,29 @@ export default function App() {
         paperPortfolioRef.current = merged;
         setPaperPortfolio(merged);
         setPaperStats(computePaperPortfolioStats(merged));
+        if (paperRes.data.autoPaperTrading) {
+          setAutoPaperTradingStatus(paperRes.data.autoPaperTrading);
+        }
+      }
+
+      if (binanceSpotRes.ok && binanceSpotRes.data?.status) {
+        setBinanceSpotStatus(binanceSpotRes.data.status);
       }
     } catch {
       // Handled by diagnostics display
     }
   }, [selectedSymbol, processIncomingAlerts]);
+
+  const fetchBinanceSpotStatus = useCallback(async (forceRefresh = false) => {
+    const res = await safeFetchJson<{ ok: boolean; status?: BinanceSpotStatus }>(
+      `/api/binance-spot/status${forceRefresh ? '?refresh=1' : ''}`,
+      undefined,
+      6000
+    );
+    if (res.ok && res.data?.status) {
+      setBinanceSpotStatus(res.data.status);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isAdminActive) return;
@@ -1034,9 +1063,65 @@ export default function App() {
     }
   };
 
-  const handleClosePaperPosition = async (id: string) => {
+  const handleOpenPaperOpportunity = async (
+    opp: PaperStrategyOpportunity
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const payload = {
+      symbol: opp.symbol,
+      timeframe: opp.timeframe,
+      stageAtEntry: `${opp.strategyKey.toUpperCase()} (${opp.timeframe})`,
+      scoreAtEntry: opp.compositeScore,
+      entryPrice: opp.price || opp.entryPrice,
+      stopLoss: opp.stopLoss,
+      tp1: opp.tp1,
+      tp2: opp.tp2,
+      tp3: opp.tp3,
+    };
+
     const res = await safeFetchJson<{
       ok: boolean;
+      error?: string;
+      portfolio?: PaperPortfolioState;
+      stats?: PaperPortfolioStats;
+    }>(
+      '/api/paper-portfolio/open',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      4000
+    );
+
+    if (res.ok && res.data?.portfolio) {
+      paperPortfolioRef.current = res.data.portfolio;
+      setPaperPortfolio(res.data.portfolio);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      await fetchAllData();
+      return { ok: true };
+    }
+
+    if (res.data?.error) {
+      return { ok: false, error: res.data.error };
+    }
+
+    // Client fallback for static builds
+    const local = openPaperPosition(paperPortfolio, payload);
+    if (local.ok) {
+      paperPortfolioRef.current = local.portfolio;
+      setPaperPortfolio(local.portfolio);
+      setPaperStats(computePaperPortfolioStats(local.portfolio));
+      return { ok: true };
+    }
+    return { ok: false, error: local.reason || 'Failed to open virtual trade' };
+  };
+
+  const handleClosePaperPosition = async (
+    id: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await safeFetchJson<{
+      ok: boolean;
+      error?: string;
       portfolio?: PaperPortfolioState;
       stats?: PaperPortfolioStats;
     }>(
@@ -1046,25 +1131,36 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       },
-      4000
+      8000
     );
     if (res.ok && res.data?.portfolio) {
+      paperPortfolioRef.current = res.data.portfolio;
       setPaperPortfolio(res.data.portfolio);
       setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
-      return;
+      return { ok: true };
+    }
+    if (res.data?.error) {
+      return { ok: false, error: res.data.error };
     }
     const local = closePaperPositionManually(paperPortfolio, id);
     if (local.ok) {
+      paperPortfolioRef.current = local.portfolio;
       setPaperPortfolio(local.portfolio);
       setPaperStats(computePaperPortfolioStats(local.portfolio));
+      return { ok: true };
     }
+    return { ok: false, error: 'Failed to close position' };
   };
 
-  const handleUpdatePaperConfig = async (patch: Partial<PaperPortfolioConfig>) => {
+  const handleUpdatePaperConfig = async (
+    patch: Partial<PaperPortfolioConfig>
+  ): Promise<{ ok: boolean; error?: string }> => {
     const res = await safeFetchJson<{
       ok: boolean;
+      error?: string;
       portfolio?: PaperPortfolioState;
       stats?: PaperPortfolioStats;
+      autoPaperTrading?: PaperAutoTradingStatus;
     }>(
       '/api/paper-portfolio/config',
       {
@@ -1072,16 +1168,25 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       },
-      4000
+      5000
     );
     if (res.ok && res.data?.portfolio) {
+      paperPortfolioRef.current = res.data.portfolio;
       setPaperPortfolio(res.data.portfolio);
       setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
-      return;
+      if (res.data.autoPaperTrading) {
+        setAutoPaperTradingStatus(res.data.autoPaperTrading);
+      }
+      return { ok: true };
+    }
+    if (res.data?.error) {
+      return { ok: false, error: res.data.error };
     }
     const next = { ...paperPortfolio, config: { ...paperPortfolio.config, ...patch } };
+    paperPortfolioRef.current = next;
     setPaperPortfolio(next);
     setPaperStats(computePaperPortfolioStats(next));
+    return { ok: true };
   };
 
   const handleResetPaperPortfolio = async (startingBalanceUsd?: number) => {
@@ -1547,13 +1652,19 @@ export default function App() {
         onLogout={handleLogout}
         paperPortfolio={paperPortfolio}
         paperStats={paperStats}
+        autoTradingStatus={autoPaperTradingStatus}
+        binanceSpotStatus={binanceSpotStatus}
+        scanResults={results}
         onUpdatePaperConfig={handleUpdatePaperConfig}
+        onOpenPaperOpportunity={handleOpenPaperOpportunity}
         onClosePaperPosition={handleClosePaperPosition}
         onResetPaperPortfolio={handleResetPaperPortfolio}
         onOpenPaperChart={(symbol, tf) => {
           handleOpenChart(symbol, tf);
           navigatePath('/scanner');
         }}
+        onTriggerScan={handleRunScan}
+        onRefreshBinanceStatus={fetchBinanceSpotStatus}
       />
     );
   }
@@ -3180,11 +3291,17 @@ export default function App() {
               portfolio={paperPortfolio}
               stats={paperStats}
               autoTradingStatus={autoPaperTradingStatus}
+              binanceSpotStatus={binanceSpotStatus}
+              scanResults={results}
               lang={lang}
               onUpdateConfig={handleUpdatePaperConfig}
+              onOpenOpportunity={handleOpenPaperOpportunity}
               onClosePosition={handleClosePaperPosition}
               onResetPortfolio={handleResetPaperPortfolio}
               onOpenChart={handleOpenChart}
+              onTriggerScan={handleRunScan}
+              onRefreshBinanceStatus={fetchBinanceSpotStatus}
+              onGoToRadar={() => setPage('preExplosionRadar')}
             />
           )}
 
@@ -3279,11 +3396,15 @@ export default function App() {
             <SettingsAndHealthView
               settings={settings}
               diagnostics={diagnostics}
+              binanceSpotStatus={binanceSpotStatus}
+              paperConfig={paperPortfolio.config}
               lang={lang}
               onUpdateSettings={handleUpdateSettings}
               onResetSettings={handleResetSettings}
               onToggleScheduler={handleToggleScheduler}
               onRefreshDiagnostics={fetchAllData}
+              onUpdatePaperConfig={handleUpdatePaperConfig}
+              onRefreshBinanceStatus={fetchBinanceSpotStatus}
             />
           )}
 

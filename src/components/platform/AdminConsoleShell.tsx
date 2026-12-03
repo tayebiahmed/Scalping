@@ -18,8 +18,19 @@ import {
   X,
 } from 'lucide-react';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
-import type { PaperPortfolioConfig, PaperPortfolioState, PaperPortfolioStats, Timeframe } from '../../engine/types.ts';
-import { PaperPortfolioView } from '../PaperPortfolioView.tsx';
+import type {
+  PaperPortfolioConfig,
+  PaperPortfolioState,
+  PaperPortfolioStats,
+  PaperStrategyOpportunity,
+  Timeframe,
+  UnifiedScanResult,
+} from '../../engine/types.ts';
+import {
+  PaperPortfolioView,
+  type BinanceSpotStatus,
+  type PaperAutoTradingStatus,
+} from '../PaperPortfolioView.tsx';
 import type { Language } from '../../i18n.ts';
 import { t } from '../../i18n.ts';
 import { AdminMarketsAndSignalsView } from './AdminMarketsAndSignalsView.tsx';
@@ -51,10 +62,22 @@ interface AdminConsoleShellProps {
   onLogout: () => void;
   paperPortfolio: PaperPortfolioState;
   paperStats: PaperPortfolioStats;
-  onUpdatePaperConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<void>;
-  onClosePaperPosition: (id: string) => Promise<void>;
+  autoTradingStatus?: PaperAutoTradingStatus | null;
+  binanceSpotStatus?: BinanceSpotStatus | null;
+  scanResults?: UnifiedScanResult[];
+  onUpdatePaperConfig: (
+    patch: Partial<PaperPortfolioConfig>
+  ) => Promise<{ ok: boolean; error?: string } | void>;
+  onOpenPaperOpportunity?: (
+    opp: PaperStrategyOpportunity
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onClosePaperPosition: (
+    id: string
+  ) => Promise<{ ok: boolean; error?: string } | void>;
   onResetPaperPortfolio: (startingBalanceUsd?: number) => Promise<void>;
   onOpenPaperChart: (symbol: string, tf?: Timeframe) => void;
+  onTriggerScan?: () => Promise<void>;
+  onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
 }
 
 export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
@@ -68,10 +91,16 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
   onLogout,
   paperPortfolio,
   paperStats,
+  autoTradingStatus,
+  binanceSpotStatus,
+  scanResults,
   onUpdatePaperConfig,
+  onOpenPaperOpportunity,
   onClosePaperPosition,
   onResetPaperPortfolio,
   onOpenPaperChart,
+  onTriggerScan,
+  onRefreshBinanceStatus,
 }) => {
   const isAr = lang === 'ar';
   const dict = t(lang);
@@ -337,11 +366,17 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             <PaperPortfolioView
               portfolio={paperPortfolio}
               stats={paperStats}
+              autoTradingStatus={autoTradingStatus}
+              binanceSpotStatus={binanceSpotStatus}
+              scanResults={scanResults}
               lang={lang}
               onUpdateConfig={onUpdatePaperConfig}
+              onOpenOpportunity={onOpenPaperOpportunity}
               onClosePosition={onClosePaperPosition}
               onResetPortfolio={onResetPaperPortfolio}
               onOpenChart={onOpenPaperChart}
+              onTriggerScan={onTriggerScan}
+              onRefreshBinanceStatus={onRefreshBinanceStatus}
               onGoToRadar={onOpenScanner}
             />
           )}
@@ -355,7 +390,12 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             <AdminPlatformOpsView lang={lang} initialTab="data" />
           )}
           {activePage === 'adminPlatSettings' && (
-            <AdminPlatformOpsView lang={lang} initialTab="settings" />
+            <AdminPlatformOpsView
+              lang={lang}
+              initialTab="settings"
+              binanceSpotStatus={binanceSpotStatus}
+              onRefreshBinanceStatus={onRefreshBinanceStatus}
+            />
           )}
         </main>
       </div>

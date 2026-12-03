@@ -5,15 +5,21 @@ import http from 'http';
 import path from 'path';
 import { buildAnalystReport } from './src/engine/analyst.ts';
 import { runBacktest } from './src/engine/backtest.ts';
-import { selectBestPaperScalpingSetup } from './src/engine/scalpingAuto.ts';
+import {
+  extractTopStrategyOpportunities,
+  selectBestPaperScalpingSetup,
+} from './src/engine/scalpingAuto.ts';
 import { buildCalibrationFromTrackedOutcomes } from './src/engine/calibration.ts';
 import { computeTrackedOutcomeStats } from './src/engine/outcomes.ts';
-import { computePaperPortfolioStats } from './src/engine/paperTrading.ts';
+import { computePaperPortfolioStats, isPaperPositionOpen } from './src/engine/paperTrading.ts';
 import { ALL_TIMEFRAMES } from './src/engine/types.ts';
 import type {
   BacktestConfig,
   Candle,
+  PaperAutoStrategyMode,
+  PaperExecutionMode,
   PaperPortfolioConfig,
+  PaperPortfolioState,
   ConnectionDiagnostics,
   ScannerSettings,
   TelegramCardTheme,
@@ -28,6 +34,7 @@ import { analyzeOrderBookDepth, computeCvdMetrics } from './src/engine/whales.ts
 import { authMiddleware, verifyCsrfOrigin, type AuthenticatedRequest } from './server/authMiddleware.ts';
 import { createAuthRouter } from './server/authRoutes.ts';
 import { binanceService } from './server/binanceService.ts';
+import { binanceSpotTrader } from './server/binanceSpotTrader.ts';
 import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
 import { platformStore } from './server/platformStore.ts';
 import { scannerRunner } from './server/scannerRunner.ts';
@@ -45,7 +52,8 @@ import {
 } from './server/telegramService.ts';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const isProdEnv = process.env.NODE_ENV === 'production';
+const PORT = isProdEnv ? Number(process.env.PORT) || 3000 : 3000;
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '512kb' }));
@@ -109,154 +117,479 @@ function isValidTimeframe(tf: string): tf is Timeframe {
 
 
 // Continuous virtual auto-trading cycle — paper simulation only.
- // Use the completed scan timestamp for freshness: individual result timestamps are
- // created while scanning and can already be older than 60s when a large scan finishes.
- let autoPaperCycleBusy = false;
- const autoPaperSymbolCooldown = new Map<string, number>();
- const autoPaperStatus = {
-   lastCycleAt: null as number | null,
-   lastScanAt: null as number | null,
-   scanAgeMs: null as number | null,
-   scannedResults: 0,
-   strategyQualified: 0,
-   freshTickers: 0,
-   priceAligned: 0,
-   cooldownPassed: 0,
-   lastSkipReason: 'لم تبدأ دورة الفحص بعد',
-   lastError: null as string | null,
-   lastOpenedAt: null as number | null,
-   lastOpenedSymbol: null as string | null,
- };
- setInterval(async () => {
-   if (autoPaperCycleBusy) return;
-   autoPaperCycleBusy = true;
-   const now = Date.now();
-   autoPaperStatus.lastCycleAt = now;
-   autoPaperStatus.lastError = null;
-   autoPaperStatus.scannedResults = 0;
-   autoPaperStatus.strategyQualified = 0;
-   autoPaperStatus.freshTickers = 0;
-   autoPaperStatus.priceAligned = 0;
-   autoPaperStatus.cooldownPassed = 0;
-   try {
-     const portfolio = platformStore.getPaperPortfolio();
-     if (!portfolio.config.autoTradingEnabled) {
-       autoPaperStatus.lastSkipReason = 'التداول الافتراضي الآلي متوقف من الإعدادات';
-       return;
-     }
-     const openPositions = portfolio.positions.filter((p) =>
-       ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)
-     );
-     if (openPositions.length >= portfolio.config.maxOpenPositions) {
-       autoPaperStatus.lastSkipReason = 'تم بلوغ الحد الأقصى للصفقات المفتوحة';
-       return;
-     }
+const VALID_AUTO_STRATEGY_MODES: readonly PaperAutoStrategyMode[] = [
+  'smart_confluence',
+  'scalping_strict',
+  'pre_explosion',
+  'breakout_momentum',
+];
+let autoPaperCycleBusy = false;
+const autoPaperSymbolCooldown = new Map<string, number>();
+const autoPaperStatus = {
+  lastCycleAt: null as number | null,
+  lastScanAt: null as number | null,
+  scanAgeMs: null as number | null,
+  scannedResults: 0,
+  strategyQualified: 0,
+  freshTickers: 0,
+  priceAligned: 0,
+  cooldownPassed: 0,
+  lastSkipReason: 'لم تبدأ دورة الفحص بعد',
+  lastError: null as string | null,
+  lastOpenedAt: null as number | null,
+  lastOpenedSymbol: null as string | null,
+};
 
-     const progress = scannerRunner.getProgress();
-     const scanAt = progress.lastCompletedAt;
-     autoPaperStatus.lastScanAt = scanAt;
-     autoPaperStatus.scanAgeMs = scanAt ? Math.max(0, now - scanAt) : null;
-     if (!scanAt) {
-       autoPaperStatus.lastSkipReason = progress.running
-         ? 'الفحص الأول للسوق ما زال جارياً'
-         : 'لم يكتمل أي فحص للسوق بعد؛ تحقق من المجدول واتصال Binance';
-       return;
-     }
-     // A completed scan remains usable for up to 3 minutes, provided each ticker
-     // is fresh and has not moved materially from the analyzed price.
-     if (now - scanAt > 180_000) {
-       autoPaperStatus.lastSkipReason = 'نتائج فحص السوق قديمة؛ انتظر الفحص المجدول التالي';
-       return;
-     }
+const VALID_EXECUTION_MODES: readonly PaperExecutionMode[] = ['paper', 'live_binance'];
 
-     const results = scannerRunner.getResults();
-     autoPaperStatus.scannedResults = results.length;
-     if (!results.length) {
-       autoPaperStatus.lastSkipReason = progress.lastError
-         ? `لم ينتج الفحص فرصاً: ${progress.lastError}`
-         : 'الفحص اكتمل دون نتائج صالحة؛ افحص سيولة السوق وإعدادات الرموز';
-       return;
-     }
+function getLiveDailyLossUsd(portfolio: PaperPortfolioState, nowMs = Date.now()): number {
+  const startOfUtcDay = new Date(nowMs);
+  startOfUtcDay.setUTCHours(0, 0, 0, 0);
+  const dayStart = startOfUtcDay.getTime();
+  return portfolio.positions.reduce((sum, pos) => {
+    if (pos.executionMode !== 'live_binance') return sum;
+    if (isPaperPositionOpen(pos.status)) return sum;
+    const closedAt = pos.closedAt || pos.updatedAt || 0;
+    if (closedAt >= dayStart && pos.netPnlUsd < 0) {
+      return sum + Math.abs(pos.netPnlUsd);
+    }
+    return sum;
+  }, 0);
+}
 
-     const live = new Map(binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t]));
-     const openSymbols = new Set(openPositions.map((p) => p.symbol));
-     const strategyCandidates = results
-       .filter((r) => !openSymbols.has(r.symbol))
-       .map((result) => ({
-         result,
-         setup: selectBestPaperScalpingSetup(result),
-         ticker: live.get(result.symbol),
-       }))
-       .filter((x) => x.setup);
-     autoPaperStatus.strategyQualified = strategyCandidates.length;
+function buildAutoPaperStatusPayload() {
+  const portfolio = platformStore.getPaperPortfolio();
+  const mode: PaperAutoStrategyMode = VALID_AUTO_STRATEGY_MODES.includes(
+    portfolio.config.autoStrategyMode as PaperAutoStrategyMode
+  )
+    ? (portfolio.config.autoStrategyMode as PaperAutoStrategyMode)
+    : 'smart_confluence';
+  const executionMode: PaperExecutionMode =
+    portfolio.config.executionMode === 'live_binance' ? 'live_binance' : 'paper';
+  const dailyLossLimit = portfolio.config.dailyLossLimitUsd ?? 50;
+  const dailyLossTriggered =
+    executionMode === 'live_binance' && getLiveDailyLossUsd(portfolio) >= dailyLossLimit;
+  const minScore =
+    typeof portfolio.config.minEntryScore === 'number' &&
+    Number.isFinite(portfolio.config.minEntryScore)
+      ? portfolio.config.minEntryScore
+      : 72;
+  const openSymbols = new Set(
+    portfolio.positions
+      .filter((p) => isPaperPositionOpen(p.status))
+      .map((p) => p.symbol)
+  );
+  const topOpportunities = extractTopStrategyOpportunities(
+    scannerRunner.getResults(),
+    {
+      mode,
+      minScore,
+      openSymbols,
+      cooldownLastAtBySymbol: autoPaperSymbolCooldown,
+      limit: 6,
+    }
+  );
+  return {
+    ...autoPaperStatus,
+    enabled: Boolean(portfolio.config.autoTradingEnabled),
+    executionMode,
+    dailyLossTriggered,
+    maxOpenPositions: portfolio.config.maxOpenPositions,
+    autoStrategyMode: mode,
+    minEntryScore: minScore,
+    topOpportunities,
+  };
+}
 
-     const freshCandidates = strategyCandidates.filter((x) =>
-       x.ticker &&
-       x.ticker.lastPrice > 0 &&
-       now - x.ticker.updatedAt >= 0 &&
-       now - x.ticker.updatedAt <= 15_000
-     );
-     autoPaperStatus.freshTickers = freshCandidates.length;
+async function runAutoPaperCycle(): Promise<void> {
+  if (autoPaperCycleBusy) return;
+  autoPaperCycleBusy = true;
+  const now = Date.now();
+  autoPaperStatus.lastCycleAt = now;
+  autoPaperStatus.lastError = null;
+  autoPaperStatus.scannedResults = 0;
+  autoPaperStatus.strategyQualified = 0;
+  autoPaperStatus.freshTickers = 0;
+  autoPaperStatus.priceAligned = 0;
+  autoPaperStatus.cooldownPassed = 0;
+  try {
+    const portfolio = platformStore.getPaperPortfolio();
+    const results = scannerRunner.getResults();
+    autoPaperStatus.scannedResults = results.length;
+    const progress = scannerRunner.getProgress();
+    const scanAt = progress.lastCompletedAt;
+    autoPaperStatus.lastScanAt = scanAt;
+    autoPaperStatus.scanAgeMs = scanAt ? Math.max(0, now - scanAt) : null;
 
-     const alignedCandidates = freshCandidates.filter((x) =>
-       Math.abs(x.ticker!.lastPrice - x.result.price) / x.result.price <= 0.003
-     );
-     autoPaperStatus.priceAligned = alignedCandidates.length;
+    if (!portfolio.config.autoTradingEnabled) {
+      autoPaperStatus.lastSkipReason = 'التداول الآلي متوقف من الإعدادات';
+      return;
+    }
 
-     const candidates = alignedCandidates
-       .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
-       .sort((a, b) =>
-         (b.setup!.combinedScore - a.setup!.combinedScore) ||
-         ((b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0))
-       );
-     autoPaperStatus.cooldownPassed = candidates.length;
+    const isLiveBinance = portfolio.config.executionMode === 'live_binance';
+    if (isLiveBinance) {
+      if (!binanceSpotTrader.isConfigured()) {
+        autoPaperStatus.lastSkipReason =
+          'مفاتيح Binance API غير مضافة في أسرار الخادم (Secrets)';
+        return;
+      }
+      const dailyLossLimit = portfolio.config.dailyLossLimitUsd ?? 50;
+      const dailyLossUsd = getLiveDailyLossUsd(portfolio, now);
+      if (dailyLossUsd >= dailyLossLimit) {
+        platformStore.updatePaperConfig({ autoTradingEnabled: false });
+        autoPaperStatus.lastSkipReason = `تم إيقاف التداول الحقيقي تلقائياً لبلوغ حد الخسارة اليومي ($${dailyLossUsd.toFixed(2)} / $${dailyLossLimit.toFixed(0)})`;
+        scannerRunner.emitPaperUpdate();
+        return;
+      }
+    }
 
-     const chosen = candidates[0];
-     if (!chosen) {
-       autoPaperStatus.lastSkipReason =
-         autoPaperStatus.strategyQualified === 0
-           ? 'لا توجد عملة اجتازت شروط الاستراتيجيات والتوافق الصارمة حالياً'
-           : autoPaperStatus.freshTickers === 0
-             ? 'الأسعار الحية غير متاحة أو أقدم من 15 ثانية'
-             : autoPaperStatus.priceAligned === 0
-               ? 'تحرك السعر أكثر من حد الانحراف المسموح 0.3% منذ التحليل'
-               : 'كل الفرص المؤهلة ضمن فترة التهدئة';
-       return;
-     }
+    const openPositions = portfolio.positions.filter((p) =>
+      isPaperPositionOpen(p.status)
+    );
+    if (openPositions.length >= portfolio.config.maxOpenPositions) {
+      autoPaperStatus.lastSkipReason = 'تم بلوغ الحد الأقصى للصفقات المفتوحة';
+      return;
+    }
 
-     const entry = chosen.ticker!.lastPrice;
-     const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
-     const target = entry * (1 + portfolio.config.targetProfitPct / 100);
-     const tf = chosen.setup!.timeframe;
-     const opened = platformStore.openPaperTrade({
-       symbol: chosen.result.symbol,
-       baseAsset: chosen.result.baseAsset,
-       timeframe: tf,
-       stageAtEntry: `AUTO:SCALPING ${tf}`,
-       scoreAtEntry: chosen.setup!.combinedScore,
-       entryPrice: entry,
-       stopLoss,
-       tp1: target,
-       tp2: target * 1.01,
-       tp3: target * 1.02,
-     });
-     if (opened.ok) {
-       autoPaperSymbolCooldown.set(chosen.result.symbol, now);
-       autoPaperStatus.lastOpenedAt = now;
-       autoPaperStatus.lastOpenedSymbol = chosen.result.symbol;
-       autoPaperStatus.lastSkipReason = 'تم فتح صفقة افتراضية آلياً';
-       scannerRunner.emitPaperUpdate();
-     } else {
-       autoPaperStatus.lastSkipReason = opened.reason || 'رفض محرك المحفظة فتح الصفقة الافتراضية';
-     }
-   } catch (error) {
-     autoPaperStatus.lastError = error instanceof Error ? error.message : String(error);
-     autoPaperStatus.lastSkipReason = 'حدث خطأ أثناء دورة التداول الافتراضي';
-     console.error('[paper-auto] cycle failed:', error);
-   } finally {
-     autoPaperCycleBusy = false;
-   }
- }, 5000);
+    if (!scanAt) {
+      autoPaperStatus.lastSkipReason = progress.running
+        ? 'الفحص الأول للسوق ما زال جارياً'
+        : 'لم يكتمل أي فحص للسوق بعد؛ تحقق من المجدول واتصال Binance';
+      return;
+    }
+    if (now - scanAt > 240_000) {
+      autoPaperStatus.lastSkipReason = 'نتائج فحص السوق قديمة؛ انتظر الفحص المجدول التالي';
+      return;
+    }
+
+    if (!results.length) {
+      autoPaperStatus.lastSkipReason = progress.lastError
+        ? `لم ينتج الفحص فرصاً: ${progress.lastError}`
+        : 'الفحص اكتمل دون نتائج صالحة؛ افحص سيولة السوق وإعدادات الرموز';
+      return;
+    }
+
+    const live = new Map(
+      binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t])
+    );
+    const openSymbols = new Set(openPositions.map((p) => p.symbol));
+    const mode: PaperAutoStrategyMode = VALID_AUTO_STRATEGY_MODES.includes(
+      portfolio.config.autoStrategyMode as PaperAutoStrategyMode
+    )
+      ? (portfolio.config.autoStrategyMode as PaperAutoStrategyMode)
+      : 'smart_confluence';
+    const minScore =
+      typeof portfolio.config.minEntryScore === 'number' &&
+      Number.isFinite(portfolio.config.minEntryScore)
+        ? portfolio.config.minEntryScore
+        : 72;
+
+    if (mode === 'scalping_strict') {
+      const strategyCandidates = results
+        .filter((r) => !openSymbols.has(r.symbol))
+        .map((result) => ({
+          result,
+          setup: selectBestPaperScalpingSetup(result),
+          ticker: live.get(result.symbol),
+        }))
+        .filter((x) => x.setup);
+      autoPaperStatus.strategyQualified = strategyCandidates.length;
+
+      const freshCandidates = strategyCandidates.filter(
+        (x) =>
+          x.ticker &&
+          x.ticker.lastPrice > 0 &&
+          now - x.ticker.updatedAt >= 0 &&
+          now - x.ticker.updatedAt <= 25_000
+      );
+      autoPaperStatus.freshTickers = freshCandidates.length;
+
+      const alignedCandidates = freshCandidates.filter(
+        (x) => Math.abs(x.ticker!.lastPrice - x.result.price) / x.result.price <= 0.005
+      );
+      autoPaperStatus.priceAligned = alignedCandidates.length;
+
+      const candidates = alignedCandidates
+        .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
+        .sort(
+          (a, b) =>
+            b.setup!.combinedScore - a.setup!.combinedScore ||
+            (b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0)
+        );
+      autoPaperStatus.cooldownPassed = candidates.length;
+
+      const chosen = candidates[0];
+      if (!chosen) {
+        autoPaperStatus.lastSkipReason =
+          autoPaperStatus.strategyQualified === 0
+            ? 'لا توجد عملة اجتازت شروط السكالبينغ الصارمة حالياً'
+            : autoPaperStatus.freshTickers === 0
+              ? 'الأسعار الحية غير متاحة أو أقدم من 25 ثانية'
+              : autoPaperStatus.priceAligned === 0
+                ? 'تحرك السعر أكثر من حد الانحراف المسموح 0.5% منذ التحليل'
+                : 'كل الفرص المؤهلة ضمن فترة التهدئة';
+        return;
+      }
+
+      const entry = chosen.ticker!.lastPrice;
+      const tf = chosen.setup!.timeframe;
+      if (isLiveBinance) {
+        const orderUsd = Math.min(
+          portfolio.config.positionSizeUsd ?? 100,
+          portfolio.config.maxSingleOrderUsd ?? 250
+        );
+        if (!Number.isFinite(orderUsd) || orderUsd < 10) {
+          autoPaperStatus.lastSkipReason = 'مبلغ الصفقة أقل من الحد الأدنى 10 USDT';
+          return;
+        }
+        const fill = await binanceSpotTrader.placeSpotMarketBuy(
+          chosen.result.symbol,
+          orderUsd
+        );
+        if (!fill.ok) {
+          autoPaperStatus.lastError = fill.error || 'Live Spot Market Buy failed';
+          autoPaperStatus.lastSkipReason = `فشل الشراء الحقيقي لـ ${chosen.result.symbol}: ${fill.error || 'خطأ في Binance'}`;
+          return;
+        }
+        const execEntry = fill.avgPrice > 0 ? fill.avgPrice : entry;
+        const stopLoss = execEntry * (1 - portfolio.config.stopLossPct / 100);
+        const target = execEntry * (1 + portfolio.config.targetProfitPct / 100);
+        const liveRes = platformStore.openLiveBinanceTrade({
+          symbol: chosen.result.symbol,
+          baseAsset: chosen.result.baseAsset,
+          timeframe: tf,
+          stageAtEntry: `LIVE:SCALPING ${tf}`,
+          scoreAtEntry: chosen.setup!.combinedScore,
+          entryPrice: execEntry,
+          executedQty: fill.executedQty,
+          notionalUsd: fill.cummulativeQuoteQty || orderUsd,
+          commissionUsd: fill.commissionUsd,
+          stopLoss,
+          tp1: target,
+          tp2: target * 1.01,
+          tp3: target * 1.02,
+          binanceOrderId: fill.orderId || '',
+        });
+        autoPaperSymbolCooldown.set(chosen.result.symbol, now);
+        autoPaperStatus.lastOpenedAt = now;
+        autoPaperStatus.lastOpenedSymbol = chosen.result.symbol;
+        autoPaperStatus.lastSkipReason = `تم شراء ${chosen.result.symbol} ماركت حقيقي Spot (أمر #${liveRes.position.binanceOrderId})`;
+        platformStore.addAuditLog({
+          actorUserId: 'system-auto',
+          actorUsername: 'auto-spot-engine',
+          action: 'live_binance.auto_market_buy',
+          targetType: 'paper_position',
+          targetId: liveRes.position.id,
+          summary: `Executed automated Binance Spot MARKET BUY for ${chosen.result.symbol} ($${liveRes.position.initialNotionalUsd})`,
+          details: {
+            symbol: chosen.result.symbol,
+            timeframe: tf,
+            entryPrice: execEntry,
+            executedQty: fill.executedQty,
+            binanceOrderId: fill.orderId,
+          },
+          ipHash: 'system',
+        });
+        scannerRunner.emitPaperUpdate();
+        void scannerRunner.recordUnifiedSpotTradeOpened(liveRes.position, {
+          reasonAr: chosen.result.appearanceReasonsAr?.[0] || chosen.result.gradeAr || `سكالبينغ Spot موحد (${tf})`,
+          reasonEn: chosen.result.appearanceReasonsEn?.[0] || chosen.result.gradeEn || `Unified Spot Scalping (${tf})`,
+        });
+        return;
+      }
+
+      const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
+      const target = entry * (1 + portfolio.config.targetProfitPct / 100);
+      const opened = platformStore.openPaperTrade({
+        symbol: chosen.result.symbol,
+        baseAsset: chosen.result.baseAsset,
+        timeframe: tf,
+        stageAtEntry: `AUTO:SCALPING ${tf}`,
+        scoreAtEntry: chosen.setup!.combinedScore,
+        entryPrice: entry,
+        stopLoss,
+        tp1: target,
+        tp2: target * 1.01,
+        tp3: target * 1.02,
+      });
+      if (opened.ok) {
+        autoPaperSymbolCooldown.set(chosen.result.symbol, now);
+        autoPaperStatus.lastOpenedAt = now;
+        autoPaperStatus.lastOpenedSymbol = chosen.result.symbol;
+        autoPaperStatus.lastSkipReason = `تم فتح صفقة سكالبينغ آلياً لـ ${chosen.result.symbol}`;
+        scannerRunner.emitPaperUpdate();
+        if (opened.position) {
+          void scannerRunner.recordUnifiedSpotTradeOpened(opened.position, {
+            reasonAr: chosen.result.appearanceReasonsAr?.[0] || chosen.result.gradeAr || `سكالبينغ Spot موحد (${tf})`,
+            reasonEn: chosen.result.appearanceReasonsEn?.[0] || chosen.result.gradeEn || `Unified Spot Scalping (${tf})`,
+          });
+        }
+      } else {
+        autoPaperStatus.lastSkipReason = opened.reason || 'رفض محرك المحفظة فتح الصفقة الافتراضية';
+      }
+      return;
+    }
+
+    // Smart Multi-Strategy / Pre-Explosion / Breakout-Momentum modes
+    const extracted = extractTopStrategyOpportunities(results, {
+      mode,
+      minScore,
+      openSymbols,
+      cooldownLastAtBySymbol: autoPaperSymbolCooldown,
+      nowMs: now,
+      limit: 30,
+    });
+    const strategyCandidates = extracted.filter(
+      (opp) =>
+        opp.eligibilityState !== 'filtered' && opp.eligibilityState !== 'open'
+    );
+    autoPaperStatus.strategyQualified = strategyCandidates.length;
+
+    const freshCandidates = strategyCandidates.map((opp) => ({
+      opp,
+      ticker: live.get(opp.symbol),
+    })).filter(
+      (x) =>
+        x.ticker &&
+        x.ticker.lastPrice > 0 &&
+        now - x.ticker.updatedAt >= 0 &&
+        now - x.ticker.updatedAt <= 25_000
+    );
+    autoPaperStatus.freshTickers = freshCandidates.length;
+
+    const alignedCandidates = freshCandidates.filter(
+      (x) =>
+        Math.abs(x.ticker!.lastPrice - x.opp.price) / x.opp.price <= 0.008
+    );
+    autoPaperStatus.priceAligned = alignedCandidates.length;
+
+    const readyCandidates = alignedCandidates.filter(
+      (x) => x.opp.eligibilityState === 'ready'
+    );
+    autoPaperStatus.cooldownPassed = readyCandidates.length;
+
+    const chosen = readyCandidates[0];
+    if (!chosen) {
+      autoPaperStatus.lastSkipReason =
+        autoPaperStatus.strategyQualified === 0
+          ? `لا توجد عملة وصلت لتقييم ${minScore}+ ضمن وضع ${mode === 'pre_explosion' ? 'ما قبل الانفجار' : mode === 'breakout_momentum' ? 'الاختراق والزخم' : 'توافق الاستراتيجيات'}`
+          : autoPaperStatus.freshTickers === 0
+            ? 'الأسعار الحية غير متاحة أو أقدم من 25 ثانية'
+            : autoPaperStatus.priceAligned === 0
+              ? 'تحرك السعر أكثر من حد الانحراف المسموح 0.8% منذ التحليل'
+              : 'كل الفرص المؤهلة ضمن فترة التهدئة';
+      return;
+    }
+
+    const entry = chosen.ticker!.lastPrice;
+    const stratTag = chosen.opp.strategyKey.toUpperCase();
+    if (isLiveBinance) {
+      const orderUsd = Math.min(
+        portfolio.config.positionSizeUsd ?? 100,
+        portfolio.config.maxSingleOrderUsd ?? 250
+      );
+      if (!Number.isFinite(orderUsd) || orderUsd < 10) {
+        autoPaperStatus.lastSkipReason = 'مبلغ الصفقة أقل من الحد الأدنى 10 USDT';
+        return;
+      }
+      const fill = await binanceSpotTrader.placeSpotMarketBuy(
+        chosen.opp.symbol,
+        orderUsd
+      );
+      if (!fill.ok) {
+        autoPaperStatus.lastError = fill.error || 'Live Spot Market Buy failed';
+        autoPaperStatus.lastSkipReason = `فشل الشراء الحقيقي لـ ${chosen.opp.symbol}: ${fill.error || 'خطأ في Binance'}`;
+        return;
+      }
+      const execEntry = fill.avgPrice > 0 ? fill.avgPrice : entry;
+      const stopLoss = execEntry * (1 - portfolio.config.stopLossPct / 100);
+      const target = execEntry * (1 + portfolio.config.targetProfitPct / 100);
+      const liveRes = platformStore.openLiveBinanceTrade({
+        symbol: chosen.opp.symbol,
+        baseAsset: chosen.opp.baseAsset,
+        timeframe: chosen.opp.timeframe,
+        stageAtEntry: `LIVE:${stratTag} ${chosen.opp.timeframe}`,
+        scoreAtEntry: chosen.opp.compositeScore,
+        entryPrice: execEntry,
+        executedQty: fill.executedQty,
+        notionalUsd: fill.cummulativeQuoteQty || orderUsd,
+        commissionUsd: fill.commissionUsd,
+        stopLoss,
+        tp1: target,
+        tp2: target * 1.01,
+        tp3: target * 1.02,
+        binanceOrderId: fill.orderId || '',
+      });
+      autoPaperSymbolCooldown.set(chosen.opp.symbol, now);
+      autoPaperStatus.lastOpenedAt = now;
+      autoPaperStatus.lastOpenedSymbol = chosen.opp.symbol;
+      autoPaperStatus.lastSkipReason = `تم شراء أقوى صفقة ماركت حقيقية (${chosen.opp.strategyLabelAr}) لـ ${chosen.opp.symbol} #${liveRes.position.binanceOrderId}`;
+      platformStore.addAuditLog({
+        actorUserId: 'system-auto',
+        actorUsername: 'auto-spot-engine',
+        action: 'live_binance.auto_market_buy',
+        targetType: 'paper_position',
+        targetId: liveRes.position.id,
+        summary: `Executed automated Binance Spot MARKET BUY for ${chosen.opp.symbol} ($${liveRes.position.initialNotionalUsd})`,
+        details: {
+          symbol: chosen.opp.symbol,
+          timeframe: chosen.opp.timeframe,
+          strategy: chosen.opp.strategyKey,
+          entryPrice: execEntry,
+          executedQty: fill.executedQty,
+          binanceOrderId: fill.orderId,
+        },
+        ipHash: 'system',
+      });
+      scannerRunner.emitPaperUpdate();
+      void scannerRunner.recordUnifiedSpotTradeOpened(liveRes.position, {
+        reasonAr: chosen.opp.reasonAr,
+        reasonEn: chosen.opp.reasonEn,
+      });
+      return;
+    }
+
+    const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
+    const target = entry * (1 + portfolio.config.targetProfitPct / 100);
+    const opened = platformStore.openPaperTrade({
+      symbol: chosen.opp.symbol,
+      baseAsset: chosen.opp.baseAsset,
+      timeframe: chosen.opp.timeframe,
+      stageAtEntry: `AUTO:${stratTag} ${chosen.opp.timeframe}`,
+      scoreAtEntry: chosen.opp.compositeScore,
+      entryPrice: entry,
+      stopLoss,
+      tp1: target,
+      tp2: target * 1.01,
+      tp3: target * 1.02,
+    });
+    if (opened.ok) {
+      autoPaperSymbolCooldown.set(chosen.opp.symbol, now);
+      autoPaperStatus.lastOpenedAt = now;
+      autoPaperStatus.lastOpenedSymbol = chosen.opp.symbol;
+      autoPaperStatus.lastSkipReason = `تم فتح أقوى صفقة Spot آلياً (${chosen.opp.strategyLabelAr}) لـ ${chosen.opp.symbol}`;
+      scannerRunner.emitPaperUpdate();
+      if (opened.position) {
+        void scannerRunner.recordUnifiedSpotTradeOpened(opened.position, {
+          reasonAr: chosen.opp.reasonAr,
+          reasonEn: chosen.opp.reasonEn,
+        });
+      }
+    } else {
+      autoPaperStatus.lastSkipReason = opened.reason || 'رفض محرك المحفظة فتح الصفقة الافتراضية';
+    }
+  } catch (error) {
+    autoPaperStatus.lastError = error instanceof Error ? error.message : String(error);
+    autoPaperStatus.lastSkipReason = 'حدث خطأ أثناء دورة التداول الافتراضي';
+    console.error('[paper-auto] cycle failed:', error);
+  } finally {
+    autoPaperCycleBusy = false;
+  }
+}
+
+setInterval(() => {
+  void runAutoPaperCycle();
+}, 5000);
 
 // Health & Diagnostics
 app.get('/api/diagnostics', (_req, res) => {
@@ -305,7 +638,7 @@ app.get('/api/diagnostics', (_req, res) => {
     btcRegime: scannerRunner.getBtcRegime(),
   };
 
-  res.json({ diagnostics, progress: prog, autoPaperTrading: { ...autoPaperStatus, enabled: platformStore.getPaperPortfolio().config.autoTradingEnabled, maxOpenPositions: platformStore.getPaperPortfolio().config.maxOpenPositions } });
+  res.json({ diagnostics, progress: prog, autoPaperTrading: buildAutoPaperStatusPayload() });
 });
 
 // Latest scan results & progress
@@ -371,7 +704,7 @@ app.get('/api/stream', (req, res) => {
   });
 
   const unsubPaper = scannerRunner.onPaperUpdate(() => {
-    const portfolio = storage.getPaperPortfolio();
+    const portfolio = platformStore.getPaperPortfolio();
     sendEvent('paper_update', {
       ts: Date.now(),
       portfolio,
@@ -746,17 +1079,32 @@ app.delete('/api/outcomes', (_req, res) => {
   });
 });
 
-// Virtual Paper Trading Simulator (100% virtual simulation — no live orders)
+// Binance Spot Account Read-Only Status (Keys stay strictly in server Secrets / process.env)
+app.get('/api/binance-spot/status', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === '1';
+    const status = await binanceSpotTrader.getStatus(forceRefresh);
+    res.json({ ok: true, status });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to read Binance Spot status',
+    });
+  }
+});
+
+// Spot Portfolio (Paper simulation + Live Binance Spot MARKET orders)
 app.get('/api/paper-portfolio', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (_req, res) => {
   const portfolio = platformStore.getPaperPortfolio();
   res.json({
     ok: true,
     portfolio,
     stats: computePaperPortfolioStats(portfolio),
+    autoPaperTrading: buildAutoPaperStatusPayload(),
   });
 });
 
-app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
+app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, async (req: AuthenticatedRequest, res) => {
   const symbol = String(req.body?.symbol || '')
     .trim()
     .toUpperCase();
@@ -829,7 +1177,120 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
   if (!(stopLoss > 0 && stopLoss < entryPrice && tp1 > entryPrice && tp2 > tp1 && tp3 > tp2)) {
     res.status(400).json({
       ok: false,
-      error: 'This signal has no complete validated stop-loss and TP1/TP2/TP3 levels. No simulated position was opened.',
+      error: 'This signal has no complete validated stop-loss and TP1/TP2/TP3 levels. No position was opened.',
+    });
+    return;
+  }
+
+  const stageAtEntry =
+    typeof req.body?.stageAtEntry === 'string' && req.body.stageAtEntry.trim()
+      ? req.body.stageAtEntry.trim().slice(0, 40)
+      : pe?.lifecycle.stage || 'Manual Radar Entry';
+  const scoreAtEntry = Number.isFinite(Number(req.body?.scoreAtEntry))
+    ? Math.max(0, Math.min(100, Number(req.body.scoreAtEntry)))
+    : pe?.preExplosionScore ?? scanMatch?.totalScore ?? 70;
+
+  const curPortfolio = platformStore.getPaperPortfolio();
+  if (curPortfolio.config.executionMode === 'live_binance') {
+    if (!binanceSpotTrader.isConfigured()) {
+      res.status(400).json({
+        ok: false,
+        error: 'مفاتيح Binance API غير مضافة في إعدادات أسرار الخادم (Secrets)',
+      });
+      return;
+    }
+
+    const openList = curPortfolio.positions.filter((p) => isPaperPositionOpen(p.status));
+    if (openList.length >= curPortfolio.config.maxOpenPositions) {
+      res.status(400).json({
+        ok: false,
+        error: `تم بلوغ الحد الأقصى للصفقات المفتوحة (${curPortfolio.config.maxOpenPositions})`,
+      });
+      return;
+    }
+    if (openList.some((p) => p.symbol === symbol)) {
+      res.status(400).json({
+        ok: false,
+        error: `توجد صفقة Spot مفتوحة بالفعل على ${symbol}`,
+      });
+      return;
+    }
+
+    const dailyLossLimit = curPortfolio.config.dailyLossLimitUsd ?? 50;
+    const dailyLossUsd = getLiveDailyLossUsd(curPortfolio);
+    if (dailyLossUsd >= dailyLossLimit) {
+      res.status(400).json({
+        ok: false,
+        error: `تم بلوغ حد الخسارة اليومي ($${dailyLossUsd.toFixed(2)} / $${dailyLossLimit.toFixed(0)})؛ تم تعليق التداول الحقيقي لحماية الحساب.`,
+      });
+      return;
+    }
+
+    const orderUsd = Math.min(
+      curPortfolio.config.positionSizeUsd ?? 100,
+      curPortfolio.config.maxSingleOrderUsd ?? 250
+    );
+    if (!Number.isFinite(orderUsd) || orderUsd < 10) {
+      res.status(400).json({ ok: false, error: 'Order notional must be at least $10 USDT' });
+      return;
+    }
+
+    const fill = await binanceSpotTrader.placeSpotMarketBuy(symbol, orderUsd);
+    if (!fill.ok) {
+      res.status(400).json({ ok: false, error: fill.error || 'Binance Spot MARKET BUY failed' });
+      return;
+    }
+
+    const execEntry = fill.avgPrice > 0 ? fill.avgPrice : entryPrice;
+    const slPct = Math.max(0.002, Math.min(0.25, (entryPrice - stopLoss) / entryPrice));
+    const tp1Pct = Math.max(0.003, (tp1 - entryPrice) / entryPrice);
+    const tp2Pct = Math.max(tp1Pct + 0.003, (tp2 - entryPrice) / entryPrice);
+    const tp3Pct = Math.max(tp2Pct + 0.003, (tp3 - entryPrice) / entryPrice);
+
+    const liveRes = platformStore.openLiveBinanceTrade({
+      symbol,
+      baseAsset: symbol.replace(/USDT$/, ''),
+      timeframe,
+      stageAtEntry: `LIVE:${stageAtEntry}`.slice(0, 48),
+      scoreAtEntry,
+      entryPrice: execEntry,
+      executedQty: fill.executedQty,
+      notionalUsd: fill.cummulativeQuoteQty || orderUsd,
+      commissionUsd: fill.commissionUsd,
+      stopLoss: execEntry * (1 - slPct),
+      tp1: execEntry * (1 + tp1Pct),
+      tp2: execEntry * (1 + tp2Pct),
+      tp3: execEntry * (1 + tp3Pct),
+      binanceOrderId: fill.orderId || '',
+    });
+
+    platformStore.addAuditLog({
+      actorUserId: req.authUser!.id,
+      actorUsername: req.authUser!.username,
+      action: 'live_binance.market_buy',
+      targetType: 'paper_position',
+      targetId: liveRes.position.id,
+      summary: `Executed real Binance Spot MARKET BUY for ${symbol} ($${liveRes.position.initialNotionalUsd})`,
+      details: {
+        symbol,
+        timeframe,
+        entryPrice: execEntry,
+        executedQty: fill.executedQty,
+        binanceOrderId: fill.orderId,
+      },
+      ipHash: req.actorIpHash || 'unknown',
+    });
+
+    scannerRunner.emitPaperUpdate();
+    void scannerRunner.recordUnifiedSpotTradeOpened(liveRes.position, {
+      reasonAr: scanMatch?.appearanceReasonsAr?.[0] || scanMatch?.gradeAr,
+      reasonEn: scanMatch?.appearanceReasonsEn?.[0] || scanMatch?.gradeEn,
+    });
+    res.json({
+      ok: true,
+      position: liveRes.position,
+      portfolio: liveRes.portfolio,
+      stats: computePaperPortfolioStats(liveRes.portfolio),
     });
     return;
   }
@@ -838,13 +1299,8 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
     symbol,
     baseAsset: symbol.replace(/USDT$/, ''),
     timeframe,
-    stageAtEntry:
-      typeof req.body?.stageAtEntry === 'string' && req.body.stageAtEntry.trim()
-        ? req.body.stageAtEntry.trim().slice(0, 40)
-        : pe?.lifecycle.stage || 'Manual Radar Entry',
-    scoreAtEntry: Number.isFinite(Number(req.body?.scoreAtEntry))
-      ? Math.max(0, Math.min(100, Number(req.body.scoreAtEntry)))
-      : pe?.preExplosionScore ?? scanMatch?.totalScore ?? 70,
+    stageAtEntry,
+    scoreAtEntry,
     entryPrice,
     stopLoss,
     tp1,
@@ -869,6 +1325,12 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
   });
 
   scannerRunner.emitPaperUpdate();
+  if (result.position) {
+    void scannerRunner.recordUnifiedSpotTradeOpened(result.position, {
+      reasonAr: scanMatch?.appearanceReasonsAr?.[0] || scanMatch?.gradeAr,
+      reasonEn: scanMatch?.appearanceReasonsEn?.[0] || scanMatch?.gradeEn,
+    });
+  }
   res.json({
     ok: true,
     position: result.position,
@@ -877,7 +1339,7 @@ app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware
   });
 });
 
-app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
+app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, async (req: AuthenticatedRequest, res) => {
   const id = String(req.body?.id || '').trim();
   if (!id || id.length > 80) {
     res.status(400).json({ ok: false, error: 'Invalid position id' });
@@ -888,6 +1350,10 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
   const pos = cur.positions.find((p) => p.id === id);
   if (!pos) {
     res.status(404).json({ ok: false, error: 'Position not found' });
+    return;
+  }
+  if (!isPaperPositionOpen(pos.status)) {
+    res.status(400).json({ ok: false, error: 'Position is already closed' });
     return;
   }
 
@@ -902,6 +1368,57 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
     Number.isFinite(bodyExit) && bodyExit > 0
       ? bodyExit
       : liveTicker?.lastPrice || scanMatch?.price || pos.currentPrice;
+
+  if (pos.executionMode === 'live_binance') {
+    const sellFill = await binanceSpotTrader.placeSpotMarketSell(
+      pos.symbol,
+      pos.baseAsset,
+      pos.remainingQty
+    );
+    if (!sellFill.ok) {
+      res.status(400).json({
+        ok: false,
+        error: sellFill.error || 'Binance Spot MARKET SELL failed',
+      });
+      return;
+    }
+    const closed = platformStore.closeLiveBinanceTrade({
+      positionId: id,
+      exitPrice: sellFill.avgPrice > 0 ? sellFill.avgPrice : exitPrice,
+      proceedsUsd: sellFill.cummulativeQuoteQty,
+      sellCommissionUsd: sellFill.commissionUsd,
+      binanceSellOrderId: sellFill.orderId || '',
+      status: 'closed_manual',
+    });
+
+    platformStore.addAuditLog({
+      actorUserId: req.authUser!.id,
+      actorUsername: req.authUser!.username,
+      action: 'live_binance.market_sell',
+      targetType: 'paper_position',
+      targetId: id,
+      summary: `Executed real Binance Spot MARKET SELL for ${pos.symbol}`,
+      details: {
+        symbol: pos.symbol,
+        exitPrice: sellFill.avgPrice,
+        proceedsUsd: sellFill.cummulativeQuoteQty,
+        binanceSellOrderId: sellFill.orderId,
+      },
+      ipHash: req.actorIpHash || 'unknown',
+    });
+
+    const closedPos = closed.portfolio.positions.find((p) => p.id === id);
+    scannerRunner.emitPaperUpdate();
+    if (closedPos) {
+      void scannerRunner.recordUnifiedSpotTradeClosed(closedPos);
+    }
+    res.json({
+      ok: true,
+      portfolio: closed.portfolio,
+      stats: computePaperPortfolioStats(closed.portfolio),
+    });
+    return;
+  }
 
   const result = platformStore.closePaperTrade(id, exitPrice);
   if (!result.ok) {
@@ -920,7 +1437,11 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
     ipHash: req.actorIpHash || 'unknown',
   });
 
+  const closedPaperPos = result.portfolio.positions.find((p) => p.id === id);
   scannerRunner.emitPaperUpdate();
+  if (closedPaperPos) {
+    void scannerRunner.recordUnifiedSpotTradeClosed(closedPaperPos);
+  }
   res.json({
     ok: true,
     portfolio: result.portfolio,
@@ -931,6 +1452,40 @@ app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddlewar
 app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req: AuthenticatedRequest, res) => {
   const body = req.body || {};
   const patch: Partial<PaperPortfolioConfig> = {};
+
+  if (body.executionMode !== undefined) {
+    if (
+      typeof body.executionMode !== 'string' ||
+      !VALID_EXECUTION_MODES.includes(body.executionMode as PaperExecutionMode)
+    ) {
+      res.status(400).json({ ok: false, error: 'executionMode must be paper or live_binance' });
+      return;
+    }
+    if (body.executionMode === 'live_binance' && !binanceSpotTrader.isConfigured()) {
+      res.status(400).json({
+        ok: false,
+        error: 'أضف BINANCE_API_KEY و BINANCE_API_SECRET في إعدادات الخادم (Secrets) قبل تفعيل التداول الحقيقي.',
+      });
+      return;
+    }
+    patch.executionMode = body.executionMode as PaperExecutionMode;
+  }
+  if (body.maxSingleOrderUsd !== undefined) {
+    const val = Number(body.maxSingleOrderUsd);
+    if (!Number.isFinite(val) || val < 10 || val > 5000) {
+      res.status(400).json({ ok: false, error: 'maxSingleOrderUsd must be 10..5,000' });
+      return;
+    }
+    patch.maxSingleOrderUsd = val;
+  }
+  if (body.dailyLossLimitUsd !== undefined) {
+    const val = Number(body.dailyLossLimitUsd);
+    if (!Number.isFinite(val) || val < 5 || val > 5000) {
+      res.status(400).json({ ok: false, error: 'dailyLossLimitUsd must be 5..5,000' });
+      return;
+    }
+    patch.dailyLossLimitUsd = val;
+  }
 
   if (body.startingBalanceUsd !== undefined) {
     const val = Number(body.startingBalanceUsd);
@@ -995,6 +1550,20 @@ app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddlewa
   if (typeof body.autoTradingEnabled === 'boolean') {
     patch.autoTradingEnabled = body.autoTradingEnabled;
   }
+  if (
+    typeof body.autoStrategyMode === 'string' &&
+    VALID_AUTO_STRATEGY_MODES.includes(body.autoStrategyMode as PaperAutoStrategyMode)
+  ) {
+    patch.autoStrategyMode = body.autoStrategyMode as PaperAutoStrategyMode;
+  }
+  if (body.minEntryScore !== undefined) {
+    const val = Math.round(Number(body.minEntryScore));
+    if (!Number.isFinite(val) || val < 60 || val > 95) {
+      res.status(400).json({ ok: false, error: 'minEntryScore must be 60..95' });
+      return;
+    }
+    patch.minEntryScore = val;
+  }
 
   const portfolio = platformStore.updatePaperConfig(patch);
   platformStore.addAuditLog({
@@ -1003,16 +1572,20 @@ app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddlewa
     action: 'paper_trade.config_update',
     targetType: 'paper_portfolio',
     targetId: 'global',
-    summary: 'Updated virtual Paper Trading configuration',
+    summary: 'Updated Spot Portfolio configuration',
     details: patch,
     ipHash: req.actorIpHash || 'unknown',
   });
 
+  if (patch.autoTradingEnabled === true || patch.autoStrategyMode || patch.minEntryScore !== undefined) {
+    void runAutoPaperCycle();
+  }
   scannerRunner.emitPaperUpdate();
   res.json({
     ok: true,
     portfolio,
     stats: computePaperPortfolioStats(portfolio),
+    autoPaperTrading: buildAutoPaperStatusPayload(),
   });
 });
 
@@ -1602,6 +2175,22 @@ async function bootstrap() {
   const httpServer = http.createServer(app);
 
   if (!isProd && fs.existsSync(path.resolve(process.cwd(), 'vite.config.ts'))) {
+    // Unregister any stale dev/workbox service worker so Vite HTML preamble stays fresh.
+    app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(
+        `self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',(e)=>{e.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.map((k)=>caches.delete(k)));await self.registration.unregister();const clients=await self.clients.matchAll({type:'window'});for(const c of clients){c.navigate(c.url);}})());});`
+      );
+    });
+    app.get('/registerSW.js', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(
+        `if('serviceWorker'in navigator){navigator.serviceWorker.getRegistrations().then((rs)=>Promise.all(rs.map((r)=>r.unregister()))).catch(()=>{});}`
+      );
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -1630,11 +2219,20 @@ async function bootstrap() {
     });
   });
 
+  httpServer.on('error', (err) => {
+    console.error('[server] HTTP server error:', err);
+    process.exit(1);
+  });
+
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`BINANCE SMART SCANNER AI server running on port ${PORT}`);
     scheduler.start();
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled promise rejection:', reason);
+});
 
 bootstrap().catch((err) => {
   console.error('Failed to start server:', err);

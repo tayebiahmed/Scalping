@@ -1,8 +1,11 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { platformDatabase } from './platformDatabase.ts';
-import { closePaperPositionManually, createInitialPaperPortfolio, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
+import {
+  platformDatabase,
+  platformDatabaseConfigError,
+} from './platformDatabase.ts';
+import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
 import type {
   AccountStatus,
@@ -30,7 +33,7 @@ import type {
   StrategyIntelligenceRow,
   StrategyRecommendation,
 } from '../src/engine/platformTypes.ts';
-import type { PaperPortfolioConfig, PaperPortfolioState, Timeframe, UnifiedScanResult } from '../src/engine/types.ts';
+import type { PaperPortfolioConfig, PaperPortfolioState, PaperPositionStatus, PaperTradePosition, Timeframe, UnifiedScanResult } from '../src/engine/types.ts';
 
 export interface PlatformPersistedState {
   schemaVersion: number;
@@ -609,13 +612,14 @@ function createDefaultPlatformSettings(): PlatformSettings {
 export class PlatformStore {
   private filePath: string;
   private state: PlatformPersistedState;
+  private databaseEnabled: boolean = Boolean(platformDatabase);
   private persistenceQueue: Promise<void> = Promise.resolve();
   private persistenceError: Error | null = null;
 
   constructor(filePath = DEFAULT_PLATFORM_DB) {
     this.filePath = filePath;
     this.state = this.load();
-    if (!platformDatabase) this.ensureEnvAdminSeeded();
+    if (!this.databaseEnabled) this.ensureEnvAdminSeeded();
   }
 
   getPaperPortfolio(): PaperPortfolioState {
@@ -644,6 +648,134 @@ export class PlatformStore {
       this.persist();
     }
     return result;
+  }
+
+  openLiveBinanceTrade(input: {
+    symbol: string;
+    baseAsset: string;
+    timeframe: Timeframe;
+    stageAtEntry: string;
+    scoreAtEntry: number;
+    entryPrice: number;
+    executedQty: number;
+    notionalUsd: number;
+    commissionUsd: number;
+    stopLoss: number;
+    tp1: number;
+    tp2: number;
+    tp3: number;
+    binanceOrderId: string;
+  }): { portfolio: PaperPortfolioState; position: PaperTradePosition } {
+    const nowMs = Date.now();
+    const sym = input.symbol.trim().toUpperCase();
+    const position: PaperTradePosition = {
+      id: `live-${sym}-${nowMs}`,
+      symbol: sym,
+      baseAsset: input.baseAsset || sym.replace(/USDT$/, ''),
+      timeframe: input.timeframe,
+      stageAtEntry: input.stageAtEntry,
+      scoreAtEntry: input.scoreAtEntry,
+      entryPrice: input.entryPrice,
+      initialQty: input.executedQty,
+      remainingQty: input.executedQty,
+      initialNotionalUsd: Number(input.notionalUsd.toFixed(2)),
+      stopLoss: input.stopLoss,
+      currentStopLoss: input.stopLoss,
+      tp1: input.tp1,
+      tp2: input.tp2,
+      tp3: input.tp3,
+      tp1Hit: false,
+      tp2Hit: false,
+      tp3Hit: false,
+      currentPrice: input.entryPrice,
+      realizedPnlUsd: Number((-input.commissionUsd).toFixed(4)),
+      unrealizedPnlUsd: 0,
+      netPnlUsd: Number((-input.commissionUsd).toFixed(4)),
+      netPnlPct:
+        input.notionalUsd > 0
+          ? Number(((-input.commissionUsd / input.notionalUsd) * 100).toFixed(2))
+          : 0,
+      feesPaidUsd: Number(input.commissionUsd.toFixed(4)),
+      status: 'open',
+      executionMode: 'live_binance',
+      orderType: 'MARKET',
+      binanceOrderId: input.binanceOrderId,
+      openedAt: nowMs,
+      updatedAt: nowMs,
+    };
+
+    const prev = this.state.paperPortfolio;
+    const nextCash = Number(Math.max(0, prev.cashBalanceUsd - input.notionalUsd - input.commissionUsd).toFixed(2));
+    this.state.paperPortfolio = {
+      ...prev,
+      cashBalanceUsd: nextCash,
+      positions: [position, ...prev.positions].slice(0, 150),
+      updatedAt: nowMs,
+    };
+    this.persist();
+    return { portfolio: this.getPaperPortfolio(), position };
+  }
+
+  closeLiveBinanceTrade(input: {
+    positionId: string;
+    exitPrice: number;
+    proceedsUsd: number;
+    sellCommissionUsd: number;
+    binanceSellOrderId: string;
+    status: PaperPositionStatus;
+  }): { ok: boolean; portfolio: PaperPortfolioState } {
+    const nowMs = Date.now();
+    const prev = this.state.paperPortfolio;
+    const idx = prev.positions.findIndex((p) => p.id === input.positionId);
+    if (idx < 0) return { ok: false, portfolio: this.getPaperPortfolio() };
+
+    const target = prev.positions[idx];
+    const totalFees = Number((target.feesPaidUsd + input.sellCommissionUsd).toFixed(4));
+    const netPnlUsd = Number(
+      (input.proceedsUsd - target.initialNotionalUsd - totalFees).toFixed(4)
+    );
+    const netPnlPct =
+      target.initialNotionalUsd > 0
+        ? Number(((netPnlUsd / target.initialNotionalUsd) * 100).toFixed(2))
+        : 0;
+
+    const closedPos: PaperTradePosition = {
+      ...target,
+      currentPrice: input.exitPrice,
+      remainingQty: 0,
+      realizedPnlUsd: netPnlUsd,
+      unrealizedPnlUsd: 0,
+      netPnlUsd,
+      netPnlPct,
+      feesPaidUsd: totalFees,
+      status: input.status,
+      binanceSellOrderId: input.binanceSellOrderId,
+      tp1Hit: input.status === 'closed_tp3' ? true : target.tp1Hit,
+      tp2Hit: input.status === 'closed_tp3' ? true : target.tp2Hit,
+      tp3Hit: input.status === 'closed_tp3' ? true : target.tp3Hit,
+      closedAt: nowMs,
+      updatedAt: nowMs,
+    };
+
+    const positions = [...prev.positions];
+    positions[idx] = closedPos;
+
+    const nextCash = Number((prev.cashBalanceUsd + input.proceedsUsd - input.sellCommissionUsd).toFixed(2));
+    const nextState: PaperPortfolioState = {
+      ...prev,
+      cashBalanceUsd: nextCash,
+      positions,
+      updatedAt: nowMs,
+    };
+    const stats = computePaperPortfolioStats(nextState);
+    nextState.equityHistory = [
+      ...prev.equityHistory,
+      { ts: nowMs, equityUsd: stats.totalEquityUsd },
+    ].slice(-120);
+
+    this.state.paperPortfolio = nextState;
+    this.persist();
+    return { ok: true, portfolio: this.getPaperPortfolio() };
   }
 
   updatePaperConfig(patch: Partial<PaperPortfolioConfig>): PaperPortfolioState {
@@ -772,47 +904,90 @@ export class PlatformStore {
   }
 
   async initialize(): Promise<void> {
-    if (!platformDatabase) return;
+    const isProd = process.env.NODE_ENV === 'production';
 
-    await platformDatabase.query('CREATE TABLE IF NOT EXISTS cryptoscanner_platform_state (state_key TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, state JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-
-    const result = await platformDatabase.query<{ state: unknown }>(
-      'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1',
-      ['primary']
-    );
-    const storedState = result.rows[0]?.state;
-
-    if (storedState !== undefined) {
-      const parsed = typeof storedState === 'string' ? JSON.parse(storedState) as Partial<PlatformPersistedState> : storedState as Partial<PlatformPersistedState>;
-      this.state = this.normalizeState(parsed);
-    } else {
-      // First boot only: import the existing JSON state if it is present.
-      this.state = this.load();
-      await platformDatabase.query(
-        'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb)',
-        ['primary', this.state.schemaVersion, JSON.stringify(this.state)]
+    if (platformDatabaseConfigError) {
+      if (isProd) {
+        throw new Error(platformDatabaseConfigError);
+      }
+      console.warn(
+        `[platform-store] ${platformDatabaseConfigError}; using local JSON fallback in development mode.`
       );
+      this.databaseEnabled = false;
+      this.ensureEnvAdminSeeded();
+      return;
     }
 
-    this.ensureEnvAdminSeeded();
-    await this.flushPersistence();
+    if (!platformDatabase) {
+      this.databaseEnabled = false;
+      this.ensureEnvAdminSeeded();
+      return;
+    }
+
+    try {
+      await platformDatabase.query(
+        'CREATE TABLE IF NOT EXISTS cryptoscanner_platform_state (state_key TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, state JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
+      );
+
+      const result = await platformDatabase.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1',
+        ['primary']
+      );
+      const storedState = result.rows[0]?.state;
+
+      if (storedState !== undefined) {
+        const parsed =
+          typeof storedState === 'string'
+            ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
+            : (storedState as Partial<PlatformPersistedState>);
+        this.state = this.normalizeState(parsed);
+      } else {
+        // First boot only: import the existing JSON state if it is present.
+        this.state = this.load();
+        await platformDatabase.query(
+          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb)',
+          ['primary', this.state.schemaVersion, JSON.stringify(this.state)]
+        );
+      }
+
+      this.databaseEnabled = true;
+      this.ensureEnvAdminSeeded();
+      await this.flushPersistence();
+    } catch (err) {
+      if (isProd) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[platform-store] PostgreSQL unavailable in dev (${msg}); using local JSON fallback.`
+      );
+      this.databaseEnabled = false;
+      this.persistenceError = null;
+      this.ensureEnvAdminSeeded();
+    }
   }
 
   private persist(): void {
-    const database = platformDatabase;
+    const database = this.databaseEnabled ? platformDatabase : null;
     if (database) {
       const snapshot = JSON.stringify(this.state);
       const schemaVersion = this.state.schemaVersion;
-      this.persistenceQueue = this.persistenceQueue.then(async () => {
-        await database.query(
-          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW()',
-          ['primary', schemaVersion, snapshot]
-        );
-        this.persistenceError = null;
-      }).catch((error: unknown) => {
-        this.persistenceError = error instanceof Error ? error : new Error(String(error));
-        console.error('[platform-store] PostgreSQL persistence failed:', this.persistenceError.message);
-      });
+      this.persistenceQueue = this.persistenceQueue
+        .then(async () => {
+          await database.query(
+            'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW()',
+            ['primary', schemaVersion, snapshot]
+          );
+          this.persistenceError = null;
+        })
+        .catch((error: unknown) => {
+          this.persistenceError =
+            error instanceof Error ? error : new Error(String(error));
+          console.error(
+            '[platform-store] PostgreSQL persistence failed:',
+            this.persistenceError.message
+          );
+        });
       return;
     }
 
@@ -828,6 +1003,7 @@ export class PlatformStore {
   }
 
   private async flushPersistence(): Promise<void> {
+    if (!this.databaseEnabled) return;
     await this.persistenceQueue;
     if (this.persistenceError) throw this.persistenceError;
   }

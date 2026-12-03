@@ -1210,9 +1210,66 @@ export interface PaperTradePosition {
   netPnlPct: number;
   feesPaidUsd: number;
   status: PaperPositionStatus;
+  executionMode?: PaperExecutionMode;
+  orderType?: 'MARKET';
+  binanceOrderId?: string;
+  binanceSellOrderId?: string;
   openedAt: number;
   updatedAt: number;
   closedAt?: number;
+}
+
+export type PaperExecutionMode = 'paper' | 'live_binance';
+
+export type PaperAutoStrategyMode =
+  | 'smart_confluence'
+  | 'scalping_strict'
+  | 'pre_explosion'
+  | 'breakout_momentum';
+
+export interface PaperStrategyPillar {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface PaperStrategyOpportunity {
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  strategyKey: string;
+  strategyLabelAr: string;
+  strategyLabelEn: string;
+  score: number;
+  compositeScore: number;
+  reliabilityScore: number;
+  alignedStrategiesCount: number;
+  totalStrategies: number;
+  price: number;
+  priceChangePercent: number;
+  quoteVolume: number;
+  volumeSurgeRatio: number;
+  takerBuyPct: number;
+  rsi: number;
+  entryPrice: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  expectedTp1Pct: number;
+  expectedTp3Pct: number;
+  riskPct: number;
+  riskRewardRatio: number;
+  reasonAr: string;
+  reasonEn: string;
+  spotOnly?: boolean;
+  pillars?: PaperStrategyPillar[];
+  eligibleForAuto: boolean;
+  eligibilityReasonAr: string;
+  eligibilityReasonEn: string;
+  eligibilityState: 'ready' | 'open' | 'cooldown' | 'filtered';
 }
 
 export interface PaperPortfolioConfig {
@@ -1222,6 +1279,11 @@ export interface PaperPortfolioConfig {
   targetProfitPct: number;
   stopLossPct: number;
   autoTradingEnabled: boolean;
+  executionMode?: PaperExecutionMode;
+  maxSingleOrderUsd?: number;
+  dailyLossLimitUsd?: number;
+  autoStrategyMode?: PaperAutoStrategyMode;
+  minEntryScore?: number;
   feePct: number;
   maxOpenPositions: number;
   autoEnterPreBreakout: boolean;

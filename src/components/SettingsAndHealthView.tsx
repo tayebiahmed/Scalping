@@ -1,50 +1,106 @@
 import {
   Check,
+  Copy,
+  Lock,
   Pause,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Sliders,
   X,
+  Zap,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DEFAULT_PRE_EXPLOSION_WEIGHTS } from '../engine/defaultSettings.ts';
 import {
   ALL_TIMEFRAMES,
   type ConnectionDiagnostics,
   type Language,
+  type PaperPortfolioConfig,
   type PreExplosionWeights,
   type ScannerSettings,
   type StrategyId,
   type Timeframe,
 } from '../engine/types.ts';
+import type { BinanceSpotStatus } from './PaperPortfolioView.tsx';
 import { formatDateTime } from '../utils/format.ts';
 
 interface SettingsAndHealthViewProps {
   settings: ScannerSettings;
   diagnostics: ConnectionDiagnostics | null;
+  binanceSpotStatus?: BinanceSpotStatus | null;
+  paperConfig?: PaperPortfolioConfig;
   lang: Language;
   onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
   onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
   onToggleScheduler: (pause: boolean) => Promise<void>;
   onRefreshDiagnostics: () => Promise<void>;
+  onUpdatePaperConfig?: (
+    patch: Partial<PaperPortfolioConfig>
+  ) => Promise<{ ok: boolean; error?: string } | void>;
+  onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
 }
 
 export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   settings,
   diagnostics,
+  binanceSpotStatus,
+  paperConfig,
   lang,
   onUpdateSettings,
   onResetSettings,
   onToggleScheduler,
   onRefreshDiagnostics,
+  onUpdatePaperConfig,
+  onRefreshBinanceStatus,
 }) => {
   const isAr = lang === 'ar';
   const [newExcluded, setNewExcluded] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savingExecution, setSavingExecution] = useState(false);
+  const [refreshingSpot, setRefreshingSpot] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [spotFeedback, setSpotFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const [sizeUsdDraft, setSizeUsdDraft] = useState(paperConfig?.positionSizeUsd ?? 100);
+  const [maxSingleOrderDraft, setMaxSingleOrderDraft] = useState(
+    paperConfig?.maxSingleOrderUsd ?? 250
+  );
+  const [dailyLossDraft, setDailyLossDraft] = useState(paperConfig?.dailyLossLimitUsd ?? 50);
+  const [targetPctDraft, setTargetPctDraft] = useState(paperConfig?.targetProfitPct ?? 2);
+  const [stopPctDraft, setStopPctDraft] = useState(paperConfig?.stopLossPct ?? 1.5);
+
+  useEffect(() => {
+    if (!paperConfig) return;
+    setSizeUsdDraft(paperConfig.positionSizeUsd ?? 100);
+    setMaxSingleOrderDraft(paperConfig.maxSingleOrderUsd ?? 250);
+    setDailyLossDraft(paperConfig.dailyLossLimitUsd ?? 50);
+    setTargetPctDraft(paperConfig.targetProfitPct ?? 2);
+    setStopPctDraft(paperConfig.stopLossPct ?? 1.5);
+  }, [
+    paperConfig?.positionSizeUsd,
+    paperConfig?.maxSingleOrderUsd,
+    paperConfig?.dailyLossLimitUsd,
+    paperConfig?.targetProfitPct,
+    paperConfig?.stopLossPct,
+  ]);
+
+  const handleCopyText = async (id: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(id);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === id ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard failures in restricted iframes
+    }
+  };
 
   const savePatch = async (patch: Partial<ScannerSettings>, label?: string) => {
     setSaving(true);
@@ -167,9 +223,555 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     });
   };
 
+  const isLiveMode = paperConfig?.executionMode === 'live_binance';
+  const envTemplateSnippet = [
+    'BINANCE_API_KEY=your_spot_only_api_key',
+    'BINANCE_API_SECRET=your_spot_only_api_secret',
+    'BINANCE_USE_TESTNET=false',
+  ].join('\n');
+
   return (
     <div className="space-y-5">
-      {/* 1. Live API & Scheduler Health Diagnostics */}
+      {/* 1. Unified Spot Execution Center: Real vs Paper Switcher, Risk Guard & Zero-GitHub Secrets Vault */}
+      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl overflow-hidden">
+        {/* Top Mode & Balance Header */}
+        <div className="p-5 border-b border-[#182436] flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+                isLiveMode
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-400'
+                  : 'bg-[#10B981]/10 border-[#10B981]/40 text-[#10B981]'
+              }`}
+            >
+              {isLiveMode ? <Zap className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">
+                {isAr
+                  ? 'وضع التنفيذ الفوري (الافتراضي / الحقيقي) وخزنة أسرار الخادم'
+                  : 'Spot Execution Mode (Paper / Live) & Server Secrets Vault'}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isAr
+                  ? 'بدّل مباشرة بين المحاكاة الافتراضية والتنفيذ الحقيقي بأوامر Market، واضبط حدود المخاطرة دون رفع أي مفاتيح إلى GitHub أو المتصفح.'
+                  : 'Switch cleanly between Paper simulation and Live Binance Spot MARKET orders while keeping keys out of GitHub and browser inputs.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {onRefreshBinanceStatus && (
+              <button
+                type="button"
+                disabled={refreshingSpot}
+                onClick={async () => {
+                  setRefreshingSpot(true);
+                  setSpotFeedback(null);
+                  try {
+                    await onRefreshBinanceStatus(true);
+                  } finally {
+                    setRefreshingSpot(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs font-medium text-white border border-[#283B5E] whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingSpot ? 'animate-spin' : ''}`} />
+                <span>{isAr ? 'فحص المفاتيح والرصيد' : 'Verify Secrets & Balance'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="p-5 space-y-5">
+          {/* Interactive Mode Switcher Cards: Virtual Paper vs Real Binance Spot */}
+          {paperConfig && onUpdatePaperConfig && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <button
+                type="button"
+                disabled={savingExecution}
+                onClick={async () => {
+                  setSavingExecution(true);
+                  setSpotFeedback(null);
+                  try {
+                    const res = await onUpdatePaperConfig({ executionMode: 'paper' });
+                    if (res && !res.ok && res.error) {
+                      setSpotFeedback({ ok: false, text: res.error });
+                    } else {
+                      setSpotFeedback({
+                        ok: true,
+                        text: isAr
+                          ? 'تم التبديل إلى الوضع الافتراضي (Paper Spot) بنجاح.'
+                          : 'Switched to Paper Spot Simulation.',
+                      });
+                    }
+                  } finally {
+                    setSavingExecution(false);
+                  }
+                }}
+                className={`text-start p-4 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
+                  !isLiveMode
+                    ? 'bg-[#0E1E1D] border-[#10B981]/60'
+                    : 'bg-[#060A13] border-[#1E2D47] hover:border-[#2C4166]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-white">
+                    {isAr ? 'الوضع الافتراضي (محاكاة Paper)' : 'Virtual Mode (Paper Spot)'}
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                      !isLiveMode
+                        ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+                        : 'bg-[#0B1220] border-[#1E2D47] text-slate-400'
+                    }`}
+                  >
+                    {!isLiveMode ? (isAr ? 'نشط الآن' : 'ACTIVE') : isAr ? 'اختيار' : 'SELECT'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {isAr
+                    ? 'اختبار أقوى صفقة Spot بأسعار السوق الحية ورصيد افتراضي دون أي مخاطرة برأس المال.'
+                    : 'Simulates the strongest Spot setup against live tickers with zero real capital at risk.'}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingExecution}
+                onClick={async () => {
+                  setSavingExecution(true);
+                  setSpotFeedback(null);
+                  try {
+                    const res = await onUpdatePaperConfig({ executionMode: 'live_binance' });
+                    if (res && !res.ok && res.error) {
+                      setSpotFeedback({ ok: false, text: res.error });
+                    } else {
+                      setSpotFeedback({
+                        ok: true,
+                        text: isAr
+                          ? 'تم تفعيل التداول الحقيقي بأوامر Market عبر Binance Spot.'
+                          : 'Activated Live Binance Spot Market Execution.',
+                      });
+                    }
+                  } finally {
+                    setSavingExecution(false);
+                  }
+                }}
+                className={`text-start p-4 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
+                  isLiveMode
+                    ? 'bg-[#1F170B] border-amber-400/70'
+                    : 'bg-[#060A13] border-[#1E2D47] hover:border-[#2C4166]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-white">
+                    {isAr ? 'التداول الحقيقي (Binance Spot Market)' : 'Live Mode (Binance Spot Market)'}
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                      isLiveMode
+                        ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                        : 'bg-[#0B1220] border-[#1E2D47] text-slate-400'
+                    }`}
+                  >
+                    {isLiveMode ? (isAr ? 'نشط الآن' : 'ACTIVE') : isAr ? 'تفعيل' : 'ENABLE'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {isAr
+                    ? 'شراء وبيع فوري (Spot Only) بأوامر Market مع تأكيد التنفيذ من Binance وتطبيق حد الخسارة اليومي.'
+                    : 'Real Binance Spot MARKET buy/sell execution with fill verification and daily loss protection.'}
+                </p>
+              </button>
+            </div>
+          )}
+
+          {/* Inline Execution & Risk Limits Controls (Same Page) */}
+          {paperConfig && onUpdatePaperConfig && (
+            <div className="bg-[#060A13] border border-[#1E2D47] rounded-xl p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {isAr
+                      ? 'إعدادات التنفيذ وحدود المخاطرة المباشرة'
+                      : 'Spot Execution Sizing & Safety Guardrails'}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {isAr
+                      ? 'تُطبّق هذه الحدود على المحفظة الفورية في كلا الوضعين الافتراضي والحقيقي.'
+                      : 'Applied immediately across both Paper and Live Binance Spot execution.'}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingExecution}
+                  onClick={async () => {
+                    setSavingExecution(true);
+                    setSpotFeedback(null);
+                    try {
+                      const nextAuto = !paperConfig.autoTradingEnabled;
+                      const res = await onUpdatePaperConfig({ autoTradingEnabled: nextAuto });
+                      if (res && !res.ok && res.error) {
+                        setSpotFeedback({ ok: false, text: res.error });
+                      } else {
+                        setSpotFeedback({
+                          ok: true,
+                          text: nextAuto
+                            ? isAr
+                              ? 'تم تشغيل التداول الآلي لأقوى صفقة Spot.'
+                              : 'Auto Spot trading enabled.'
+                            : isAr
+                              ? 'تم إيقاف التداول الآلي مؤقتاً.'
+                              : 'Auto Spot trading paused.',
+                        });
+                      }
+                    } finally {
+                      setSavingExecution(false);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap ${
+                    paperConfig.autoTradingEnabled
+                      ? 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]'
+                      : 'bg-[#0B1220] border-[#283B5E] text-slate-300'
+                  }`}
+                >
+                  {paperConfig.autoTradingEnabled ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'التداول الآلي: مفعّل' : 'Auto Trading: ON'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'التداول الآلي: متوقف' : 'Auto Trading: OFF'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs items-end">
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'حجم الصفقة (USDT)' : 'Order Size (USDT)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={50000}
+                    step={5}
+                    value={sizeUsdDraft}
+                    onChange={(e) => setSizeUsdDraft(Number(e.target.value))}
+                    className="w-full bg-[#0B1220] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'أقصى أمر حقيقي ($)' : 'Max Live Order ($)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={10000}
+                    step={10}
+                    value={maxSingleOrderDraft}
+                    onChange={(e) => setMaxSingleOrderDraft(Number(e.target.value))}
+                    className="w-full bg-[#0B1220] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'حد الخسارة اليومي ($)' : 'Daily Loss Limit ($)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={10000}
+                    step={5}
+                    value={dailyLossDraft}
+                    onChange={(e) => setDailyLossDraft(Number(e.target.value))}
+                    className="w-full bg-[#0B1220] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'هدف الربح (%)' : 'Take Profit (%)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={50}
+                    step={0.1}
+                    value={targetPctDraft}
+                    onChange={(e) => setTargetPctDraft(Number(e.target.value))}
+                    className="w-full bg-[#0B1220] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-[#10B981] font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    {isAr ? 'وقف الخسارة (%)' : 'Stop Loss (%)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0.3}
+                    max={25}
+                    step={0.1}
+                    value={stopPctDraft}
+                    onChange={(e) => setStopPctDraft(Number(e.target.value))}
+                    className="w-full bg-[#0B1220] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-[#EF4444] font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={savingExecution}
+                    onClick={async () => {
+                      setSavingExecution(true);
+                      setSpotFeedback(null);
+                      try {
+                        const res = await onUpdatePaperConfig({
+                          positionSizeUsd: Math.max(10, Number(sizeUsdDraft) || 100),
+                          maxSingleOrderUsd: Math.max(10, Number(maxSingleOrderDraft) || 250),
+                          dailyLossLimitUsd: Math.max(5, Number(dailyLossDraft) || 50),
+                          targetProfitPct: Math.max(0.5, Number(targetPctDraft) || 2),
+                          stopLossPct: Math.max(0.3, Number(stopPctDraft) || 1.5),
+                        });
+                        if (res && !res.ok && res.error) {
+                          setSpotFeedback({ ok: false, text: res.error });
+                        } else {
+                          setSpotFeedback({
+                            ok: true,
+                            text: isAr
+                              ? 'تم حفظ إعدادات التداول وحدود المخاطرة.'
+                              : 'Execution and risk limits saved.',
+                          });
+                        }
+                      } finally {
+                        setSavingExecution(false);
+                      }
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-[#F0B90B] hover:bg-[#D9A709] text-[#060A13] font-bold text-xs whitespace-nowrap disabled:opacity-60"
+                  >
+                    {isAr ? 'حفظ حدود التنفيذ' : 'Save Risk Limits'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Read-Only Server Secrets Status + Copyable Safe Placement Guide (Zero GitHub Exposure) */}
+          <div className="bg-[#060A13] border border-[#1E2D47] rounded-xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-[#F0B90B] mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {isAr
+                      ? 'أين تضع مفاتيح Binance بأمان دون رفعها إلى GitHub أو حفظها في المتصفح؟'
+                      : 'Where to Place Binance Secrets Safely (Excluded from GitHub & Browser)'}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {isAr
+                      ? 'المفاتيح تُقرأ حصراً من أسرار الخادم المحمية؛ لا تُرسل أبداً من نموذج متصفح ولا تُرفع في مستودع GitHub.'
+                      : 'Read strictly from server environment Secrets; never typed into browser forms and never committed to GitHub.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleCopyText('env-template', envTemplateSnippet)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[11px] font-medium text-slate-200 whitespace-nowrap"
+              >
+                {copiedKey === 'env-template' ? (
+                  <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {copiedKey === 'env-template'
+                    ? isAr
+                      ? 'تم نسخ القالب'
+                      : 'Template Copied'
+                    : isAr
+                      ? 'نسخ أسماء المتغيرات'
+                      : 'Copy .env Keys'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 border border-[#1B2942] rounded-lg bg-[#0B1220] divide-y sm:divide-y-0 sm:divide-x divide-[#1B2942] rtl:sm:divide-x-reverse text-xs">
+              <div className="p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-slate-400">BINANCE_API_KEY</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('k1', 'BINANCE_API_KEY')}
+                    className="text-slate-500 hover:text-white"
+                    title={isAr ? 'نسخ الاسم' : 'Copy key name'}
+                  >
+                    {copiedKey === 'k1' ? (
+                      <Check className="w-3 h-3 text-[#10B981]" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+                <div
+                  className={`font-semibold ${
+                    binanceSpotStatus?.configured ? 'text-[#10B981]' : 'text-amber-300'
+                  }`}
+                >
+                  {binanceSpotStatus?.configured
+                    ? isAr
+                      ? `محفوظ بالخادم (${binanceSpotStatus.maskedKey})`
+                      : `Secured (${binanceSpotStatus.maskedKey})`
+                    : isAr
+                      ? 'غير مضاف في Secrets'
+                      : 'Not set in Secrets'}
+                </div>
+              </div>
+
+              <div className="p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-slate-400">BINANCE_API_SECRET</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('k2', 'BINANCE_API_SECRET')}
+                    className="text-slate-500 hover:text-white"
+                    title={isAr ? 'نسخ الاسم' : 'Copy key name'}
+                  >
+                    {copiedKey === 'k2' ? (
+                      <Check className="w-3 h-3 text-[#10B981]" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+                <div
+                  className={`font-semibold ${
+                    binanceSpotStatus?.configured ? 'text-[#10B981]' : 'text-amber-300'
+                  }`}
+                >
+                  {binanceSpotStatus?.configured
+                    ? isAr
+                      ? 'توقيع HMAC بالخادم فقط'
+                      : 'Server-Only HMAC Signing'
+                    : isAr
+                      ? 'غير مضاف في Secrets'
+                      : 'Not set in Secrets'}
+                </div>
+              </div>
+
+              <div className="p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-slate-400">BINANCE_USE_TESTNET</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('k3', 'BINANCE_USE_TESTNET')}
+                    className="text-slate-500 hover:text-white"
+                    title={isAr ? 'نسخ الاسم' : 'Copy key name'}
+                  >
+                    {copiedKey === 'k3' ? (
+                      <Check className="w-3 h-3 text-[#10B981]" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+                <div className="font-mono font-semibold text-sky-300">
+                  {binanceSpotStatus?.testnet
+                    ? isAr
+                      ? 'true · شبكة Testnet التجريبية'
+                      : 'true · Binance Testnet'
+                    : isAr
+                      ? 'false · الحساب الحقيقي Mainnet'
+                      : 'false · Binance Mainnet'}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-[#0B1220] border border-[#1B2942] space-y-1">
+                <div className="font-semibold text-white">
+                  {isAr ? '1. هنا على AI Studio / Cloud Run' : '1. On AI Studio / Cloud Run'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {isAr
+                    ? 'افتح أيقونة الإعدادات (⚙️) في شريط AI Studio ← اختر Secrets ← أضف الأسماء الثلاثة أعلاه بصلاحية Spot Trading فقط ودون سحب (Disable Withdrawals).'
+                    : 'Open AI Studio Settings (⚙️) → Secrets and add the 3 keys above with Spot Trading only and withdrawals disabled.'}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#0B1220] border border-[#1B2942] space-y-1">
+                <div className="font-semibold text-white">
+                  {isAr ? '2. مع GitHub أو الاستضافة الخاصة' : '2. With GitHub or Self-Hosting'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {isAr
+                    ? 'أدخلها في Environment Variables لدى الاستضافة (Render/Railway/VPS) أو في ملف .env.local المحلي؛ ملف .gitignore يمنع رفع .env* وdata/ إلى GitHub تلقائياً.'
+                    : 'Set them in your host Environment Variables or local .env.local; .gitignore automatically prevents .env* and data/ from pushing to GitHub.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-1">
+              {binanceSpotStatus?.configured ? (
+                <div className="flex flex-wrap items-center gap-4">
+                  <span
+                    className={
+                      binanceSpotStatus.canTrade && !binanceSpotStatus.error
+                        ? 'text-[#10B981] font-semibold'
+                        : 'text-amber-300 font-semibold'
+                    }
+                  >
+                    {binanceSpotStatus.canTrade && !binanceSpotStatus.error
+                      ? isAr
+                        ? 'صلاحية التداول الفوري (Spot) جاهزة ومؤكدة'
+                        : 'Spot Trading Permission Verified'
+                      : binanceSpotStatus.error || (isAr ? 'تحقق من صلاحية Spot' : 'Check Spot Permissions')}
+                  </span>
+                  {binanceSpotStatus.usdtFreeBalance !== null && (
+                    <span className="font-mono tabular-nums text-white font-bold">
+                      USDT Free: ${binanceSpotStatus.usdtFreeBalance.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-start gap-2 text-amber-200">
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                  <span>
+                    {isAr
+                      ? 'بمجرد إضافة القيم في Secrets ثم الضغط على «فحص المفاتيح والرصيد»، سيظهر رصيد USDT الحر هنا مباشرة.'
+                      : 'Once saved in Secrets, click Verify Secrets & Balance to inspect your live free USDT balance.'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {spotFeedback && (
+            <div
+              role="status"
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                spotFeedback.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+              }`}
+            >
+              {spotFeedback.text}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 2. Live API & Scheduler Health Diagnostics */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
