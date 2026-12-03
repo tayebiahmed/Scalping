@@ -256,6 +256,7 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(
     null
   );
+  const [autoPaperTradingStatus, setAutoPaperTradingStatus] = useState<PaperAutoTradingStatus | null>(null);
   const [progress, setProgress] = useState<ProgressSnapshot>({
     running: false,
     scanned: 0,
@@ -500,6 +501,7 @@ export default function App() {
           safeFetchJson<{
             diagnostics: ConnectionDiagnostics;
             progress?: ProgressSnapshot;
+            autoPaperTrading?: PaperAutoTradingStatus;
           }>('/api/diagnostics', undefined, 4000),
           safeFetchJson<{
             alerts: AlertLogEntry[];
@@ -567,7 +569,8 @@ export default function App() {
             setBtcRegime(diagRes.data.diagnostics.btcRegime);
           }
         }
-        if (diagRes.data.progress) setProgress(diagRes.data.progress);\n        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
+        if (diagRes.data.progress) setProgress(diagRes.data.progress);
+        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);\n        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
       }
 
       if (alertsRes.ok && alertsRes.data) {
@@ -3176,13 +3179,12 @@ export default function App() {
             <PaperPortfolioView
               portfolio={paperPortfolio}
               stats={paperStats}
-              results={results}
+              autoTradingStatus={autoPaperTradingStatus}
               lang={lang}
               onUpdateConfig={handleUpdatePaperConfig}
               onClosePosition={handleClosePaperPosition}
               onResetPortfolio={handleResetPaperPortfolio}
               onOpenChart={handleOpenChart}
-              onGoToRadar={() => setPage('preExplosionRadar')}
             />
           )}
 
