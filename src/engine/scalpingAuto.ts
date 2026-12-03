@@ -8,16 +8,35 @@ export interface PaperScalpingSetup {
 }
 
 /**
- * Selects a conservative virtual scalping setup from closed-candle evaluations.
- * This is a quality filter, not a promise of profitable outcomes.
+ * Conservative confluence gate for virtual scalping.
+ * It intentionally prefers fewer, better-documented candidates over forcing trades.
+ * Scores are filters, never a prediction or guarantee of profit.
  */
 export function selectBestPaperScalpingSetup(
-  result: Pick<UnifiedScanResult, 'scalpingByTimeframe' | 'scalpingExplosionByTimeframe' | 'reliabilityScore' | 'riskLevel' | 'ignition' | 'mtf'>,
+  result: Pick<UnifiedScanResult,
+    | 'scalpingByTimeframe'
+    | 'scalpingExplosionByTimeframe'
+    | 'reliabilityScore'
+    | 'riskLevel'
+    | 'ignition'
+    | 'mtf'
+    | 'quoteVolume'
+    | 'preExplosion'
+  >,
 ): PaperScalpingSetup | null {
-  if ((result.reliabilityScore ?? 0) < 70) return null;
+  if ((result.reliabilityScore ?? 0) < 75) return null;
   if (result.riskLevel === 'high') return null;
   if (!result.mtf.aligned) return null;
-  if (result.ignition.stage === 'late_chasing' || result.ignition.stage === 'mid_explosion') return null;
+
+  // Liquidity and order-flow guards help avoid thin or easily distorted markets.
+  if (!Number.isFinite(result.quoteVolume) || result.quoteVolume < 1_000_000) return null;
+  if (result.ignition.stage !== 'ignition_entry' && result.ignition.stage !== 'pre_ignition') return null;
+  if (result.ignition.alignedStrategiesCount < 2) return null;
+  if (result.ignition.takerBuyPct < 50) return null;
+  if (result.ignition.spreadPct !== null && result.ignition.spreadPct > 0.15) return null;
+  if (result.ignition.orderbookBuyPct !== null && result.ignition.orderbookBuyPct !== undefined &&
+      result.ignition.orderbookBuyPct < 48) return null;
+  if (result.preExplosion?.dataQuality === 'insufficient') return null;
 
   const allowed: PaperScalpingTimeframe[] = ['3m', '5m', '15m'];
   const setups: PaperScalpingSetup[] = [];
@@ -27,7 +46,7 @@ export function selectBestPaperScalpingSetup(
     if (!scalp || !impulse) continue;
     if (scalp.timeframe !== timeframe || impulse.timeframe !== timeframe) continue;
     if (scalp.score < 80 || impulse.score < 72) continue;
-    if (impulse.phase === 'overextended_exhaustion') continue;
+    if (impulse.phase !== 'ignition_starting' && impulse.phase !== 'exploding_now') continue;
     if (scalp.metConditions.length < 5) continue;
     const combinedScore = Math.round(scalp.score * 0.6 + impulse.score * 0.4);
     setups.push({ timeframe, score: scalp.score, explosionScore: impulse.score, combinedScore });
