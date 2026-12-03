@@ -1498,7 +1498,10 @@ export default function App() {
         onUpdatePaperConfig={handleUpdatePaperConfig}
         onClosePaperPosition={handleClosePaperPosition}
         onResetPaperPortfolio={handleResetPaperPortfolio}
-        onOpenPaperChart={handleOpenChart}
+        onOpenPaperChart={(symbol, tf) => {
+          handleOpenChart(symbol, tf);
+          navigatePath('/scanner');
+        }}
       />
     );
   }
