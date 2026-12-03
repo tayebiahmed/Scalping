@@ -756,7 +756,7 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
           summary,
           record,
           sampleSufficient: summary.signalCount >= 30,
-          winningTrades: summary.trades.filter((trade) => trade.netReturnPct > 0).slice(0, 12),
+          winningTrades: summary.trades.filter((trade) => trade.netReturnPct > 0).sort((a, b) => b.netReturnPct - a.netReturnPct).slice(0, 12),
           winningTradesCount: summary.trades.filter((trade) => trade.netReturnPct > 0).length,
         };
       }));
