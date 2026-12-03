@@ -594,7 +594,7 @@ app.delete('/api/outcomes', (_req, res) => {
 });
 
 // Virtual Paper Trading Simulator (100% virtual simulation — no live orders)
-app.get('/api/paper-portfolio', (_req, res) => {
+app.get('/api/paper-portfolio', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (_req, res) => {
   const portfolio = storage.getPaperPortfolio();
   res.json({
     ok: true,
@@ -603,7 +603,7 @@ app.get('/api/paper-portfolio', (_req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/open', (req, res) => {
+app.post('/api/paper-portfolio/open', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req, res) => {
   const symbol = String(req.body?.symbol || '')
     .trim()
     .toUpperCase();
@@ -705,7 +705,7 @@ app.post('/api/paper-portfolio/open', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/close', (req, res) => {
+app.post('/api/paper-portfolio/close', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req, res) => {
   const id = String(req.body?.id || '').trim();
   if (!id || id.length > 80) {
     res.status(400).json({ ok: false, error: 'Invalid position id' });
@@ -745,7 +745,7 @@ app.post('/api/paper-portfolio/close', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/config', (req, res) => {
+app.post('/api/paper-portfolio/config', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req, res) => {
   const body = req.body || {};
   const patch: Record<string, number | boolean> = {};
 
@@ -794,7 +794,7 @@ app.post('/api/paper-portfolio/config', (req, res) => {
   });
 });
 
-app.post('/api/paper-portfolio/reset', (req, res) => {
+app.post('/api/paper-portfolio/reset', authMiddleware.requireAuth, authMiddleware.requireActiveAccount, authMiddleware.requireAdmin, authMiddleware.requireNonDemo, (req, res) => {
   const starting = Number(req.body?.startingBalanceUsd);
   const override =
     Number.isFinite(starting) && starting >= 100 && starting <= 1_000_000
