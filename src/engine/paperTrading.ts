@@ -6,6 +6,10 @@ import type {
   Timeframe,
 } from './types.ts';
 
+// Conservative virtual execution cost, aligned with Strategy Lab assumptions.
+export const PAPER_SIMULATED_SLIPPAGE_PCT = 0.05;
+const PAPER_SLIPPAGE_RATE = PAPER_SIMULATED_SLIPPAGE_PCT / 100;
+
 export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   startingBalanceUsd: 1000,
   positionSizePct: 10,
@@ -107,7 +111,8 @@ export function openPaperPosition(
   }
 
   const entryFeeUsd = Number((notionalUsd * feeRate).toFixed(4));
-  const initialQty = notionalUsd / input.entryPrice;
+  const entryFillPrice = input.entryPrice * (1 + PAPER_SLIPPAGE_RATE);
+  const initialQty = notionalUsd / entryFillPrice;
 
   const position: PaperTradePosition = {
     id: `paper-${sym}-${nowMs}`,
@@ -116,7 +121,7 @@ export function openPaperPosition(
     timeframe: input.timeframe,
     stageAtEntry: input.stageAtEntry,
     scoreAtEntry: input.scoreAtEntry,
-    entryPrice: input.entryPrice,
+    entryPrice: entryFillPrice,
     initialQty,
     remainingQty: initialQty,
     initialNotionalUsd: notionalUsd,
@@ -130,9 +135,9 @@ export function openPaperPosition(
     tp3Hit: false,
     currentPrice: input.entryPrice,
     realizedPnlUsd: -entryFeeUsd,
-    unrealizedPnlUsd: 0,
-    netPnlUsd: -entryFeeUsd,
-    netPnlPct: Number(((-entryFeeUsd / notionalUsd) * 100).toFixed(2)),
+    unrealizedPnlUsd: Number(((input.entryPrice - entryFillPrice) * initialQty).toFixed(4)),
+    netPnlUsd: Number((-entryFeeUsd + (input.entryPrice - entryFillPrice) * initialQty).toFixed(4)),
+    netPnlPct: Number(((-entryFeeUsd + (input.entryPrice - entryFillPrice) * initialQty) / notionalUsd * 100).toFixed(2)),
     feesPaidUsd: entryFeeUsd,
     status: 'open',
     openedAt: nowMs,
@@ -176,9 +181,12 @@ export function evaluatePaperPortfolioTick(
 
     // Check Stop Loss / Breakeven first (conservative order)
     if (live <= next.currentStopLoss) {
-      const proceeds = next.remainingQty * next.currentStopLoss;
+      // A stop can gap through its trigger. Use the observed market price, not the
+      // stop level, so the simulator does not overstate protection or returns.
+      const stopFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+      const proceeds = next.remainingQty * stopFillPrice;
       const exitFee = proceeds * feeRate;
-      const netDelta = (next.currentStopLoss - next.entryPrice) * next.remainingQty - exitFee;
+      const netDelta = (stopFillPrice - next.entryPrice) * next.remainingQty - exitFee;
 
       cash += proceeds - exitFee;
       next.realizedPnlUsd = Number((next.realizedPnlUsd + netDelta).toFixed(4));
@@ -196,9 +204,10 @@ export function evaluatePaperPortfolioTick(
 
     // Auto-managed positions close fully at the user-defined percentage target.
     if (next.stageAtEntry.startsWith('AUTO:') && live >= next.tp1 && next.remainingQty > 0) {
-      const proceeds = next.remainingQty * next.tp1;
+      const targetFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+      const proceeds = next.remainingQty * targetFillPrice;
       const exitFee = proceeds * feeRate;
-      const realizedDelta = (next.tp1 - next.entryPrice) * next.remainingQty - exitFee;
+      const realizedDelta = (targetFillPrice - next.entryPrice) * next.remainingQty - exitFee;
       cash += proceeds - exitFee;
       next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
       next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
@@ -219,9 +228,10 @@ export function evaluatePaperPortfolioTick(
     // Check TP1 (close 40% + trail stop to breakeven)
     if (!next.tp1Hit && live >= next.tp1 && next.remainingQty > 0) {
       const sellQty = Math.min(next.remainingQty, next.initialQty * 0.4);
-      const proceeds = sellQty * next.tp1;
+      const tp1FillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+      const proceeds = sellQty * tp1FillPrice;
       const exitFee = proceeds * feeRate;
-      const realizedDelta = (next.tp1 - next.entryPrice) * sellQty - exitFee;
+      const realizedDelta = (tp1FillPrice - next.entryPrice) * sellQty - exitFee;
 
       cash += proceeds - exitFee;
       next.remainingQty = Math.max(0, next.remainingQty - sellQty);
@@ -236,9 +246,10 @@ export function evaluatePaperPortfolioTick(
     // Check TP2 (close 30% of initial qty + trail stop near TP1)
     if (!next.tp2Hit && live >= next.tp2 && next.remainingQty > 0) {
       const sellQty = Math.min(next.remainingQty, next.initialQty * 0.3);
-      const proceeds = sellQty * next.tp2;
+      const tp2FillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+      const proceeds = sellQty * tp2FillPrice;
       const exitFee = proceeds * feeRate;
-      const realizedDelta = (next.tp2 - next.entryPrice) * sellQty - exitFee;
+      const realizedDelta = (tp2FillPrice - next.entryPrice) * sellQty - exitFee;
 
       cash += proceeds - exitFee;
       next.remainingQty = Math.max(0, next.remainingQty - sellQty);
@@ -253,9 +264,10 @@ export function evaluatePaperPortfolioTick(
     // Check TP3 (close final 30% cleanly)
     if (!next.tp3Hit && live >= next.tp3 && next.remainingQty > 0) {
       const sellQty = next.remainingQty;
-      const proceeds = sellQty * next.tp3;
+      const tp3FillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+      const proceeds = sellQty * tp3FillPrice;
       const exitFee = proceeds * feeRate;
-      const realizedDelta = (next.tp3 - next.entryPrice) * sellQty - exitFee;
+      const realizedDelta = (tp3FillPrice - next.entryPrice) * sellQty - exitFee;
 
       cash += proceeds - exitFee;
       next.remainingQty = 0;
@@ -319,14 +331,15 @@ export function closePaperPositionManually(
   const exitPrice =
     exitPriceOverride && exitPriceOverride > 0 ? exitPriceOverride : target.currentPrice;
   const feeRate = portfolio.config.feePct / 100;
-  const proceeds = target.remainingQty * exitPrice;
+  const exitFillPrice = exitPrice * (1 - PAPER_SLIPPAGE_RATE);
+  const proceeds = target.remainingQty * exitFillPrice;
   const exitFee = proceeds * feeRate;
-  const delta = (exitPrice - target.entryPrice) * target.remainingQty - exitFee;
+  const delta = (exitFillPrice - target.entryPrice) * target.remainingQty - exitFee;
   const realized = Number((target.realizedPnlUsd + delta).toFixed(4));
 
   const closedPos: PaperTradePosition = {
     ...target,
-    currentPrice: exitPrice,
+    currentPrice: exitFillPrice,
     remainingQty: 0,
     realizedPnlUsd: realized,
     unrealizedPnlUsd: 0,

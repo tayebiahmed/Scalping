@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createInitialPaperPortfolio,
+  evaluatePaperPortfolioTick,
   openPaperPosition,
 } from '../src/engine/paperTrading.ts';
 
@@ -61,5 +62,47 @@ describe('paper trading safety validation', () => {
     });
 
     expect(result.ok).toBe(false);
+  });
+});
+
+
+describe('paper simulator sizing and conservative stop execution', () => {
+  const openInput = {
+    symbol: 'BTCUSDT',
+    timeframe: '3m' as const,
+    stageAtEntry: 'AUTO:scalping',
+    scoreAtEntry: 88,
+    entryPrice: 100,
+    stopLoss: 96,
+    tp1: 103,
+    tp2: 106,
+    tp3: 110,
+    nowMs: 1_710_000_000_000,
+  };
+
+  it('uses the configured entry amount when auto simulation is enabled', () => {
+    const portfolio = createInitialPaperPortfolio({
+      startingBalanceUsd: 1000,
+      positionSizeUsd: 250,
+      autoTradingEnabled: true,
+    });
+    const result = openPaperPosition(portfolio, openInput);
+    expect(result.ok).toBe(true);
+    expect(result.position?.initialNotionalUsd).toBe(250);
+  });
+
+  it('fills a stop below its trigger when the market gaps through it', () => {
+    const opened = openPaperPosition(createInitialPaperPortfolio(), openInput);
+    expect(opened.ok).toBe(true);
+    const position = opened.position!;
+    const tick = evaluatePaperPortfolioTick(
+      opened.portfolio,
+      new Map([[position.symbol, 90]]),
+      openInput.nowMs + 60_000,
+    );
+    const closed = tick.portfolio.positions.find((item) => item.id === position.id);
+    expect(closed?.status).toBe('closed_sl');
+    expect(closed?.currentPrice).toBe(90);
+    expect(closed?.netPnlUsd).toBeCloseTo(-10.28, 2);
   });
 });

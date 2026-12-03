@@ -90,12 +90,19 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [amountDraft, setAmountDraft] = useState(portfolio.config.positionSizeUsd ?? 100);
+  const [balanceDraft, setBalanceDraft] = useState(portfolio.config.startingBalanceUsd ?? 1000);
+  const [feeDraft, setFeeDraft] = useState(portfolio.config.feePct ?? 0.1);
   const [targetDraft, setTargetDraft] = useState(portfolio.config.targetProfitPct ?? 1);
   const [stopDraft, setStopDraft] = useState(portfolio.config.stopLossPct ?? 1.5);
   const [maxOpenDraft, setMaxOpenDraft] = useState(portfolio.config.maxOpenPositions);
 
-  const openPositions = portfolio.positions.filter((p) => isPaperPositionOpen(p.status));
-  const closedPositions = portfolio.positions.filter((p) => !isPaperPositionOpen(p.status));
+  // Keep active trades in their original entry order; newest closed trades appear first.
+  const openPositions = portfolio.positions
+    .filter((p) => isPaperPositionOpen(p.status))
+    .sort((a, b) => a.openedAt - b.openedAt);
+  const closedPositions = portfolio.positions
+    .filter((p) => !isPaperPositionOpen(p.status))
+    .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt));
 
   const handleClose = async (id: string) => {
     setBusyId(id);
@@ -115,13 +122,12 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const runStrategyLab = async () => {
     setLabLoading(true);
     setLabError('');
-    setLabResult(null);
     try {
       const response = await fetch('/api/admin/strategy-lab/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: 'all', lookbackBars: 1000 }),
+        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: labTimeframe, lookbackBars: 1000 }),
       });
       const payload = await response.json();
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
@@ -179,7 +185,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
               <div className="rounded-xl border border-[#263A54] bg-[#08111F] p-3">
                 <div className="text-[10px] text-slate-500">التكاليف لكل جهة</div>
-                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم 0.1% + انزلاق 0.05%</div>
+                <div className="mt-1 font-mono text-sm font-bold text-amber-300">رسوم حسب الإعداد + انزلاق محاكاة 0.05% لكل جهة + انزلاق محاكاة 0.05% لكل جهة</div>
               </div>
             </div>
             {labResult.dataIssues?.length > 0 && (
@@ -188,7 +194,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-white">نتائج الاستراتيجيات والصفقات الرابحة</div>
+              <div className="text-xs font-bold text-white">مقارنة الاستراتيجيات: الأرباح والخسائر</div>
               <div className="flex gap-1 rounded-lg border border-[#263A54] bg-[#08111F] p-1">
                 {['all','3m','5m','15m'].map((tf) => (
                   <button key={tf} type="button" onClick={() => setLabTimeframe(tf)} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${labTimeframe === tf ? 'bg-cyan-400 text-[#06111D]' : 'text-slate-400 hover:text-white'}`}>
@@ -200,6 +206,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               {labResult.runs.filter((run: any) => labTimeframe === 'all' || run.timeframe === labTimeframe).map((run: any) => {
                 const winners = (run.winningTrades || []).filter((trade: any) => trade.netReturnPct > 0);
+                const losers = (run.losingTrades || []).filter((trade: any) => trade.netReturnPct <= 0);
                 return (
                   <article key={run.id} className="overflow-hidden rounded-xl border border-[#2B405D] bg-gradient-to-br from-[#101F34] to-[#08111F] shadow-lg">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263A54] px-4 py-3">
@@ -209,14 +216,17 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="rounded-md border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 font-mono text-xs font-bold text-cyan-200">{run.timeframe}</span>
-                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} صفقة رابحة</span>
+                        <span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[10px] font-bold text-emerald-200">{run.winningTradesCount ?? winners.length} رابحة</span>
+                        <span className="rounded-md border border-rose-400/30 bg-rose-400/10 px-2 py-1 text-[10px] font-bold text-rose-200">{run.losingTradesCount ?? losers.length} خاسرة</span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-3 xl:grid-cols-6">
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">صافي العائد</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="mt-1 font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">إجمالي الصفقات</div><div className="mt-1 font-mono text-lg font-bold text-white">{run.summary.signalCount}</div></div>
                       <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">معامل الربح</div><div className="mt-1 font-mono text-lg font-bold text-sky-300">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">التوقع لكل صفقة</div><div className={`mt-1 font-mono text-lg font-bold ${Number(run.summary.expectancyPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(run.summary.expectancyPct ?? 0).toFixed(2)}%</div></div>
+                      <div className="bg-[#0B1728] p-3"><div className="text-[10px] text-slate-500">أقصى تراجع</div><div className="mt-1 font-mono text-lg font-bold text-rose-300">{Number(run.summary.maxDrawdownPct ?? 0).toFixed(2)}%</div></div>
                     </div>
                     <div className="space-y-2 p-3">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
@@ -242,6 +252,29 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                           ))}
                         </div>
                       )}
+                      <div className="mt-4 border-t border-[#263A54] pt-3">
+                        <div className="mb-2 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>أسوأ الصفقات الخاسرة بعد الرسوم والانزلاق</span>
+                          <span>{run.losingTradesCount ?? losers.length} خسارة</span>
+                        </div>
+                        {losers.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-[#34445E] bg-[#08111F]/70 p-3 text-center text-xs text-slate-500">لا توجد صفقات خاسرة مسجلة في هذه العينة.</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {losers.slice(0, 5).map((trade: any, index: number) => (
+                              <div key={`${run.id}_loss_${trade.index}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg border border-rose-500/15 bg-[#1A1018] p-2.5">
+                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-400/10 text-xs font-bold text-rose-300">{index + 1}</div>
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-semibold text-white">{trade.classification || 'إشارة استراتيجية'}</div>
+                                  <div className="mt-1 text-[10px] text-slate-500">{new Date(trade.time).toLocaleString('ar-DZ')} · Score {trade.score}</div>
+                                  <div className="mt-1 font-mono text-[10px] text-slate-400">دخول {Number(trade.entryPrice).toPrecision(7)} ← خروج {Number(trade.exitPrice).toPrecision(7)}</div>
+                                </div>
+                                <div className="text-end font-mono text-sm font-bold text-rose-300">{Number(trade.netReturnPct).toFixed(2)}%</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -265,8 +298,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
             <p className="text-xs text-slate-400">
               {isAr
-                ? 'اختبر أداء إشارات رادار ما قبل الانفجار على أسعار باينانس الحية برصيد افتراضي ورسوم 0.1% — مع جني أرباح جزئي تلقائي (40% TP1 + تأمين الدخول، 30% TP2، 30% TP3).'
-                : 'Test Pre-Explosion Radar signals against live Binance prices with virtual USDT, 0.1% spot fees, and automated partial exits (40% TP1 + breakeven SL, 30% TP2, 30% TP3).'}
+                ? `اختبر إشارات الرادار بأسعار السوق مع رسوم ${portfolio.config.feePct}% لكل جهة وانزلاق افتراضي 0.05% لكل جهة، وجني أرباح جزئي تلقائي (40% TP1، 30% TP2، 30% TP3).`
+                : `Test radar signals against market prices with ${portfolio.config.feePct}% fees and 0.05% simulated slippage per side, plus staged exits.`}
             </p>
           </div>
 
@@ -324,7 +357,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9 gap-3 text-xs">
           <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
             <div className="text-slate-400">{isAr ? 'إجمالي الرصيد' : 'Total Equity'}</div>
             <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
@@ -375,6 +408,11 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </div>
 
           <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
+            <div className="text-slate-400">{isAr ? 'إجمالي الرسوم' : 'Total Fees'}</div>
+            <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">${stats.totalFeesPaidUsd.toFixed(2)}</div>
+            <div className="text-[10px] text-slate-500">{isAr ? 'دخول + خروج' : 'Entry + exit'}</div>
+          </div>
+          <div className="bg-[#060A13] border border-[#1B2942] rounded-lg p-3">
             <div className="text-slate-400">{isAr ? 'أقصى تراجع' : 'Max Drawdown'}</div>
             <div className="font-mono text-lg font-bold text-[#EF4444] tabular-nums mt-0.5">
               -{stats.maxDrawdownPct}%
@@ -403,19 +441,27 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <input
                 type="number"
                 min={1}
-                max={15}
+                max={20}
                 value={maxOpenDraft}
                 onChange={(e) => setMaxOpenDraft(Number(e.target.value))}
-                onBlur={() => onUpdateConfig({ maxOpenPositions: Math.min(15, Math.max(1, maxOpenDraft || 5)) })}
+                onBlur={() => onUpdateConfig({ maxOpenPositions: Math.min(20, Math.max(1, maxOpenDraft || 5)) })}
                 className="w-10 bg-transparent font-mono font-bold text-white outline-hidden"
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
-              <span>{isAr ? 'مبلغ الدخول USDT' : 'Entry amount USDT'}</span>
+              <span>{isAr ? 'رأس المال عند إعادة الضبط USDT' : 'Virtual balance on reset'}</span>
+              <input type="number" min={100} max={1000000} step={50} value={balanceDraft} onChange={(e) => setBalanceDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ startingBalanceUsd: Math.max(100, Math.min(1000000, balanceDraft || 1000)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'مبلغ الدخول الآلي USDT' : 'Auto entry amount USDT'}</span>
               <input type="number" min={10} max={100000} value={amountDraft} onChange={(e) => setAmountDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ positionSizeUsd: Math.max(10, Math.min(100000, amountDraft || 100)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-white outline-none" />
+            </label>
+            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
+              <span>{isAr ? 'رسوم كل جهة %' : 'Fee per side %'}</span>
+              <input type="number" min={0} max={1} step={0.01} value={feeDraft} onChange={(e) => setFeeDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ feePct: Math.max(0, Math.min(1, feeDraft || 0)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-amber-300 outline-none" />
             </label>
             <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400">
               <span>{isAr ? 'هدف الربح %' : 'Profit target %'}</span>
@@ -478,7 +524,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       <td className="py-3 px-4">
                         <div className="font-mono font-bold text-white">{pos.symbol}</div>
                         <div className="text-[10px] text-slate-400">
-                          {pos.stageAtEntry} · ${pos.initialNotionalUsd.toFixed(0)}
+                          {pos.stageAtEntry} · {pos.timeframe} · ${pos.initialNotionalUsd.toFixed(0)}
+                        </div>
+                        <div className="mt-1 text-[10px] text-slate-500">{isAr ? 'بدأت:' : 'Opened:'} {formatDateTime(pos.openedAt, lang)}
                         </div>
                       </td>
                       <td className="py-3 px-3">
@@ -565,8 +613,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   <th className="py-2.5 px-4 text-start">{isAr ? 'العملة' : 'Pair'}</th>
                   <th className="py-2.5 px-3 text-start">{isAr ? 'سبب الإغلاق' : 'Outcome'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'سعر الدخول' : 'Entry'}</th>
+                  <th className="py-2.5 px-3 text-start">{isAr ? 'الإطار / الاستراتيجية' : 'Frame / Strategy'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'سعر الإغلاق' : 'Exit'}</th>
                   <th className="py-2.5 px-3 text-end">{isAr ? 'صافي الربح/الخسارة' : 'Realized PnL'}</th>
+                  <th className="py-2.5 px-3 text-end">{isAr ? 'الرسوم' : 'Fees'}</th>
                   <th className="py-2.5 px-4 text-end">{isAr ? 'التوقيت' : 'Closed At'}</th>
                 </tr>
               </thead>
@@ -592,6 +642,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       <td className="py-2.5 px-3 text-end font-mono tabular-nums text-slate-300">
                         ${formatPrice(pos.entryPrice)}
                       </td>
+                      <td className="py-2.5 px-3 text-start text-slate-400">
+                        <span className="font-mono text-cyan-300">{pos.timeframe}</span>
+                        <span className="block text-[10px] text-slate-500">{pos.stageAtEntry}</span>
+                      </td>
                       <td className="py-2.5 px-3 text-end font-mono tabular-nums text-slate-200">
                         ${formatPrice(pos.currentPrice)}
                       </td>
@@ -612,6 +666,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                             {pos.netPnlPct}%)
                           </span>
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-end font-mono text-amber-300">
+                        ${pos.feesPaidUsd.toFixed(2)}
                       </td>
                       <td className="py-2.5 px-4 text-end text-slate-400 font-mono text-[11px]">
                         {formatDateTime(pos.closedAt || pos.updatedAt, lang)}

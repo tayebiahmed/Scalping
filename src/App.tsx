@@ -262,6 +262,8 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const seenAlertIdsRef = useRef<Set<string> | null>(null);
+  // Ignore late polling responses so an older snapshot cannot overwrite newer paper trades.
+  const fetchRequestIdRef = useRef(0);
 
   const lang: Language = settings?.language || 'ar';
   const dict = t(lang);
@@ -451,6 +453,7 @@ export default function App() {
   );
 
   const fetchAllData = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes] =
         await Promise.all([
@@ -479,6 +482,9 @@ export default function App() {
             stats: PaperPortfolioStats;
           }>('/api/paper-portfolio', undefined, 4000),
         ]);
+
+      // Polls can overlap; only the newest complete snapshot may update the UI.
+      if (requestId !== fetchRequestIdRef.current) return;
 
       if (settingsRes.ok && settingsRes.data?.settings) {
         setSettings(settingsRes.data.settings);
