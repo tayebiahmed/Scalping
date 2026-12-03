@@ -713,10 +713,12 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         return;
       }
 
+      // Compare three real, distinct engines. The early-detection engine is intentionally
+      // excluded until this lab has a genuinely separate higher-timeframe confirmation series.
       const plans = [
-        { id: 'scalping_fast', labelAr: 'سكالبينغ سريع', labelEn: 'Scalping Fast', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
-        { id: 'high_confirmation', labelAr: 'تأكيد مرتفع', labelEn: 'High Confirmation', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 12, minScore: 78 },
-        { id: 'hybrid_proxy', labelAr: 'هجين تجريبي (تقريب)', labelEn: 'Hybrid proxy (Early Detection)', strategy: 'earlyDetection' as BacktestStrategyId, holdingBars: 8, minScore: 75 },
+        { id: 'scalping', labelAr: 'سكالبينغ أساسي', labelEn: 'Core Scalping', strategy: 'scalping' as BacktestStrategyId, holdingBars: 6, minScore: 70 },
+        { id: 'scalping_explosion', labelAr: 'سكالبينغ انفجاري', labelEn: 'Scalping Explosion', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
+        { id: 'pre_explosion', labelAr: 'ما قبل الانفجار', labelEn: 'Pre-Explosion', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 78 },
       ];
       const runs = usable.flatMap(({ timeframe, candles }) => plans.map((plan) => {
         const base = { symbol, timeframe, lookbackBars: candles.length, feePct: 0.1, slippagePct: 0.05 };
@@ -733,8 +735,8 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
           lookbackBars: candles.length,
           feePct: base.feePct,
           slippagePct: base.slippagePct,
-          strategyVersion: 'strategy-lab-mtf-v2',
-          note: `Strategy Lab ${plan.id} ${timeframe}; closed candles only`,
+          strategyVersion: 'strategy-lab-audited-v3',
+          note: `Audited Strategy Lab ${plan.id} ${timeframe}; non-overlapping positions; closed candles only`,
           createdBy: req.authUser!.username,
           summary: {
             signalCount: summary.signalCount,
@@ -789,8 +791,15 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
         dataIssues: candleResults.filter((item) => item.error).map(({ timeframe, error }) => ({ timeframe, error })),
         assumptions: { feePct: 0.1, slippagePct: 0.05, closedCandlesOnly: true, minimumSampleSize: 30 },
         runs,
-        methodology: { hybridNote: 'Hybrid is currently represented by the existing Early Detection engine as a transparent proxy, not a true multi-engine ensemble yet.' },
-        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. كل فريم يُختبر على شموعه المغلقة بصورة مستقلة، وتُحتسب الرسوم والانزلاق في النتيجة الصافية. المسار الهجين تقريب تجريبي وليس دمجاً نهائياً للمحركات.',
+        methodology: {
+          entry: 'Signal is evaluated at the close of a candle; entry is the next candle open.',
+          exits: 'Fixed six-candle horizon for all three engines; no hidden target/stop optimization.',
+          overlap: 'Only one open virtual position per strategy/timeframe; a new entry is allowed after the previous exit candle.',
+          preExplosionLiquidity: 'Uses a rolling historical 24-hour quote-volume window. No synthetic fallback is used; signals are skipped until the full window is available.',
+          multiTimeframe: 'Each strategy is evaluated only on its selected timeframe. Early Detection is excluded until independent higher-timeframe candles are supplied.',
+          successDefinition: 'A win means realized net return is positive after round-trip fees and slippage. MFE alone is not a win.'
+        },
+        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. الدخول يكون عند افتتاح الشمعة التالية، ولا تتداخل الصفقات داخل الاستراتيجية والفريم. الفوز يُحسب فقط إذا كان العائد المحقق موجباً بعد الرسوم والانزلاق. لا نستخدم تأكيداً متعدد الفريمات ما لم تتوفر بيانات مستقلة له.',
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Strategy Lab simulation failed' });
