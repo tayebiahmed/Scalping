@@ -1053,10 +1053,33 @@ export class PlatformStore {
     }
 
     // If ADMIN_PASSWORD is explicitly set in environment, ensure the administrator passwordHash matches it
-    if (envPass && envPass.length >= 6 && admins.length > 0) {
-      const primaryAdmin = admins[0];
+    if (envPass && envPass.length >= 6) {
+      const primaryAdmin = admins[0] || null;
+      if (!primaryAdmin) {
+        const now = Date.now();
+        this.state.users.push({
+          id: `usr-admin-${now}`,
+          displayName: 'System Admin',
+          username: resolvedUsername,
+          email: resolvedEmail,
+          passwordHash: hashPassword(envPass),
+          role: 'admin',
+          status: 'active',
+          groupId: null,
+          startsAt: now,
+          expiresAt: null,
+          lastLoginAt: null,
+          adminNotes: 'Seeded from environment variables',
+          createdAt: now,
+          updatedAt: now,
+        });
+        this.persist();
+        return;
+      }
+
       const needsPasswordUpdate = !verifyPassword(envPass, primaryAdmin.passwordHash);
-      if (needsPasswordUpdate || (envEmail && primaryAdmin.email.toLowerCase() !== resolvedEmail)) {
+      const needsEmailUpdate = envEmail ? primaryAdmin.email.toLowerCase() !== resolvedEmail : false;
+      if (needsPasswordUpdate || needsEmailUpdate || primaryAdmin.status !== 'active') {
         const now = Date.now();
         primaryAdmin.passwordHash = hashPassword(envPass);
         if (envEmail) primaryAdmin.email = resolvedEmail;
