@@ -1162,10 +1162,70 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`${isPreview ? 'min-h-[700px]' : 'min-h-screen'} bg-[#070A16] text-slate-100 flex flex-col ${
+      data-member-card-style={memberCardStyle}
+      className={`${isPreview ? 'min-h-[700px]' : 'min-h-screen'} bg-[#070A16] text-slate-100 flex flex-col member-portal-root ${
         isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#263452]' : ''
       }`}
     >
+      <style>{`
+        .member-portal-root[data-member-card-style="compact"] {
+          background: #eef2f7 !important;
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] > header {
+          background: rgba(255,255,255,.96) !important;
+          border-color: #d8e0ea !important;
+          color: #172033 !important;
+          backdrop-filter: blur(14px);
+        }
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-white"],
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-200"],
+        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-300"] {
+          color: #263449 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside {
+          background: #f8fafc !important;
+          border-color: #d8e0ea !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-white"] {
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-300"],
+        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-400"] {
+          color: #64748b !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0C1428]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1224]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#07131B]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1220]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#101A31]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#111C33]"] {
+          background: #ffffff !important;
+          border-color: #dbe3ed !important;
+          box-shadow: 0 2px 8px rgba(15,23,42,.045) !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#263452]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#202944]"],
+        .member-portal-root[data-member-card-style="compact"] [class*="border-[#2A3858]"] {
+          border-color: #dbe3ed !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-white"] {
+          color: #172033 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-200"] {
+          color: #334155 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-300"] {
+          color: #475569 !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-400"] {
+          color: #64748b !important;
+        }
+        .member-portal-root[data-member-card-style="compact"] [class*="hover:bg-[#0B1C26]"]:hover {
+          background: #f1f5f9 !important;
+        }
+      `}</style>
+
       {/* Isolated Demo Banner */}
       {isDemo && (
         <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-center">
@@ -1213,35 +1273,6 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             </div>
           )}
 
-          <div
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[#2A3858] bg-[#111C33] shrink-0"
-            role="group"
-            aria-label={isAr ? 'اختيار مظهر الإشارات' : 'Choose signal appearance'}
-          >
-            <button
-              type="button"
-              onClick={() => setMemberCardStyle('glow')}
-              aria-pressed={memberCardStyle === 'glow'}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
-                memberCardStyle === 'glow' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>{isAr ? 'فاخر' : 'Premium'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMemberCardStyle('compact')}
-              aria-pressed={memberCardStyle === 'compact'}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
-                memberCardStyle === 'compact' ? 'bg-[#38D6C5]/15 text-[#70E7D9]' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>{isAr ? 'مؤسسي' : 'Compact'}</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={onToggleLang}
@@ -1286,6 +1317,65 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
         </div>
       </header>
+
+      {/* Member-wide appearance selector */}
+      {!isPreview && (
+        <section className="w-full max-w-[1600px] mx-auto px-3 sm:px-6 pt-3">
+          <div className="rounded-2xl border border-[#263852] bg-gradient-to-r from-[#101C31] via-[#0C1729] to-[#101C31] p-3 sm:p-4 shadow-[0_10px_30px_rgba(0,0,0,0.18)]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <LayoutGrid className="h-4 w-4 text-[#38D6C5]" />
+                  <span>{isAr ? 'اختر مظهر صفحة الإشارات' : 'Choose your signals appearance'}</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-5 text-slate-400">
+                  {isAr
+                    ? 'يتغير تصميم بطاقات الإشارات مباشرة، ويُحفظ اختيارك لهذا الحساب على هذا المتصفح.'
+                    : 'Signal cards update instantly. Your choice is saved for this account in this browser.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:min-w-[390px]" role="group" aria-label={isAr ? 'أنماط صفحة الأعضاء' : 'Member page styles'}>
+                <button
+                  type="button"
+                  onClick={() => setMemberCardStyle('glow')}
+                  aria-pressed={memberCardStyle === 'glow'}
+                  className={`rounded-xl border p-3 text-start transition-all ${
+                    memberCardStyle === 'glow'
+                      ? 'border-[#38D6C5] bg-[#38D6C5]/10 shadow-[0_0_22px_rgba(56,214,197,0.12)]'
+                      : 'border-[#2A3858] bg-[#0A1323] hover:border-[#38D6C5]/50'
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">Premium Glow</span>
+                    <span className={`h-2 w-2 rounded-full ${memberCardStyle === 'glow' ? 'bg-[#38D6C5]' : 'bg-slate-600'}`} />
+                  </span>
+                  <span className="mt-1 block text-[10px] leading-4 text-slate-400">
+                    {isAr ? 'بطاقات بارزة، تدرجات وإضاءة وتفاصيل أوسع' : 'Layered cards, glow accents and richer spacing'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemberCardStyle('compact')}
+                  aria-pressed={memberCardStyle === 'compact'}
+                  className={`rounded-xl border p-3 text-start transition-all ${
+                    memberCardStyle === 'compact'
+                      ? 'border-[#38D6C5] bg-[#38D6C5]/10 shadow-[0_0_22px_rgba(56,214,197,0.12)]'
+                      : 'border-[#2A3858] bg-[#0A1323] hover:border-[#38D6C5]/50'
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">Institutional Compact</span>
+                    <span className={`h-2 w-2 rounded-full ${memberCardStyle === 'compact' ? 'bg-[#38D6C5]' : 'bg-slate-600'}`} />
+                  </span>
+                  <span className="mt-1 block text-[10px] leading-4 text-slate-400">
+                    {isAr ? 'واجهة فاتحة مؤسسية، بطاقات عملية ومختصرة ومساحات أقل' : 'Light institutional workspace, compact cards and denser spacing'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Shell Body: Vertical Rail + Main Terminal Area */}
       <div className="flex-1 flex min-w-0 w-full max-w-[1600px] mx-auto">
