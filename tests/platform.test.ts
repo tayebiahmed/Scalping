@@ -310,7 +310,41 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     const scanCoinA = makeFakeUnifiedResult('SOLUSDT', 180, 88);
     const scanCoinB = makeFakeUnifiedResult('AVAXUSDT', 42, 79);
     store.syncMarketsFromScanner([scanCoinA, scanCoinB]);
-    store.ingestScannerResults([scanCoinA, scanCoinB], '1h');
+
+    // Member visibility now requires confirmed Telegram delivery.
+    // Seed two delivered alerts so this test exercises real member group/market rules.
+    const deliveredAt = Date.now();
+    for (const [symbol, score, price] of [
+      ['SOLUSDT', 88, 180],
+      ['AVAXUSDT', 79, 42],
+    ] as const) {
+      store.recordTelegramDeliveredSignal(
+        {
+          symbol,
+          strategy: 'earlyDetection',
+          alertType: 'PRE-BREAKOUT',
+          alertTypeAr: 'فرصة قبل الانفجار',
+          score,
+          price,
+          timeframe: '1h',
+          status: 'published',
+          statusAr: 'منشورة',
+          indicatorsSummary: 'RSI and volume confirmation',
+          reason: 'Confirmed scanner setup',
+          reasonAr: 'إشارة ماسح مؤكدة',
+          riskFactors: 'Market volatility',
+          riskFactorsAr: 'تقلبات السوق',
+          binanceUrl: `https://www.binance.com/en/trade/${symbol}`,
+          entryPrice: price,
+          stopLoss: price * 0.98,
+          tp1: price * 1.02,
+          tp2: price * 1.04,
+          tp3: price * 1.06,
+          reliabilityScore: score,
+        },
+        { deliveredAt, deliveredCount: 1 }
+      );
+    }
 
     // Also inspect admin signals
     const adminSigs = await reqJson('/api/admin/signals', { cookie: adminCookie });
