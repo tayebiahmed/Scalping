@@ -40,7 +40,7 @@ import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
-import { PaperPortfolioView } from './components/PaperPortfolioView.tsx';
+import { PaperPortfolioView, type PaperAutoTradingStatus } from './components/PaperPortfolioView.tsx';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import {
   PumpAndInvestView,
@@ -567,7 +567,7 @@ export default function App() {
             setBtcRegime(diagRes.data.diagnostics.btcRegime);
           }
         }
-        if (diagRes.data.progress) setProgress(diagRes.data.progress);
+        if (diagRes.data.progress) setProgress(diagRes.data.progress);\n        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
       }
 
       if (alertsRes.ok && alertsRes.data) {
