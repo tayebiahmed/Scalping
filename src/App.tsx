@@ -3176,6 +3176,7 @@ export default function App() {
             <PaperPortfolioView
               portfolio={paperPortfolio}
               stats={paperStats}
+              results={results}
               lang={lang}
               onUpdateConfig={handleUpdatePaperConfig}
               onClosePosition={handleClosePaperPosition}
