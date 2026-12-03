@@ -678,6 +678,93 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
     }
   });
 
+
+  // ---- Strategy Lab: isolated, read-only historical simulations ----
+  router.post('/strategy-lab/run', async (req: AuthenticatedRequest, res) => {
+    const symbol = String(req.body?.symbol || 'BTCUSDT').trim().toUpperCase();
+    const timeframeRaw = String(req.body?.timeframe || '5m').trim();
+    const lookbackBars = Math.min(1000, Math.max(120, Number(req.body?.lookbackBars) || 500));
+    if (!isValidSymbol(symbol) || !isValidTimeframe(timeframeRaw)) {
+      res.status(400).json({ ok: false, error: 'Invalid USDT symbol or timeframe' });
+      return;
+    }
+    try {
+      const candles = await binanceService.getClosedKlines(symbol, timeframeRaw, lookbackBars);
+      if (candles.length < 120) {
+        res.status(400).json({ ok: false, error: 'At least 120 closed historical candles are required' });
+        return;
+      }
+      const base = { symbol, timeframe: timeframeRaw, lookbackBars: candles.length, feePct: 0.1, slippagePct: 0.05 };
+      const plans = [
+        { id: 'scalping_fast', labelAr: 'سكالبينغ سريع', labelEn: 'Scalping Fast', strategy: 'scalpingExplosion' as BacktestStrategyId, holdingBars: 6, minScore: 72 },
+        { id: 'high_confirmation', labelAr: 'تأكيد مرتفع', labelEn: 'High Confirmation', strategy: 'preExplosion' as BacktestStrategyId, holdingBars: 12, minScore: 78 },
+        { id: 'hybrid_proxy', labelAr: 'هجين تجريبي (تقريب)', labelEn: 'Hybrid proxy (Early Detection)', strategy: 'earlyDetection' as BacktestStrategyId, holdingBars: 8, minScore: 75 },
+      ];
+      const runs = plans.map((plan) => {
+        const summary = runBacktest(candles, {
+          ...base,
+          strategy: plan.strategy,
+          holdingBars: plan.holdingBars,
+          minScore: plan.minScore,
+        }, storage.getSettings().explosionConfig);
+        const record = store.recordBacktestRun({
+          symbol,
+          strategyId: plan.strategy,
+          timeframe: timeframeRaw,
+          lookbackBars: candles.length,
+          feePct: base.feePct,
+          slippagePct: base.slippagePct,
+          strategyVersion: 'strategy-lab-v1',
+          note: `Strategy Lab ${plan.id}; closed candles only`,
+          createdBy: req.authUser!.username,
+          summary: {
+            signalCount: summary.signalCount,
+            winRateAfterFeesPct: summary.winRateAfterFeesPct,
+            netProfitPct: summary.netProfitPct ?? summary.avgNetMovePct,
+            profitFactor: summary.profitFactor ?? 0,
+            expectancyPct: summary.expectancyPct ?? summary.avgNetMovePct,
+            maxDrawdownPct: summary.maxDrawdownPct,
+            outOfSampleWinRatePct: summary.outOfSample?.winRatePct ?? null,
+          },
+        });
+        return {
+          id: plan.id,
+          labelAr: plan.labelAr,
+          labelEn: plan.labelEn,
+          strategy: plan.strategy,
+          minScore: plan.minScore,
+          summary,
+          record,
+          sampleSufficient: summary.signalCount >= 30,
+        };
+      });
+      store.addAuditLog({
+        actorUserId: req.authUser!.id,
+        actorUsername: req.authUser!.username,
+        action: 'strategy.lab_run',
+        targetType: 'strategy_lab',
+        targetId: symbol,
+        summary: `Ran three isolated Strategy Lab simulations for ${symbol} (${timeframeRaw})`,
+        details: { symbol, timeframe: timeframeRaw, lookbackBars: candles.length, strategies: plans.map((p) => p.id) },
+        ipHash: req.actorIpHash || 'unknown',
+      });
+      res.json({
+        ok: true,
+        mode: 'historical_paper_simulation',
+        liveOrdersEnabled: false,
+        symbol,
+        timeframe: timeframeRaw,
+        barsAnalyzed: candles.length,
+        assumptions: { feePct: base.feePct, slippagePct: base.slippagePct, closedCandlesOnly: true, minimumSampleSize: 30 },
+        runs,
+        methodology: { hybridNote: 'Hybrid is currently represented by the existing Early Detection engine as a transparent proxy, not a true multi-engine ensemble yet.' },
+        warningAr: 'هذه نتائج اختبار تاريخي وليست ضماناً للنتائج المستقبلية. المسار الهجين هنا تمثيل تجريبي لمحرك Early Detection وليس دمجاً نهائياً للمحركات. تُحجب المفاضلة عند عدم كفاية العينة.',
+      });
+    } catch (err) {
+      res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Strategy Lab simulation failed' });
+    }
+  });
+
   // ---- Demo Management ----
   router.get('/demo', (_req, res) => {
     res.json({

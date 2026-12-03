@@ -104,8 +104,91 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
     }
   };
 
+  const [labSymbol, setLabSymbol] = useState('BTCUSDT');
+  const [labTimeframe, setLabTimeframe] = useState('5m');
+  const [labLoading, setLabLoading] = useState(false);
+  const [labError, setLabError] = useState('');
+  const [labResult, setLabResult] = useState<any>(null);
+
+  const runStrategyLab = async () => {
+    setLabLoading(true);
+    setLabError('');
+    setLabResult(null);
+    try {
+      const response = await fetch('/api/admin/strategy-lab/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ symbol: labSymbol.trim().toUpperCase(), timeframe: labTimeframe, lookbackBars: 500 }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error || 'تعذر تشغيل الاختبار');
+      setLabResult(payload);
+    } catch (error) {
+      setLabError(error instanceof Error ? error.message : 'تعذر تشغيل الاختبار');
+    } finally {
+      setLabLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
+      <section className="rounded-xl border border-[#24344D] bg-[#101B2D] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white">Strategy Lab · مختبر الاستراتيجيات</h3>
+            <p className="mt-1 text-xs text-slate-400">اختبار تاريخي مستقل لثلاثة مسارات على شموع باينانس المغلقة فقط. لا توجد أوامر تداول حقيقية.</p>
+          </div>
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">محاكاة فقط · Read-only</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px_auto]">
+          <label className="space-y-1 text-xs text-slate-400">
+            <span>العملة</span>
+            <input value={labSymbol} onChange={(e) => setLabSymbol(e.target.value.toUpperCase())} maxLength={20} className="w-full rounded-lg border border-[#34445E] bg-[#08111F] px-3 py-2 font-mono text-sm text-white outline-none focus:border-emerald-400" placeholder="BTCUSDT" />
+          </label>
+          <label className="space-y-1 text-xs text-slate-400">
+            <span>الإطار الزمني</span>
+            <select value={labTimeframe} onChange={(e) => setLabTimeframe(e.target.value)} className="w-full rounded-lg border border-[#34445E] bg-[#08111F] px-3 py-2 text-sm text-white">
+              {['1m','3m','5m','15m','30m','1h','4h','1d'].map((tf) => <option key={tf} value={tf}>{tf}</option>)}
+            </select>
+          </label>
+          <div className="flex items-end">
+            <button type="button" onClick={runStrategyLab} disabled={labLoading} className="w-full rounded-lg bg-[#10B981] px-4 py-2.5 text-sm font-bold text-[#06130F] disabled:cursor-wait disabled:opacity-60">
+              {labLoading ? 'جارٍ الاختبار...' : 'تشغيل المقارنة'}
+            </button>
+          </div>
+        </div>
+        {labError && <p role="alert" className="text-xs text-rose-300">{labError}</p>}
+        {labResult && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
+              <span className="rounded bg-[#08111F] px-2 py-1">{labResult.symbol} · {labResult.timeframe}</span>
+              <span className="rounded bg-[#08111F] px-2 py-1">{labResult.barsAnalyzed} شمعة</span>
+              <span className="rounded bg-[#08111F] px-2 py-1">رسوم 0.1% + انزلاق 0.05% لكل جهة</span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+              {labResult.runs.map((run: any) => (
+                <article key={run.id} className="rounded-lg border border-[#2B3B54] bg-[#08111F] p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-white">{run.labelAr}</h4>
+                    <span className="text-[10px] text-slate-400">{run.strategy}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><div className="text-[10px] text-slate-500">صافي النتيجة</div><div className="font-mono text-lg font-bold text-white">{Number(run.summary.netProfitPct ?? run.summary.avgNetMovePct ?? 0).toFixed(2)}%</div></div>
+                    <div><div className="text-[10px] text-slate-500">نسبة النجاح</div><div className="font-mono text-lg font-bold text-white">{Number(run.summary.winRateAfterFeesPct ?? 0).toFixed(1)}%</div></div>
+                    <div><div className="text-[10px] text-slate-500">عدد الإشارات</div><div className="font-mono text-sm text-white">{run.summary.signalCount}</div></div>
+                    <div><div className="text-[10px] text-slate-500">أقصى تراجع</div><div className="font-mono text-sm text-white">{Number(run.summary.maxDrawdownPct ?? 0).toFixed(2)}%</div></div>
+                    <div><div className="text-[10px] text-slate-500">Profit Factor</div><div className="font-mono text-sm text-white">{Number(run.summary.profitFactor ?? 0).toFixed(2)}</div></div>
+                    <div><div className="text-[10px] text-slate-500">خارج العينة</div><div className="font-mono text-sm text-white">{run.summary.outOfSample?.winRatePct == null ? '—' : Number(run.summary.outOfSample.winRatePct).toFixed(1) + '%'}</div></div>
+                  </div>
+                  <div className={run.sampleSufficient ? 'text-[10px] text-emerald-300' : 'text-[10px] text-amber-300'}>{run.sampleSufficient ? 'عينة أولية كافية للمراجعة' : 'عينة صغيرة — لا تعتمد المقارنة'}</div>
+                </article>
+              ))}
+            </div>
+            <p className="text-[11px] leading-5 text-amber-200">{labResult.warningAr}</p>
+          </div>
+        )}
+      </section>
       {/* Header & Strict Virtual Simulation Notice */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
