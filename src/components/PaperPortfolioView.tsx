@@ -19,7 +19,6 @@ import type {
   PaperPortfolioStats,
   PaperPositionStatus,
   Timeframe,
-  UnifiedScanResult,
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
 
@@ -38,13 +37,11 @@ export interface PaperAutoTradingStatus {
 interface PaperPortfolioViewProps {
   portfolio: PaperPortfolioState;
   stats: PaperPortfolioStats;
-  results?: UnifiedScanResult[];
   lang: Language;
   onUpdateConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<void>;
   onClosePosition: (id: string) => Promise<void>;
   onResetPortfolio: (startingBalanceUsd?: number) => Promise<void>;
   onOpenChart: (symbol: string, tf?: Timeframe) => void;
-  onGoToRadar: () => void;
 }
 
 function getStatusBadge(
@@ -93,13 +90,11 @@ function getStatusBadge(
 export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   portfolio,
   stats,
-  results = [],
   lang,
   onUpdateConfig,
   onClosePosition,
   onResetPortfolio,
   onOpenChart,
-  onGoToRadar,
 }) => {
   const isAr = lang === 'ar';
   const [confirmReset, setConfirmReset] = useState(false);
