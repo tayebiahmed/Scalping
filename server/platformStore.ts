@@ -51,6 +51,10 @@ export interface PlatformPersistedState {
 
 const DEFAULT_PLATFORM_DB = path.resolve(process.cwd(), 'data', 'platform-state.json');
 
+// Signals created before the Telegram-only member publishing rollout remain visible.
+// The cutoff is the merge time of PR #3; all newer real signals must prove Telegram delivery.
+const LEGACY_MEMBER_SIGNAL_CUTOFF = Date.parse('2026-12-03T01:29:53Z');
+
 const ALLOWED_LIFECYCLE_TRANSITIONS: Record<SignalLifecycleStatus, SignalLifecycleStatus[]> = {
   detected: ['review', 'published', 'active', 'expired', 'invalidated', 'archived'],
   review: ['published', 'active', 'expired', 'invalidated', 'archived'],
@@ -2163,8 +2167,17 @@ export class PlatformStore {
         // Strict Demo vs Real Isolation
         if (isDemoUser && !s.isDemo) return false;
         if (!isDemoUser && s.isDemo) return false;
-        // Real member accounts see only signals with confirmed Telegram delivery.
-        if (!isDemoUser && s.source !== 'telegram') return false;
+        // Preserve pre-rollout member history without weakening the Telegram rule for new signals.
+        if (
+          !isDemoUser &&
+          s.source !== 'telegram' &&
+          s.createdAt >= LEGACY_MEMBER_SIGNAL_CUTOFF
+        ) return false;
+        if (
+          !isDemoUser &&
+          s.source === 'telegram' &&
+          s.snapshot.telegramDeliveryConfirmed !== true
+        ) return false;
         // Never leak test or non-published signals
         if (!allowedStatuses.has(s.status)) return false;
         if (s.visibility.customTitle?.includes('TELEGRAM TEST')) return false;
