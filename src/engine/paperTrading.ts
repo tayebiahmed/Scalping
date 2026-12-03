@@ -94,7 +94,8 @@ export function openPaperPosition(
   }
 
   const configuredNotional = Number(portfolio.config.positionSizeUsd);
-  const targetNotional = Number.isFinite(configuredNotional) && configuredNotional >= 10
+  const targetNotional = portfolio.config.autoTradingEnabled &&
+    Number.isFinite(configuredNotional) && configuredNotional >= 10
     ? configuredNotional
     : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
   const feeRate = portfolio.config.feePct / 100;

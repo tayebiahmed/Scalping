@@ -176,7 +176,7 @@ export function createDefaultMemberPageConfig(): MemberPageConfig {
         { id: 'last_update', visible: true, order: 12, mobileVisible: true },
         { id: 'binance_link', visible: true, order: 13, mobileVisible: true },
       ],
-      template: 'institutional',
+      template: 'detailed',
       perPage: 24,
       defaultSort: 'score_desc',
       detailMode: 'expanded',
@@ -253,7 +253,7 @@ export function normalizeMemberPageConfig(raw?: Partial<MemberPageConfig>): Memb
       template:
         raw.cards?.template === 'compact' || raw.cards?.template === 'detailed'
           ? raw.cards.template
-          : 'institutional',
+          : 'detailed',
       perPage: Math.min(100, Math.max(6, Number(raw.cards?.perPage) || def.cards.perPage)),
       defaultSort:
         raw.cards?.defaultSort === 'newest' || raw.cards?.defaultSort === 'symbol_asc'

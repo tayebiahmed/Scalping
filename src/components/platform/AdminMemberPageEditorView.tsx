@@ -490,9 +490,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
 
           {activePanel === 'cards' && (
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-slate-600 mb-1">{isAr ? 'قالب البطاقة' : 'Card Template'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'نمط صفحة الإشارات' : 'Signals Page Style'}</label>
                   <select
                     value={draft.cards.template}
                     onChange={(e) =>
@@ -506,12 +506,28 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                     }
                     className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
-                    <option value="institutional">Institutional</option>
-                    <option value="compact">Compact (3 Col)</option>
-                    <option value="detailed">Detailed</option>
+                    <option value="detailed">{isAr ? 'Premium Detailed — تفصيلي عصري' : 'Premium Detailed'}</option>
+                    <option value="institutional">{isAr ? 'Institutional — مؤسسي' : 'Institutional'}</option>
+                    <option value="compact">{isAr ? 'Compact — مختصر' : 'Compact'}</option>
                   </select>
                 </div>
                 <div>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'مستوى التفاصيل' : 'Detail Level'}</label>
+                  <select
+                    value={draft.cards.detailMode}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        cards: { ...draft.cards, detailMode: e.target.value as 'compact' | 'expanded' },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
+                  >
+                    <option value="expanded">{isAr ? 'تفاصيل موسعة' : 'Expanded details'}</option>
+                    <option value="compact">{isAr ? 'تفاصيل مختصرة' : 'Compact details'}</option>
+                  </select>
+                </div>
+              <div>
                   <label className="block text-slate-600 mb-1">{isAr ? 'عدد البطاقات' : 'Cards Per Page'}</label>
                   <input
                     type="number"

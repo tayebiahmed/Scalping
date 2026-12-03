@@ -462,27 +462,6 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   const isPreview = Boolean(previewConfig);
   const isMobilePreview = previewViewport === 'mobile';
 
-  type MemberCardStyle = 'glow' | 'compact';
-  const [memberCardStyle, setMemberCardStyle] = useState<MemberCardStyle>(() => {
-    if (typeof window === 'undefined') return 'glow';
-    try {
-      return window.localStorage.getItem(`cryptoscanner:member-card-style:${user.id}`) === 'compact'
-        ? 'compact'
-        : 'glow';
-    } catch {
-      return 'glow';
-    }
-  });
-
-  useEffect(() => {
-    if (isPreview || typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(`cryptoscanner:member-card-style:${user.id}`, memberCardStyle);
-    } catch {
-      // Keep the portal usable when browser storage is unavailable.
-    }
-  }, [memberCardStyle, user.id, isPreview]);
-
   const [config, setConfig] = useState<MemberPageConfig | null>(previewConfig);
   const [strategies, setStrategies] = useState<
     Array<{ strategyKey: string; nameAr: string; nameEn: string; isEnabled: boolean }>
@@ -925,9 +904,9 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         key={sig.id}
         onClick={() => openDetail(sig)}
         className={`group relative cursor-pointer overflow-hidden transition-all duration-300 space-y-4 ${
-          memberCardStyle === 'glow'
-            ? 'rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 p-4 sm:p-5 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent'
-            : 'rounded-xl bg-white border border-slate-200 hover:border-slate-400 p-3 sm:p-4 shadow-sm hover:shadow-md'
+          config?.cards.template === 'compact'
+            ? 'rounded-xl bg-white border border-slate-200 hover:border-slate-400 p-3 sm:p-4 shadow-sm hover:shadow-md'
+            : 'rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 p-4 sm:p-5 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent'
         }`}
       >
         {/* Top Row: Coin + Title + Stage Tag */}
@@ -1098,6 +1077,43 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             </div>
           )}
 
+        {config?.cards.detailMode === 'expanded' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
+              <div className="text-[10px] text-slate-500">{isAr ? 'العائد من الدخول' : 'Move from entry'}</div>
+              <div className={`mt-1 font-mono text-sm font-extrabold tabular-nums ${(liveDeltaPct ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                {typeof liveDeltaPct === 'number' ? formatPct(liveDeltaPct) : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
+              <div className="text-[10px] text-slate-500">{isAr ? 'العائد إلى المخاطرة' : 'Risk / Reward'}</div>
+              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{snap.riskRewardRatio ? `1 : ${snap.riskRewardRatio.toFixed(2)}` : '—'}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
+              <div className="text-[10px] text-slate-500">{isAr ? 'حجم التداول 24س' : '24h Quote Volume'}</div>
+              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{snap.quoteVolume ? formatCompactUsd(snap.quoteVolume) : '—'}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
+              <div className="text-[10px] text-slate-500">{isAr ? 'توافق الاستراتيجيات' : 'Strategy Alignment'}</div>
+              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{typeof snap.alignedStrategiesCount === 'number' ? `${snap.alignedStrategiesCount}/${snap.totalStrategies ?? '—'}` : '—'}</div>
+            </div>
+          </div>
+        )}
+        {config?.cards.template === 'detailed' && (
+          <div className="rounded-xl border border-sky-100 bg-gradient-to-r from-sky-50/80 via-white to-indigo-50/80 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700">{isAr ? 'ملخص التحليل وأسباب الاختيار' : 'Analysis Rationale'}</span>
+              {snap.riskLevel && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{isAr ? 'المخاطر: ' : 'Risk: '}{snap.riskLevel}</span>}
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] leading-5 text-slate-600">
+              {(isAr ? snap.reasonsAr : snap.reasonsEn)?.slice(0, 4).map((reason, idx) => <li key={idx} className="flex gap-1.5"><span className="text-sky-600">•</span><span>{reason}</span></li>)}
+            </ul>
+            {(isAr ? snap.warningsAr : snap.warningsEn)?.length ? (
+              <div className="text-[10px] leading-5 text-amber-700">{(isAr ? snap.warningsAr : snap.warningsEn)?.slice(0, 2).join(' · ')}</div>
+            ) : null}
+          </div>
+        )}
+
         {/* Rationale + Relative Timestamp */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 border-t border-slate-200 pt-3">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1162,7 +1178,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      data-member-card-style={memberCardStyle}
+      data-member-card-style={config?.cards.template === 'compact' ? 'compact' : 'glow'}
       className={`${isPreview ? 'min-h-[700px]' : 'min-h-screen'} bg-[#070A16] text-slate-100 flex flex-col member-portal-root ${
         isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#263452]' : ''
       }`}
@@ -1318,63 +1334,17 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         </div>
       </header>
 
-      {/* Member-wide appearance selector */}
+      {/* Appearance is selected and published by the administrator. */}
       {!isPreview && (
-        <section className="w-full max-w-[1600px] mx-auto px-3 sm:px-6 pt-3">
-          <div className="rounded-2xl border border-[#263852] bg-gradient-to-r from-[#101C31] via-[#0C1729] to-[#101C31] p-3 sm:p-4 shadow-[0_10px_30px_rgba(0,0,0,0.18)]">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <LayoutGrid className="h-4 w-4 text-[#38D6C5]" />
-                  <span>{isAr ? 'اختر مظهر صفحة الإشارات' : 'Choose your signals appearance'}</span>
-                </div>
-                <p className="mt-1 text-[11px] leading-5 text-slate-400">
-                  {isAr
-                    ? 'يتغير تصميم بطاقات الإشارات مباشرة، ويُحفظ اختيارك لهذا الحساب على هذا المتصفح.'
-                    : 'Signal cards update instantly. Your choice is saved for this account in this browser.'}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:min-w-[390px]" role="group" aria-label={isAr ? 'أنماط صفحة الأعضاء' : 'Member page styles'}>
-                <button
-                  type="button"
-                  onClick={() => setMemberCardStyle('glow')}
-                  aria-pressed={memberCardStyle === 'glow'}
-                  className={`rounded-xl border p-3 text-start transition-all ${
-                    memberCardStyle === 'glow'
-                      ? 'border-[#38D6C5] bg-[#38D6C5]/10 shadow-[0_0_22px_rgba(56,214,197,0.12)]'
-                      : 'border-[#2A3858] bg-[#0A1323] hover:border-[#38D6C5]/50'
-                  }`}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white">Premium Glow</span>
-                    <span className={`h-2 w-2 rounded-full ${memberCardStyle === 'glow' ? 'bg-[#38D6C5]' : 'bg-slate-600'}`} />
-                  </span>
-                  <span className="mt-1 block text-[10px] leading-4 text-slate-400">
-                    {isAr ? 'بطاقات بارزة، تدرجات وإضاءة وتفاصيل أوسع' : 'Layered cards, glow accents and richer spacing'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMemberCardStyle('compact')}
-                  aria-pressed={memberCardStyle === 'compact'}
-                  className={`rounded-xl border p-3 text-start transition-all ${
-                    memberCardStyle === 'compact'
-                      ? 'border-[#38D6C5] bg-[#38D6C5]/10 shadow-[0_0_22px_rgba(56,214,197,0.12)]'
-                      : 'border-[#2A3858] bg-[#0A1323] hover:border-[#38D6C5]/50'
-                  }`}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white">Institutional Compact</span>
-                    <span className={`h-2 w-2 rounded-full ${memberCardStyle === 'compact' ? 'bg-[#38D6C5]' : 'bg-slate-600'}`} />
-                  </span>
-                  <span className="mt-1 block text-[10px] leading-4 text-slate-400">
-                    {isAr ? 'واجهة فاتحة مؤسسية، بطاقات عملية ومختصرة ومساحات أقل' : 'Light institutional workspace, compact cards and denser spacing'}
-                  </span>
-                </button>
-              </div>
-            </div>
+        <div className="mx-auto w-full max-w-[1600px] px-3 sm:px-6 pt-3">
+          <div className="flex items-center gap-2 rounded-xl border border-[#263852] bg-[#101C31]/80 px-4 py-2.5 text-[11px] text-slate-400">
+            <LayoutGrid className="h-4 w-4 text-[#38D6C5]" />
+            <span>{isAr ? 'يعرض هذا الحساب التصميم الذي اعتمدته الإدارة.' : 'This portal uses the appearance published by the administrator.'}</span>
+            <span className="ms-auto rounded-full border border-[#38D6C5]/30 bg-[#38D6C5]/10 px-2 py-1 font-semibold text-[#5CE6D6]">
+              {config?.cards.template === 'compact' ? 'INSTITUTIONAL' : config?.cards.template === 'detailed' ? 'PREMIUM DETAILED' : 'INSTITUTIONAL'}
+            </span>
           </div>
-        </section>
+        </div>
       )}
 
       {/* Shell Body: Vertical Rail + Main Terminal Area */}
