@@ -20,6 +20,7 @@ import type {
   Candle,
   ExplosionConfig,
   IndicatorSnapshot,
+  Timeframe,
 } from './types.ts';
 
 
