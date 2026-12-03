@@ -114,7 +114,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
 
   if (!draft || !record) {
     return (
-      <div className="p-6 text-xs text-slate-400">
+      <div className="p-6 text-xs text-slate-500">
         {error || (isAr ? 'جاري تحميل محرر صفحة الأعضاء...' : 'Loading Member Page Editor...')}
       </div>
     );
@@ -172,12 +172,12 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
   return (
     <div className="space-y-5">
       {/* Top Toolbar */}
-      <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white">
+          <h2 className="text-lg font-bold text-slate-900">
             {isAr ? 'محرر صفحة الأعضاء المرن (مسودة + معاينة + نشر)' : 'Flexible Member Page Editor'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             {isAr
               ? `آخر تحديث: ${formatDateTime(record.updatedAt, lang)} بواسطة ${record.updatedBy} · النسخ المحفوظة: ${record.versions.length}`
               : `Last updated ${formatDateTime(record.updatedAt, lang)} by ${record.updatedBy} · Saved versions: ${record.versions.length}`}
@@ -185,12 +185,12 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-[#060A13] border border-[#1E2D47] rounded-lg p-1 text-xs">
+          <div className="flex bg-[#F3F6FB] border border-[#DCE4EF] rounded-lg p-1 text-xs">
             <button
               type="button"
               onClick={() => setViewport('desktop')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded ${
-                viewport === 'desktop' ? 'bg-[#1E2D47] text-white' : 'text-slate-400'
+                viewport === 'desktop' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500'
               }`}
             >
               <Monitor className="w-3.5 h-3.5" />
@@ -200,7 +200,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
               type="button"
               onClick={() => setViewport('mobile')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded ${
-                viewport === 'mobile' ? 'bg-[#1E2D47] text-white' : 'text-slate-400'
+                viewport === 'mobile' ? 'bg-[#DCE4EF] text-slate-900' : 'text-slate-500'
               }`}
             >
               <Smartphone className="w-3.5 h-3.5" />
@@ -212,7 +212,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
             type="button"
             disabled={busy}
             onClick={handleSaveDraft}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#1E2D47] bg-[#060A13] text-white hover:border-slate-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DCE4EF] bg-[#F3F6FB] text-slate-900 hover:border-slate-500 disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{isAr ? 'حفظ المسودة' : 'Save Draft'}</span>
@@ -223,14 +223,14 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
             value={publishNote}
             onChange={(e) => setPublishNote(e.target.value)}
             placeholder={isAr ? 'ملاحظة النشر...' : 'Publish note...'}
-            className="px-3 py-2 text-xs rounded-lg bg-[#060A13] border border-[#1E2D47] text-white w-40"
+            className="px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 w-40"
           />
 
           <button
             type="button"
             disabled={busy}
             onClick={handlePublish}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#F0B90B] text-[#060A13] hover:bg-[#d9a608] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#C58B16] text-[#F3F6FB] hover:bg-[#d9a608] disabled:opacity-50"
           >
             <Rocket className="w-3.5 h-3.5" />
             <span>{isAr ? 'نشر للأعضاء' : 'Publish Live'}</span>
@@ -239,12 +239,12 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-500/40 text-xs text-rose-700">
           {error}
         </div>
       )}
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200">
+        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-500/40 text-xs text-emerald-700">
           {feedback}
         </div>
       )}
@@ -252,9 +252,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
       {/* Split Editor + Live Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Controls Column */}
-        <div className="xl:col-span-5 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4 space-y-4">
+        <div className="xl:col-span-5 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4 space-y-4">
           {/* Sub-Tabs */}
-          <div className="flex flex-wrap gap-1 border-b border-[#1E2D47] pb-3 text-xs">
+          <div className="flex flex-wrap gap-1 border-b border-[#DCE4EF] pb-3 text-xs">
             {(
               [
                 ['general', isAr ? 'الهوية العامة' : 'General'],
@@ -271,8 +271,8 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                 onClick={() => setActivePanel(k)}
                 className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap ${
                   activePanel === k
-                    ? 'bg-[#F0B90B] text-[#060A13]'
-                    : 'bg-[#060A13] text-slate-300 border border-[#1E2D47]'
+                    ? 'bg-[#C58B16] text-[#F3F6FB]'
+                    : 'bg-[#F3F6FB] text-slate-600 border border-[#DCE4EF]'
                 }`}
               >
                 {label}
@@ -283,7 +283,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
           {activePanel === 'general' && (
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'اسم البوابة (عربي)' : 'Portal Name (AR)'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'اسم البوابة (عربي)' : 'Portal Name (AR)'}</label>
                 <input
                   type="text"
                   value={draft.general.platformNameAr}
@@ -293,11 +293,11 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       general: { ...draft.general, platformNameAr: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'اسم البوابة (إنجليزي)' : 'Portal Name (EN)'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'اسم البوابة (إنجليزي)' : 'Portal Name (EN)'}</label>
                 <input
                   type="text"
                   value={draft.general.platformNameEn}
@@ -307,11 +307,11 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       general: { ...draft.general, platformNameEn: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'الوصف المختصر (عربي)' : 'Description (AR)'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'الوصف المختصر (عربي)' : 'Description (AR)'}</label>
                 <textarea
                   rows={2}
                   value={draft.general.shortDescriptionAr}
@@ -321,11 +321,11 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       general: { ...draft.general, shortDescriptionAr: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'الوصف المختصر (إنجليزي)' : 'Description (EN)'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'الوصف المختصر (إنجليزي)' : 'Description (EN)'}</label>
                 <textarea
                   rows={2}
                   value={draft.general.shortDescriptionEn}
@@ -335,12 +335,12 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       general: { ...draft.general, shortDescriptionEn: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'نص الشعار' : 'Logo Text'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'نص الشعار' : 'Logo Text'}</label>
                   <input
                     type="text"
                     maxLength={8}
@@ -351,11 +351,11 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         general: { ...draft.general, logoText: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'اللون الأساسي' : 'Accent'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'اللون الأساسي' : 'Accent'}</label>
                   <select
                     value={draft.general.accentColor}
                     onChange={(e) =>
@@ -367,16 +367,16 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         },
                       })
                     }
-                    className="w-full px-2 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-2 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
-                    <option value="#F0B90B">Gold (#F0B90B)</option>
-                    <option value="#10B981">Emerald (#10B981)</option>
+                    <option value="#C58B16">Gold (#C58B16)</option>
+                    <option value="#0F9D78">Emerald (#0F9D78)</option>
                     <option value="#3B82F6">Blue (#3B82F6)</option>
                     <option value="#06B6D4">Cyan (#06B6D4)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'الكثافة' : 'Density'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'الكثافة' : 'Density'}</label>
                   <select
                     value={draft.general.density}
                     onChange={(e) =>
@@ -388,7 +388,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         },
                       })
                     }
-                    className="w-full px-2 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-2 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     <option value="comfortable">{isAr ? 'مريح' : 'Comfortable'}</option>
                     <option value="compact">{isAr ? 'مكثف' : 'Compact'}</option>
@@ -403,16 +403,16 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
               {orderedSections.map((sec, idx) => (
                 <div
                   key={sec.id}
-                  className="p-2.5 rounded-lg bg-[#060A13] border border-[#1E2D47] flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between gap-2"
                 >
                   <div>
-                    <div className="font-medium text-white">
+                    <div className="font-medium text-slate-900">
                       {idx + 1}. {isAr ? sec.labelAr : sec.labelEn}
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono">{sec.id}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
                       <input
                         type="checkbox"
                         checked={sec.visible}
@@ -427,7 +427,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       />
                       <span>{isAr ? 'ظاهر' : 'Show'}</span>
                     </label>
-                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                       <input
                         type="checkbox"
                         checked={sec.mobileVisible}
@@ -446,7 +446,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       type="button"
                       onClick={() => moveSection(idx, -1)}
                       disabled={idx === 0}
-                      className="p-1 rounded border border-[#1E2D47] text-slate-300 disabled:opacity-30"
+                      className="p-1 rounded border border-[#DCE4EF] text-slate-600 disabled:opacity-30"
                     >
                       <ArrowUp className="w-3 h-3" />
                     </button>
@@ -454,7 +454,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       type="button"
                       onClick={() => moveSection(idx, 1)}
                       disabled={idx === orderedSections.length - 1}
-                      className="p-1 rounded border border-[#1E2D47] text-slate-300 disabled:opacity-30"
+                      className="p-1 rounded border border-[#DCE4EF] text-slate-600 disabled:opacity-30"
                     >
                       <ArrowDown className="w-3 h-3" />
                     </button>
@@ -469,9 +469,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
               {elementLabels.map((item) => (
                 <label
                   key={item.key}
-                  className="p-2.5 rounded-lg bg-[#060A13] border border-[#1E2D47] flex items-center justify-between gap-2 cursor-pointer"
+                  className="p-2.5 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <span className="text-slate-200">{isAr ? item.ar : item.en}</span>
+                  <span className="text-slate-700">{isAr ? item.ar : item.en}</span>
                   <input
                     type="checkbox"
                     checked={draft.elements[item.key]}
@@ -481,7 +481,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         elements: { ...draft.elements, [item.key]: e.target.checked },
                       })
                     }
-                    className="accent-[#F0B90B]"
+                    className="accent-[#C58B16]"
                   />
                 </label>
               ))}
@@ -492,7 +492,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'قالب البطاقة' : 'Card Template'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'قالب البطاقة' : 'Card Template'}</label>
                   <select
                     value={draft.cards.template}
                     onChange={(e) =>
@@ -504,7 +504,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     <option value="institutional">Institutional</option>
                     <option value="compact">Compact (3 Col)</option>
@@ -512,7 +512,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'عدد البطاقات' : 'Cards Per Page'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'عدد البطاقات' : 'Cards Per Page'}</label>
                   <input
                     type="number"
                     min={4}
@@ -524,7 +524,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         cards: { ...draft.cards, perPage: Number(e.target.value) || 24 },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
               </div>
@@ -533,9 +533,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                 {orderedFields.map((f, idx) => (
                   <div
                     key={f.id}
-                    className="p-2 rounded bg-[#060A13] border border-[#1E2D47] flex items-center justify-between gap-2"
+                    className="p-2 rounded bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between gap-2"
                   >
-                    <span className="font-mono text-slate-200">{f.id}</span>
+                    <span className="font-mono text-slate-700">{f.id}</span>
                     <div className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -556,7 +556,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         type="button"
                         onClick={() => moveField(idx, -1)}
                         disabled={idx === 0}
-                        className="p-1 rounded border border-[#1E2D47] text-slate-300 disabled:opacity-30"
+                        className="p-1 rounded border border-[#DCE4EF] text-slate-600 disabled:opacity-30"
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -564,7 +564,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         type="button"
                         onClick={() => moveField(idx, 1)}
                         disabled={idx === orderedFields.length - 1}
-                        className="p-1 rounded border border-[#1E2D47] text-slate-300 disabled:opacity-30"
+                        className="p-1 rounded border border-[#DCE4EF] text-slate-600 disabled:opacity-30"
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
@@ -588,9 +588,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
               ).map(([k, label]) => (
                 <label
                   key={k}
-                  className="p-2.5 rounded-lg bg-[#060A13] border border-[#1E2D47] flex items-center justify-between cursor-pointer"
+                  className="p-2.5 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between cursor-pointer"
                 >
-                  <span className="text-slate-200">{label}</span>
+                  <span className="text-slate-700">{label}</span>
                   <input
                     type="checkbox"
                     checked={draft.filters[k]}
@@ -600,12 +600,12 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                         filters: { ...draft.filters, [k]: e.target.checked },
                       })
                     }
-                    className="accent-[#F0B90B]"
+                    className="accent-[#C58B16]"
                   />
                 </label>
               ))}
               <div>
-                <label className="block text-slate-300 mb-1">{isAr ? 'الترتيب الافتراضي' : 'Default Sort'}</label>
+                <label className="block text-slate-600 mb-1">{isAr ? 'الترتيب الافتراضي' : 'Default Sort'}</label>
                 <select
                   value={draft.filters.defaultSort}
                   onChange={(e) =>
@@ -617,7 +617,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                       },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                 >
                   <option value="score_desc">{isAr ? 'الأعلى تقييماً' : 'Highest Score'}</option>
                   <option value="newest">{isAr ? 'الأحدث نشراً' : 'Newest Published'}</option>
@@ -632,11 +632,11 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
               {record.versions.map((v) => (
                 <div
                   key={v.versionId}
-                  className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] flex items-center justify-between gap-2"
+                  className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] flex items-center justify-between gap-2"
                 >
                   <div>
-                    <div className="font-semibold text-white flex items-center gap-1.5">
-                      <History className="w-3.5 h-3.5 text-[#F0B90B]" />
+                    <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-[#C58B16]" />
                       <span>{v.note || v.versionId}</span>
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono">
@@ -647,7 +647,7 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
                     type="button"
                     disabled={busy}
                     onClick={() => handleRestore(v.versionId)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#1E2D47] text-slate-200 hover:border-[#F0B90B]/50"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#DCE4EF] text-slate-700 hover:border-[#C58B16]/50"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>{isAr ? 'استعادة' : 'Restore'}</span>
@@ -659,9 +659,9 @@ export const AdminMemberPageEditorView: React.FC<AdminMemberPageEditorViewProps>
         </div>
 
         {/* Live Interactive Preview Column */}
-        <div className="xl:col-span-7 bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#060A13] border-b border-[#1E2D47] flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-300">
+        <div className="xl:col-span-7 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#F3F6FB] border-b border-[#DCE4EF] flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-600">
               {isAr ? 'معاينة حية للمسودة (لا تؤثر على المنشور)' : 'Live Draft Preview (Isolated from Published)'}
             </span>
             <span className="font-mono text-slate-500">{viewport.toUpperCase()}</span>

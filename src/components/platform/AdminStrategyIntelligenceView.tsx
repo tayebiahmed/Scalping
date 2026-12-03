@@ -104,7 +104,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
 
   if (loading && !summary) {
     return (
-      <div className="p-6 text-xs text-slate-400">
+      <div className="p-6 text-xs text-slate-500">
         {isAr ? 'جاري تحميل مركز قياس الاستراتيجيات...' : 'Loading Strategy Intelligence Center...'}
       </div>
     );
@@ -113,15 +113,15 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-[#F0B90B]" />
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-[#C58B16]" />
             <span>
               {isAr ? 'مركز قياس ومقارنة الاستراتيجيات الفعلي' : 'Strategy Intelligence & Outcome Evaluation'}
             </span>
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             {isAr
               ? 'يقارن الأداء الحقيقي فقط بالعملات، مع حساب الرسوم والانزلاق السعري واستبعاد كامل للوضع التجريبي.'
               : 'Evaluates genuine real-signal outcomes including fees & slippage while strictly excluding Demo data.'}
@@ -131,7 +131,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
         <button
           type="button"
           onClick={loadSummary}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#1E2D47] text-slate-200 hover:border-slate-500"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[#DCE4EF] text-slate-700 hover:border-slate-500"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>{isAr ? 'تحديث القياس' : 'Refresh'}</span>
@@ -139,7 +139,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-500/40 text-xs text-rose-700">
           {error}
         </div>
       )}
@@ -148,33 +148,33 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
         <>
           {/* Sample Size & Demo Exclusion KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4">
-              <div className="text-xs text-slate-400">{isAr ? 'الإشارات الحقيقية' : 'Real Signals'}</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4">
+              <div className="text-xs text-slate-500">{isAr ? 'الإشارات الحقيقية' : 'Real Signals'}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
                 {summary.totalRealSignals}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4">
-              <div className="text-xs text-slate-400">{isAr ? 'المنشورة للأعضاء' : 'Published Real'}</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4">
+              <div className="text-xs text-slate-500">{isAr ? 'المنشورة للأعضاء' : 'Published Real'}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
                 {summary.publishedRealSignals}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4">
-              <div className="text-xs text-slate-400">{isAr ? 'النتائج المكتملة' : 'Completed Outcomes'}</div>
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4">
+              <div className="text-xs text-slate-500">{isAr ? 'النتائج المكتملة' : 'Completed Outcomes'}</div>
               <div className="text-xl font-bold font-mono tabular-nums text-emerald-400 mt-1">
                 {summary.completedOutcomes}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4">
-              <div className="text-xs text-slate-400">{isAr ? 'بيانات Demo المستبعدة' : 'Excluded Demo Records'}</div>
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4">
+              <div className="text-xs text-slate-500">{isAr ? 'بيانات Demo المستبعدة' : 'Excluded Demo Records'}</div>
               <div className="text-xl font-bold font-mono tabular-nums text-amber-300 mt-1">
                 {summary.excludedDemoSignalsCount}
               </div>
             </div>
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-4">
-              <div className="text-xs text-slate-400">{isAr ? 'الحد الأدنى للمقارنة' : 'Min Sample Size'}</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#F0B90B] mt-1">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-4">
+              <div className="text-xs text-slate-500">{isAr ? 'الحد الأدنى للمقارنة' : 'Min Sample Size'}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#C58B16] mt-1">
                 {summary.minSampleSize}
               </div>
             </div>
@@ -182,7 +182,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
 
           {/* Honest Best-Strategy Guardrail */}
           {summary.insufficientSampleWarning || !summary.bestStrategyCandidate ? (
-            <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 flex items-start gap-3 text-xs text-amber-200">
+            <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 flex items-start gap-3 text-xs text-amber-700">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
               <div>
                 <div className="font-semibold">
@@ -190,7 +190,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                     ? 'العينة غير كافية لإعلان "أفضل استراتيجية" بشكل موثوق'
                     : 'Insufficient Completed Sample to Declare a Leading Strategy'}
                 </div>
-                <p className="text-amber-200/80 mt-0.5">
+                <p className="text-amber-700/80 mt-0.5">
                   {isAr
                     ? `يتطلب النظام على الأقل ${summary.minSampleSize} نتيجة مكتملة لكل استراتيجية قبل ترشيح الأفضل حتى لا يتم الخداع بأرقام عينة صغيرة.`
                     : `At least ${summary.minSampleSize} completed real outcomes per strategy are required before ranking a top performer.`}
@@ -203,7 +203,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                 <span className="text-emerald-300 font-semibold">
                   {isAr ? 'الأعلى التزاماً بالعينة الكافية:' : 'Qualified Top Performer:'}
                 </span>{' '}
-                <span className="font-bold text-white ms-1">
+                <span className="font-bold text-slate-900 ms-1">
                   {summary.bestStrategyCandidate.strategyId}
                 </span>
               </div>
@@ -214,10 +214,10 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
           )}
 
           {/* Strategy Comparison Table */}
-          <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl overflow-x-auto">
+          <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-[#1E2D47] text-slate-400">
+                <tr className="border-b border-[#DCE4EF] text-slate-500">
                   <th className="py-3 px-4 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
                   <th className="py-3 px-4 text-end font-medium">{isAr ? 'مكتشفة / منشورة' : 'Disc. / Pub.'}</th>
                   <th className="py-3 px-4 text-end font-medium">{isAr ? 'مكتملة / غير مكتملة' : 'Comp. / Incomp.'}</th>
@@ -232,20 +232,20 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                   <tr
                     key={row.strategyId}
                     onClick={() => setSelectedRow(row)}
-                    className="border-b border-[#1E2D47]/60 last:border-0 hover:bg-[#101A2E] cursor-pointer"
+                    className="border-b border-[#DCE4EF]/60 last:border-0 hover:bg-[#101A2E] cursor-pointer"
                   >
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-white">
+                      <div className="font-semibold text-slate-900">
                         {isAr ? row.nameAr : row.nameEn}
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono">
                         {row.strategyId} · v{row.version}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-200">
+                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-700">
                       {row.discoveredCount} / {row.publishedCount}
                     </td>
-                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-200">
+                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-700">
                       {row.completedCount} / {row.incompleteCount}
                     </td>
                     <td className="py-3 px-4 text-end font-mono tabular-nums font-semibold">
@@ -257,7 +257,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                         <span className="text-slate-500">—</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-300">
+                    <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-600">
                       {row.avgMaxFavorablePct !== null ? `+${row.avgMaxFavorablePct}%` : '—'} /{' '}
                       {row.avgMaxAdversePct !== null ? `-${row.avgMaxAdversePct}%` : '—'}
                     </td>
@@ -282,7 +282,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                         className={`px-2.5 py-1 rounded text-[11px] font-medium ${
                           row.isEnabled
                             ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-slate-800 text-slate-400 border border-[#1E2D47]'
+                            : 'bg-slate-100 text-slate-500 border border-[#DCE4EF]'
                         }`}
                       >
                         {row.isEnabled ? (isAr ? 'مفعّلة' : 'Enabled') : (isAr ? 'معطّلة' : 'Disabled')}
@@ -296,13 +296,13 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
 
           {/* Drilldown Panel for Selected Strategy */}
           {selectedRow && (
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#1E2D47] pb-3">
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#DCE4EF] pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-slate-900">
                     {isAr ? selectedRow.nameAr : selectedRow.nameEn} ({selectedRow.strategyId})
                   </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">
+                  <p className="text-[11px] text-slate-500 font-mono">
                     {selectedRow.periodStart
                       ? `${formatDateTime(selectedRow.periodStart, lang)} → ${formatDateTime(
                           selectedRow.periodEnd,
@@ -316,22 +316,22 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                 <button
                   type="button"
                   onClick={() => setSelectedRow(null)}
-                  className="text-xs text-slate-400 hover:text-white"
+                  className="text-xs text-slate-500 hover:text-slate-900"
                 >
                   {isAr ? 'إغلاق' : 'Close'}
                 </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] space-y-2">
-                  <div className="font-semibold text-white">{isAr ? 'حسب الفريم الزمني' : 'By Timeframe'}</div>
+                <div className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] space-y-2">
+                  <div className="font-semibold text-slate-900">{isAr ? 'حسب الفريم الزمني' : 'By Timeframe'}</div>
                   {selectedRow.byTimeframe.length === 0 ? (
                     <div className="text-slate-500">—</div>
                   ) : (
                     selectedRow.byTimeframe.map((tf) => (
                       <div key={tf.timeframe} className="flex justify-between font-mono tabular-nums">
-                        <span className="text-slate-300">{tf.timeframe}</span>
-                        <span className="text-slate-400">
+                        <span className="text-slate-600">{tf.timeframe}</span>
+                        <span className="text-slate-500">
                           n={tf.completed}/{tf.total} · {tf.winRatePct !== null ? `${tf.winRatePct}%` : '—'}
                         </span>
                       </div>
@@ -339,15 +339,15 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                   )}
                 </div>
 
-                <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] space-y-2">
-                  <div className="font-semibold text-white">{isAr ? 'حسب حالة السوق' : 'By Market Regime'}</div>
+                <div className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] space-y-2">
+                  <div className="font-semibold text-slate-900">{isAr ? 'حسب حالة السوق' : 'By Market Regime'}</div>
                   {selectedRow.byRegime.length === 0 ? (
                     <div className="text-slate-500">—</div>
                   ) : (
                     selectedRow.byRegime.map((rg) => (
                       <div key={rg.regime} className="flex justify-between font-mono tabular-nums">
-                        <span className="text-slate-300">{rg.regime}</span>
-                        <span className="text-slate-400">
+                        <span className="text-slate-600">{rg.regime}</span>
+                        <span className="text-slate-500">
                           n={rg.completed}/{rg.total} · {rg.winRatePct !== null ? `${rg.winRatePct}%` : '—'}
                         </span>
                       </div>
@@ -355,15 +355,15 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                   )}
                 </div>
 
-                <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] space-y-2">
-                  <div className="font-semibold text-white">{isAr ? 'أكثر العملات' : 'Top Pairs'}</div>
+                <div className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] space-y-2">
+                  <div className="font-semibold text-slate-900">{isAr ? 'أكثر العملات' : 'Top Pairs'}</div>
                   {selectedRow.bySymbol.length === 0 ? (
                     <div className="text-slate-500">—</div>
                   ) : (
                     selectedRow.bySymbol.slice(0, 6).map((sym) => (
                       <div key={sym.symbol} className="flex justify-between font-mono tabular-nums">
-                        <span className="text-slate-300">{sym.symbol}</span>
-                        <span className="text-slate-400">
+                        <span className="text-slate-600">{sym.symbol}</span>
+                        <span className="text-slate-500">
                           n={sym.completed}/{sym.total} · {sym.winRatePct !== null ? `${sym.winRatePct}%` : '—'}
                         </span>
                       </div>
@@ -376,9 +376,9 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
 
           {/* Review Recommendations (Never auto-applied) */}
           {summary.recommendations.length > 0 && (
-            <div className="bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <ShieldAlert className="w-4 h-4 text-[#F0B90B]" />
+            <div className="bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <ShieldAlert className="w-4 h-4 text-[#C58B16]" />
                 <span>
                   {isAr
                     ? 'توصيات المراجعة الكمية (لا تُعدّل أي إعداد تلقائياً)'
@@ -387,11 +387,11 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {summary.recommendations.map((rec) => (
-                  <div key={rec.id} className="p-3.5 rounded-lg bg-[#060A13] border border-[#1E2D47]">
-                    <div className="font-semibold text-white">
+                  <div key={rec.id} className="p-3.5 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF]">
+                    <div className="font-semibold text-slate-900">
                       {isAr ? rec.titleAr : rec.titleEn}
                     </div>
-                    <p className="text-slate-400 mt-1 leading-relaxed">
+                    <p className="text-slate-500 mt-1 leading-relaxed">
                       {isAr ? rec.summaryAr : rec.summaryEn}
                     </p>
                   </div>
@@ -404,10 +404,10 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleRunBacktest}
-              className="lg:col-span-5 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-4"
+              className="lg:col-span-5 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-4"
             >
-              <div className="flex items-center gap-2 text-sm font-semibold text-white border-b border-[#1E2D47] pb-3">
-                <FlaskConical className="w-4 h-4 text-[#F0B90B]" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 border-b border-[#DCE4EF] pb-3">
+                <FlaskConical className="w-4 h-4 text-[#C58B16]" />
                 <span>
                   {isAr ? 'اختبار تاريخي بدون نظرة مستقبلية (Zero-Lookahead)' : 'Historical Zero-Lookahead Backtest'}
                 </span>
@@ -415,20 +415,20 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'العملة' : 'Symbol'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'العملة' : 'Symbol'}</label>
                   <input
                     type="text"
                     value={btSymbol}
                     onChange={(e) => setBtSymbol(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono uppercase"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono uppercase"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'الفريم' : 'Timeframe'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'الفريم' : 'Timeframe'}</label>
                   <select
                     value={btTf}
                     onChange={(e) => setBtTf(e.target.value as Timeframe)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     {['5m', '15m', '30m', '1h', '4h', '1d'].map((tf) => (
                       <option key={tf} value={tf}>
@@ -438,11 +438,11 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-slate-300 mb-1">{isAr ? 'الاستراتيجية' : 'Strategy'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'الاستراتيجية' : 'Strategy'}</label>
                   <select
                     value={btStrategy}
                     onChange={(e) => setBtStrategy(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
                   >
                     <option value="earlyDetection">Early Detection</option>
                     <option value="preBreakout">Pre-Breakout</option>
@@ -453,29 +453,29 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'عدد الشموع' : 'Lookback Bars'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'عدد الشموع' : 'Lookback Bars'}</label>
                   <input
                     type="number"
                     min={120}
                     max={1000}
                     value={btLookback}
                     onChange={(e) => setBtLookback(Number(e.target.value) || 400)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'مدة الاحتفاظ (شموع)' : 'Holding Bars'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'مدة الاحتفاظ (شموع)' : 'Holding Bars'}</label>
                   <input
                     type="number"
                     min={1}
                     max={48}
                     value={btHolding}
                     onChange={(e) => setBtHolding(Number(e.target.value) || 8)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'العمولة %' : 'Fee %'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'العمولة %' : 'Fee %'}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -483,11 +483,11 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                     max={1}
                     value={btFee}
                     onChange={(e) => setBtFee(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">{isAr ? 'الانزلاق %' : 'Slippage %'}</label>
+                  <label className="block text-slate-600 mb-1">{isAr ? 'الانزلاق %' : 'Slippage %'}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -495,7 +495,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                     max={1}
                     value={btSlippage}
                     onChange={(e) => setBtSlippage(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg bg-[#060A13] border border-[#1E2D47] text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900 font-mono"
                   />
                 </div>
               </div>
@@ -503,7 +503,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
               <button
                 type="submit"
                 disabled={btRunning}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#F0B90B] text-[#060A13] font-semibold text-xs inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#C58B16] text-[#F3F6FB] font-semibold text-xs inline-flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>
@@ -518,7 +518,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
               </button>
 
               {btResult && (
-                <div className="p-3 rounded-lg bg-[#060A13] border border-[#1E2D47] grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
+                <div className="p-3 rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
                   <div>Signals: {btResult.signalCount}</div>
                   <div>Win After Fees: {btResult.winRateAfterFeesPct}%</div>
                   <div>Max DD: {btResult.maxDrawdownPct}%</div>
@@ -528,19 +528,19 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
             </form>
 
             {/* Saved Backtests Table */}
-            <div className="lg:col-span-7 bg-[#0B1220] border border-[#1E2D47] rounded-xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">
+            <div className="lg:col-span-7 bg-[#FFFFFF] border border-[#DCE4EF] rounded-xl p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900">
                 {isAr ? 'سجل الاختبارات التاريخية المحفوظة' : 'Recorded Backtest Runs'}
               </h3>
               {summary.recentBacktests.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {isAr ? 'لم يتم تشغيل اختبارات محفوظة بعد.' : 'No recorded backtests yet.'}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="border-b border-[#1E2D47] text-slate-400">
+                      <tr className="border-b border-[#DCE4EF] text-slate-500">
                         <th className="py-2 px-3 text-start font-medium">{isAr ? 'العملة / الاستراتيجية' : 'Run'}</th>
                         <th className="py-2 px-3 text-end font-medium">n</th>
                         <th className="py-2 px-3 text-end font-medium">Win%</th>
@@ -550,16 +550,16 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                     </thead>
                     <tbody>
                       {summary.recentBacktests.map((run) => (
-                        <tr key={run.id} className="border-b border-[#1E2D47]/50 last:border-0">
+                        <tr key={run.id} className="border-b border-[#DCE4EF]/50 last:border-0">
                           <td className="py-2 px-3">
-                            <div className="font-semibold text-white">
+                            <div className="font-semibold text-slate-900">
                               {run.symbol} · {run.timeframe} · {run.strategyId}
                             </div>
                             <div className="text-[11px] text-slate-500 font-mono">
                               {formatDateTime(run.createdAt, lang)} · Fee {run.feePct}% + Slip {run.slippagePct}%
                             </div>
                           </td>
-                          <td className="py-2 px-3 text-end font-mono tabular-nums text-slate-200">
+                          <td className="py-2 px-3 text-end font-mono tabular-nums text-slate-700">
                             {run.summary.signalCount}
                           </td>
                           <td className="py-2 px-3 text-end font-mono tabular-nums text-emerald-400">
@@ -568,7 +568,7 @@ export const AdminStrategyIntelligenceView: React.FC<AdminStrategyIntelligenceVi
                           <td className="py-2 px-3 text-end font-mono tabular-nums text-rose-400">
                             {run.summary.maxDrawdownPct}%
                           </td>
-                          <td className="py-2 px-3 text-end font-mono tabular-nums text-slate-300">
+                          <td className="py-2 px-3 text-end font-mono tabular-nums text-slate-600">
                             {run.summary.outOfSampleWinRatePct !== null
                               ? `${run.summary.outOfSampleWinRatePct}%`
                               : '—'}
