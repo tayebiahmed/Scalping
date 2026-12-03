@@ -176,9 +176,12 @@ export function evaluatePaperPortfolioTick(
 
     // Check Stop Loss / Breakeven first (conservative order)
     if (live <= next.currentStopLoss) {
-      const proceeds = next.remainingQty * next.currentStopLoss;
+      // A stop can gap through its trigger. Use the observed market price, not the
+      // stop level, so the simulator does not overstate protection or returns.
+      const stopFillPrice = live;
+      const proceeds = next.remainingQty * stopFillPrice;
       const exitFee = proceeds * feeRate;
-      const netDelta = (next.currentStopLoss - next.entryPrice) * next.remainingQty - exitFee;
+      const netDelta = (stopFillPrice - next.entryPrice) * next.remainingQty - exitFee;
 
       cash += proceeds - exitFee;
       next.realizedPnlUsd = Number((next.realizedPnlUsd + netDelta).toFixed(4));
@@ -196,9 +199,10 @@ export function evaluatePaperPortfolioTick(
 
     // Auto-managed positions close fully at the user-defined percentage target.
     if (next.stageAtEntry.startsWith('AUTO:') && live >= next.tp1 && next.remainingQty > 0) {
-      const proceeds = next.remainingQty * next.tp1;
+      const targetFillPrice = live;
+      const proceeds = next.remainingQty * targetFillPrice;
       const exitFee = proceeds * feeRate;
-      const realizedDelta = (next.tp1 - next.entryPrice) * next.remainingQty - exitFee;
+      const realizedDelta = (targetFillPrice - next.entryPrice) * next.remainingQty - exitFee;
       cash += proceeds - exitFee;
       next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
       next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
