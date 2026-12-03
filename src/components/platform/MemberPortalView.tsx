@@ -894,8 +894,8 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         : sig.priceChangePercent;
 
     const reasonText = isAr
-      ? snap.reasonsAr?.[0] || sig.strategyLabelAr
-      : snap.reasonsEn?.[0] || sig.strategyLabelEn;
+      ? snap.reasonAr || snap.reasonsAr?.[0] || sig.strategyLabelAr
+      : snap.reason || snap.reasonsEn?.[0] || sig.strategyLabelEn;
 
     return (
       <article
@@ -929,7 +929,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold tracking-wide uppercase shrink-0 ${stage.cls}`}
           >
             <Radar className="w-3.5 h-3.5" />
-            <span>{stage.tag}</span>
+            <span>{(isAr ? snap.telegramAlertTypeAr : snap.telegramAlertType) || stage.tag}</span>
           </span>
         </div>
 
@@ -1347,7 +1347,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                   tall
                 />
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
                   <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
                     <div className="text-slate-400">{isAr ? 'السعر وقت الإشارة' : 'Entry'}</div>
                     <div className="font-mono tabular-nums text-white font-bold mt-1 text-sm">
@@ -1376,7 +1376,15 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                     <div className="text-slate-400">TP2</div>
                     <div className="font-mono tabular-nums text-emerald-300 font-bold mt-1 text-sm">
                       {localDetailSignal.snapshot.tp2
-                        ? `$${formatPrice(localDetailSignal.snapshot.tp2)}`
+                        ? `${formatPrice(localDetailSignal.snapshot.tp2)}`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#050E14] border border-[#122630]">
+                    <div className="text-slate-400">TP3</div>
+                    <div className="font-mono tabular-nums text-emerald-200 font-bold mt-1 text-sm">
+                      {localDetailSignal.snapshot.tp3
+                        ? `${formatPrice(localDetailSignal.snapshot.tp3)}`
                         : '—'}
                     </div>
                   </div>
@@ -1404,6 +1412,157 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                         <li key={i}>{r}</li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {(localDetailSignal.snapshot.telegramAlertType ||
+                  localDetailSignal.snapshot.indicatorsSummary ||
+                  localDetailSignal.snapshot.riskFactors ||
+                  localDetailSignal.snapshot.strategySummary ||
+                  localDetailSignal.snapshot.entryProximity ||
+                  (localDetailSignal.snapshot.strategyVotes?.length || 0) > 0) && (
+                  <div className="rounded-xl bg-[#050E14] border border-[#122630] p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">
+                        {isAr ? 'تفاصيل رسالة Telegram الأصلية' : 'Original Telegram Alert Details'}
+                      </h3>
+                      {localDetailSignal.snapshot.telegramDeliveryConfirmed && (
+                        <span className="text-[10px] rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                          {isAr ? 'تم الإرسال بنجاح' : 'Telegram delivered'}
+                        </span>
+                      )}
+                    </div>
+
+                    {localDetailSignal.snapshot.telegramStatusAr ||
+                    localDetailSignal.snapshot.telegramStatus ? (
+                      <div className="text-xs text-slate-300">
+                        <span className="text-slate-500">{isAr ? 'حالة الإشارة: ' : 'Signal state: '}</span>
+                        {isAr
+                          ? localDetailSignal.snapshot.telegramStatusAr
+                          : localDetailSignal.snapshot.telegramStatus}
+                      </div>
+                    ) : null}
+
+                    {localDetailSignal.snapshot.entryProximity && (
+                      <div className="text-xs text-cyan-200">
+                        {isAr ? 'القرب من الدخول: ' : 'Entry proximity: '}
+                        {localDetailSignal.snapshot.entryProximity}
+                      </div>
+                    )}
+
+                    {localDetailSignal.snapshot.indicatorsSummary && (
+                      <div>
+                        <div className="text-[11px] text-slate-500 mb-1">
+                          {isAr ? 'ملخص المؤشرات' : 'Indicators Summary'}
+                        </div>
+                        <p className="text-xs leading-6 text-slate-200 break-words">
+                          {localDetailSignal.snapshot.indicatorsSummary}
+                        </p>
+                      </div>
+                    )}
+
+                    {localDetailSignal.snapshot.strategySummary && (
+                      <div>
+                        <div className="text-[11px] text-slate-500 mb-1">
+                          {isAr ? 'توافق الاستراتيجيات' : 'Strategy Confluence'}
+                        </div>
+                        <p className="text-xs leading-6 text-slate-200">
+                          {localDetailSignal.snapshot.strategySummary}
+                        </p>
+                      </div>
+                    )}
+
+                    {(localDetailSignal.snapshot.alignedStrategiesCount !== undefined ||
+                      localDetailSignal.snapshot.reliabilityScore !== undefined) && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {localDetailSignal.snapshot.alignedStrategiesCount !== undefined && (
+                          <div className="rounded-lg bg-[#0A1820] p-2.5">
+                            <div className="text-[10px] text-slate-500">
+                              {isAr ? 'الاستراتيجيات المتوافقة' : 'Aligned Strategies'}
+                            </div>
+                            <div className="text-sm font-bold text-white mt-1">
+                              {localDetailSignal.snapshot.alignedStrategiesCount}
+                              {localDetailSignal.snapshot.totalStrategies !== undefined
+                                ? ` / ${localDetailSignal.snapshot.totalStrategies}`
+                                : ''}
+                            </div>
+                          </div>
+                        )}
+                        {localDetailSignal.snapshot.reliabilityScore !== undefined && (
+                          <div className="rounded-lg bg-[#0A1820] p-2.5">
+                            <div className="text-[10px] text-slate-500">
+                              {isAr ? 'الاعتمادية' : 'Reliability'}
+                            </div>
+                            <div className="text-sm font-bold text-emerald-300 mt-1">
+                              {localDetailSignal.snapshot.reliabilityScore}/100
+                            </div>
+                            {localDetailSignal.snapshot.reliabilityLabel && (
+                              <div className="text-[10px] text-slate-400 mt-1">
+                                {localDetailSignal.snapshot.reliabilityLabel}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {localDetailSignal.snapshot.tradesSurgeRatio !== undefined && (
+                          <div className="rounded-lg bg-[#0A1820] p-2.5">
+                            <div className="text-[10px] text-slate-500">Trades Surge</div>
+                            <div className="text-sm font-bold text-white mt-1">
+                              {localDetailSignal.snapshot.tradesSurgeRatio.toFixed(2)}x
+                            </div>
+                          </div>
+                        )}
+                        {localDetailSignal.snapshot.spreadPct !== undefined &&
+                          localDetailSignal.snapshot.spreadPct !== null && (
+                            <div className="rounded-lg bg-[#0A1820] p-2.5">
+                              <div className="text-[10px] text-slate-500">Spread</div>
+                              <div className="text-sm font-bold text-white mt-1">
+                                {localDetailSignal.snapshot.spreadPct.toFixed(3)}%
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    )}
+
+                    {localDetailSignal.snapshot.strategyVotes?.length ? (
+                      <div>
+                        <div className="text-[11px] text-slate-500 mb-2">
+                          {isAr ? 'تفصيل تصويت الاستراتيجيات' : 'Strategy Votes'}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {localDetailSignal.snapshot.strategyVotes.map((vote) => (
+                            <div key={vote.id} className="flex items-center justify-between gap-3 rounded-lg bg-[#0A1820] px-3 py-2">
+                              <span className="text-xs text-slate-200">
+                                {isAr ? vote.labelAr : vote.labelEn}
+                              </span>
+                              <span className={`text-xs font-mono font-bold ${vote.aligned ? 'text-emerald-300' : 'text-slate-400'}`}>
+                                {vote.score}/100 {vote.aligned ? '✓' : '—'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {(localDetailSignal.snapshot.riskFactorsAr ||
+                      localDetailSignal.snapshot.riskFactors) && (
+                      <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                        <div className="text-[11px] font-bold text-amber-300 mb-1">
+                          {isAr ? 'عوامل المخاطرة والتنبيهات' : 'Risk Factors & Warnings'}
+                        </div>
+                        <p className="text-xs leading-6 text-slate-300">
+                          {isAr
+                            ? localDetailSignal.snapshot.riskFactorsAr || localDetailSignal.snapshot.riskFactors
+                            : localDetailSignal.snapshot.riskFactors || localDetailSignal.snapshot.riskFactorsAr}
+                        </p>
+                      </div>
+                    )}
+
+                    {localDetailSignal.snapshot.telegramDeliveredAt && (
+                      <div className="text-[10px] text-slate-500">
+                        {isAr ? 'وقت تأكيد الإرسال: ' : 'Telegram delivery confirmed: '}
+                        {formatDateTime(localDetailSignal.snapshot.telegramDeliveredAt, lang)}
+                      </div>
+                    )}
                   </div>
                 )}
 
