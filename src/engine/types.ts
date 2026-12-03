@@ -14,6 +14,8 @@ export const ALL_TIMEFRAMES = [
 
 export type Timeframe = (typeof ALL_TIMEFRAMES)[number];
 
+export type PaperScalpingTimeframe = '3m' | '5m' | '15m';
+
 export type StrategyId =
   | 'scalpingExplosion'
   | 'earlyDetection'
@@ -552,6 +554,9 @@ export interface PreExplosionEngineResult {
 }
 
 export interface UnifiedScanResult {
+  /** Closed-candle scalping evaluations used only by the virtual auto-trader. */
+  scalpingByTimeframe?: Partial<Record<PaperScalpingTimeframe, StrategyEvaluation>>;
+  scalpingExplosionByTimeframe?: Partial<Record<PaperScalpingTimeframe, ScalpingExplosionResult>>;
   symbol: string;
   baseAsset: string;
   rank: number;
