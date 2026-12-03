@@ -481,113 +481,127 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </div>
       </section>
 
-      {/* Open Virtual Positions */}
-      <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#1B2942] flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Activity className="w-4 h-4 text-[#10B981]" />
-            <span>
-              {isAr
-                ? `الصفقات المفتوحة حالياً (${openPositions.length})`
-                : `Active Virtual Positions (${openPositions.length})`}
-            </span>
-          </h3>
-        </div>
-
-        {openPositions.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400 space-y-2">
+      {/* Open Virtual Positions — large Futures-inspired position cards */}
+      <section className="overflow-hidden rounded-2xl border border-[#263852] bg-[#081321] shadow-[0_18px_50px_rgba(0,0,0,0.24)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24354D] bg-gradient-to-r from-[#13243A] via-[#0B1728] to-[#101D30] px-4 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/20 bg-sky-400/10">
+              <Activity className="h-5 w-5 text-sky-300" />
+            </div>
             <div>
-              {isAr
-                ? 'لا توجد صفقات افتراضية مفتوحة الآن. افتح أي عملة من رادار ما قبل الانفجار بضغطة زر «محاكاة شراء».'
-                : 'No open virtual positions. Click "Paper Buy" on any setup in the Pre-Explosion Radar.'}
+              <h3 className="text-sm font-extrabold tracking-wide text-white">{isAr ? `الصفقات المفتوحة حالياً (${openPositions.length})` : `Open Positions (${openPositions.length})`}</h3>
+              <p className="mt-0.5 text-[10px] text-slate-400">{isAr ? 'متابعة مباشرة للأداء الافتراضي لكل صفقة' : 'Live virtual performance for every open position'}</p>
             </div>
           </div>
+          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            {isAr ? 'تحديث السوق' : 'MARKET UPDATES'}
+          </span>
+        </div>
+        {openPositions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-700 bg-slate-800/60 text-slate-500"><LineChart className="h-5 w-5" /></div>
+            <p className="text-sm font-semibold text-slate-200">{isAr ? 'لا توجد صفقات افتراضية مفتوحة الآن' : 'No open virtual positions'}</p>
+            <p className="max-w-md text-[11px] leading-5 text-slate-500">{isAr ? 'عند فتح صفقة محاكاة ستظهر هنا كبطاقة كبيرة بكل تفاصيلها، بينما يبقى سجل الصفقات السابقة في الجدول أدناه.' : 'New paper positions will appear here as detailed cards. Closed trades remain in the history table below.'}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 p-3 xl:grid-cols-2">
+            {openPositions.map((pos) => {
+              const st = getStatusBadge(pos.status, isAr);
+              const profitable = pos.netPnlUsd >= 0;
+              const pnlTone = profitable ? 'text-emerald-300' : 'text-rose-300';
+              const pnlBorder = profitable ? 'border-emerald-400/20 bg-emerald-400/[0.07]' : 'border-rose-400/20 bg-rose-400/[0.07]';
+              return (
+                <article key={pos.id} className="relative overflow-hidden rounded-2xl border border-[#2A3E59] bg-gradient-to-br from-[#122139] via-[#0C192A] to-[#091321] shadow-[0_12px_32px_rgba(0,0,0,0.2)]">
+                  <div className={`absolute inset-x-0 top-0 h-[2px] ${profitable ? 'bg-gradient-to-r from-transparent via-emerald-400 to-transparent' : 'bg-gradient-to-r from-transparent via-rose-400 to-transparent'}`} />
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] px-4 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${profitable ? 'border-emerald-400/20 bg-emerald-400/10' : 'border-rose-400/20 bg-rose-400/10'}`}>
+                        <span className={`h-3 w-3 rounded-full ${profitable ? 'bg-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.8)]' : 'bg-rose-400 shadow-[0_0_14px_rgba(251,113,133,0.8)]'}`} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-mono text-lg font-black tracking-wide text-white">{pos.symbol}</h4>
+                          <span className="rounded-md border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300">{pos.timeframe}</span>
+                          <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${st.style}`}>{st.label}</span>
+                        </div>
+                        <p className="mt-1 truncate text-[10px] text-slate-400">{pos.stageAtEntry} · {isAr ? 'بدأت' : 'Opened'}: {formatDateTime(pos.openedAt, lang)}</p>
+                      </div>
+                    </div>
+                    <div className={`min-w-[180px] rounded-xl border px-4 py-2.5 text-end ${pnlBorder}`}>
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">{isAr ? 'صافي الربح / الخسارة' : 'UNREALIZED NET PNL'}</div>
+                      <div className={`mt-1 font-mono text-2xl font-black tabular-nums ${pnlTone}`}>{pos.netPnlUsd >= 0 ? '+' : '−'}${Math.abs(pos.netPnlUsd).toFixed(2)}</div>
+                      <div className={`mt-0.5 font-mono text-xs font-bold ${pnlTone}`}>{pos.netPnlPct >= 0 ? '+' : ''}{pos.netPnlPct.toFixed(2)}%</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-px bg-[#263A54] sm:grid-cols-4">
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'سعر الدخول' : 'ENTRY PRICE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-white">${formatPrice(pos.entryPrice)}</div></div>
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'السعر الحالي' : 'MARK PRICE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-sky-300">${formatPrice(pos.currentPrice)}</div></div>
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'حجم الصفقة' : 'POSITION SIZE'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-white">${pos.initialNotionalUsd.toFixed(2)}</div></div>
+                    <div className="bg-[#0B1728] px-3 py-3"><div className="text-[9px] text-slate-500">{isAr ? 'الرسوم' : 'FEES PAID'}</div><div className="mt-1 truncate font-mono text-sm font-bold text-amber-300">${pos.feesPaidUsd.toFixed(3)}</div></div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 px-4 py-3">
+                    <div className="rounded-lg border border-rose-400/15 bg-rose-400/[0.05] px-2 py-2"><div className="text-[9px] text-rose-300/80">SL</div><div className="mt-1 truncate font-mono text-xs font-bold text-rose-200">${formatPrice(pos.currentStopLoss)}</div></div>
+                    <div className={`rounded-lg border px-2 py-2 ${pos.tp1Hit ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-[#2B3B52] bg-[#0A1524]'}`}><div className="text-[9px] text-slate-400">TP1 {pos.tp1Hit ? '✓' : ''}</div><div className="mt-1 truncate font-mono text-xs font-bold text-slate-100">${formatPrice(pos.tp1)}</div></div>
+                    <div className={`rounded-lg border px-2 py-2 ${pos.tp2Hit ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-[#2B3B52] bg-[#0A1524]'}`}><div className="text-[9px] text-slate-400">TP2 {pos.tp2Hit ? '✓' : ''}</div><div className="mt-1 truncate font-mono text-xs font-bold text-slate-100">${formatPrice(pos.tp2)}</div></div>
+                    <div className={`rounded-lg border px-2 py-2 ${pos.tp3Hit ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-[#2B3B52] bg-[#0A1524]'}`}><div className="text-[9px] text-slate-400">TP3 {pos.tp3Hit ? '✓' : ''}</div><div className="mt-1 truncate font-mono text-xs font-bold text-slate-100">${formatPrice(pos.tp3)}</div></div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-4 py-3">
+                    <div className="text-[10px] text-slate-500">{isAr ? 'رأس المال المستخدم' : 'Allocated'}: <span className="font-mono text-slate-300">${pos.initialNotionalUsd.toFixed(2)} USDT</span></div>
+                    <div className="inline-flex items-center gap-2">
+                      <button type="button" onClick={() => onOpenChart(pos.symbol, pos.timeframe)} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-400/10 px-3 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-400/15" title={isAr ? 'فتح الشارت' : 'Open chart'}><LineChart className="h-3.5 w-3.5" />{isAr ? 'الشارت' : 'Chart'}</button>
+                      <button type="button" disabled={busyId === pos.id} onClick={() => handleClose(pos.id)} className="rounded-lg border border-rose-400/30 bg-rose-400/10 px-3 py-2 text-[11px] font-bold text-rose-300 hover:bg-rose-400/20 disabled:opacity-50">{busyId === pos.id ? (isAr ? 'جارٍ الإغلاق…' : 'Closing…') : (isAr ? 'إغلاق الصفقة' : 'Close Position')}</button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Closed Trade History — compact table as requested */}
+      <section className="overflow-hidden rounded-2xl border border-[#263852] bg-[#091321] shadow-[0_14px_40px_rgba(0,0,0,0.2)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24354D] bg-gradient-to-r from-[#111F32] to-[#0B1524] px-4 py-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-white">{isAr ? `سجل الصفقات السابقة (${closedPositions.length})` : `Closed Trade History (${closedPositions.length})`}</h3>
+            <p className="mt-1 text-[10px] text-slate-500">{isAr ? 'الصفقات المغلقة فقط · مرتبة من الأحدث إلى الأقدم' : 'Closed positions only · newest first'}</p>
+          </div>
+          <div className="flex items-center gap-2 text-[10px] font-bold">
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-emerald-300">● {closedPositions.filter((p) => p.netPnlUsd > 0).length} {isAr ? 'رابحة' : 'Wins'}</span>
+            <span className="rounded-full border border-rose-400/20 bg-rose-400/10 px-2.5 py-1 text-rose-300">● {closedPositions.filter((p) => p.netPnlUsd <= 0).length} {isAr ? 'خاسرة' : 'Losses'}</span>
+          </div>
+        </div>
+        {closedPositions.length === 0 ? (
+          <div className="px-4 py-8 text-center text-xs text-slate-500">{isAr ? 'لا توجد صفقات مغلقة بعد.' : 'No closed trades yet.'}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-slate-400 border-b border-[#1B2942] bg-[#080E1A]">
-                  <th className="py-2.5 px-4 text-start">{isAr ? 'العملة' : 'Pair'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'الدخول' : 'Entry'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'الحالي' : 'Live'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'الوقف المتحرك' : 'Stop Loss'}</th>
-                  <th className="py-2.5 px-3 text-end">TP1 / TP2 / TP3</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'الربح الصافي' : 'Net PnL'}</th>
-                  <th className="py-2.5 px-4 text-end">{isAr ? 'إجراء' : 'Action'}</th>
+            <table className="w-full min-w-[900px] text-xs">
+              <thead className="bg-[#080E1A] text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 text-start">{isAr ? 'العملة' : 'Pair'}</th>
+                  <th className="px-3 py-3 text-start">{isAr ? 'النتيجة' : 'Result'}</th>
+                  <th className="px-3 py-3 text-end">{isAr ? 'سعر الدخول' : 'Entry'}</th>
+                  <th className="px-3 py-3 text-end">{isAr ? 'سعر الإغلاق' : 'Exit'}</th>
+                  <th className="px-3 py-3 text-end">{isAr ? 'صافي الربح/الخسارة' : 'Net PnL'}</th>
+                  <th className="px-3 py-3 text-end">{isAr ? 'الرسوم' : 'Fees'}</th>
+                  <th className="px-3 py-3 text-start">{isAr ? 'الإطار / الاستراتيجية' : 'Timeframe / Strategy'}</th>
+                  <th className="px-4 py-3 text-end">{isAr ? 'التوقيت' : 'Closed at'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#152036]">
-                {openPositions.map((pos) => {
-                  const st = getStatusBadge(pos.status, isAr);
+              <tbody className="divide-y divide-[#19283C]">
+                {closedPositions.slice(0, 100).map((pos) => {
+                  const win = pos.netPnlUsd > 0;
                   return (
-                    <tr key={pos.id} className="hover:bg-[#101A2E]">
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-white">{pos.symbol}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {pos.stageAtEntry} · {pos.timeframe} · ${pos.initialNotionalUsd.toFixed(0)}
-                        </div>
-                        <div className="mt-1 text-[10px] text-slate-500">{isAr ? 'بدأت:' : 'Opened:'} {formatDateTime(pos.openedAt, lang)}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold whitespace-nowrap ${st.style}`}>
-                          {st.label}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-end font-mono tabular-nums text-slate-200">
-                        ${formatPrice(pos.entryPrice)}
-                      </td>
-                      <td className="py-3 px-3 text-end font-mono tabular-nums font-bold text-white">
-                        ${formatPrice(pos.currentPrice)}
-                      </td>
-                      <td className="py-3 px-3 text-end font-mono tabular-nums text-[#EF4444]">
-                        ${formatPrice(pos.currentStopLoss)}
-                      </td>
-                      <td className="py-3 px-3 text-end font-mono tabular-nums text-[11px]">
-                        <span className={pos.tp1Hit ? 'text-[#10B981] font-bold underline' : 'text-slate-400'}>
-                          ${formatPrice(pos.tp1)}
-                        </span>{' '}
-                        ·{' '}
-                        <span className={pos.tp2Hit ? 'text-[#10B981] font-bold underline' : 'text-slate-400'}>
-                          ${formatPrice(pos.tp2)}
-                        </span>{' '}
-                        ·{' '}
-                        <span className="text-slate-400">${formatPrice(pos.tp3)}</span>
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-end font-mono tabular-nums font-bold ${
-                          pos.netPnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
-                        }`}
-                      >
-                        <div>
-                          {pos.netPnlUsd >= 0 ? '+' : ''}${pos.netPnlUsd.toFixed(2)}
-                        </div>
-                        <div className="text-[10px]">
-                          ({pos.netPnlPct >= 0 ? '+' : ''}
-                          {pos.netPnlPct}%)
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-end">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenChart(pos.symbol, pos.timeframe)}
-                            className="p-1.5 rounded bg-[#162238] border border-[#283B5E] text-[#38BDF8] hover:bg-[#1E2E4A]"
-                            title={isAr ? 'فتح الشارت' : 'Chart'}
-                          >
-                            <LineChart className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === pos.id}
-                            onClick={() => handleClose(pos.id)}
-                            className="px-2.5 py-1 rounded bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-[#F87171] font-semibold whitespace-nowrap"
-                          >
-                            {isAr ? 'إغلاق الآن' : 'Close'}
-                          </button>
-                        </div>
-                      </td>
+                    <tr key={pos.id} className="transition-colors hover:bg-[#111F32]/70">
+                      <td className="px-4 py-3 font-mono font-bold text-white">{pos.symbol}</td>
+                      <td className="px-3 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold ${win ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : 'border-rose-400/20 bg-rose-400/10 text-rose-300'}`}><span className={`h-1.5 w-1.5 rounded-full ${win ? 'bg-emerald-400' : 'bg-rose-400'}`} />{win ? (isAr ? 'رابحة' : 'WIN') : (isAr ? 'خاسرة' : 'LOSS')}</span></td>
+                      <td className="px-3 py-3 text-end font-mono tabular-nums text-slate-300">${formatPrice(pos.entryPrice)}</td>
+                      <td className="px-3 py-3 text-end font-mono tabular-nums text-slate-200">${formatPrice(pos.currentPrice)}</td>
+                      <td className={`px-3 py-3 text-end font-mono font-bold tabular-nums ${win ? 'text-emerald-300' : 'text-rose-300'}`}>{pos.netPnlUsd >= 0 ? '+' : '−'}${Math.abs(pos.netPnlUsd).toFixed(2)} <span className="text-[10px]">({pos.netPnlPct >= 0 ? '+' : ''}{pos.netPnlPct.toFixed(2)}%)</span></td>
+                      <td className="px-3 py-3 text-end font-mono text-amber-300">${pos.feesPaidUsd.toFixed(3)}</td>
+                      <td className="px-3 py-3 text-slate-400"><span className="font-mono text-sky-300">{pos.timeframe}</span><span className="ml-2 text-[10px]">{pos.stageAtEntry}</span></td>
+                      <td className="px-4 py-3 text-end font-mono text-[10px] text-slate-500">{formatDateTime(pos.closedAt || pos.updatedAt, lang)}</td>
                     </tr>
                   );
                 })}
@@ -597,79 +611,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         )}
       </section>
 
-      {/* Closed Trade History — stable Futures-inspired outcome cards */}
-      <section className="overflow-hidden rounded-2xl border border-[#263852] bg-[#091321] shadow-[0_18px_50px_rgba(0,0,0,0.22)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24354D] bg-gradient-to-r from-[#111F32] via-[#0D1929] to-[#111827] px-4 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/20 bg-sky-400/10">
-              <Activity className="h-4 w-4 text-sky-300" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold tracking-wide text-white">{isAr ? 'سجل النتائج' : 'Trade Performance'}</h3>
-              <p className="mt-0.5 text-[10px] text-slate-500">{isAr ? 'الصفقات الافتراضية المغلقة · مرتبة بالأحدث' : 'Closed virtual positions · newest first'}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-[10px] font-bold">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> {closedPositions.filter((p) => p.netPnlUsd > 0).length} {isAr ? 'رابحة' : 'Wins'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/20 bg-rose-400/10 px-2.5 py-1 text-rose-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" /> {closedPositions.filter((p) => p.netPnlUsd <= 0).length} {isAr ? 'خاسرة' : 'Losses'}
-            </span>
-            <span className="rounded-full border border-slate-700 bg-slate-800/70 px-2.5 py-1 text-slate-300">{closedPositions.length} {isAr ? 'صفقة' : 'Trades'}</span>
-          </div>
-        </div>
-        {closedPositions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-700 bg-slate-800/60 text-slate-500"><LineChart className="h-5 w-5" /></div>
-            <p className="text-xs font-semibold text-slate-300">{isAr ? 'لا توجد نتائج مغلقة بعد' : 'No closed trades yet'}</p>
-            <p className="text-[10px] text-slate-500">{isAr ? 'ستظهر النتائج هنا وتبقى محفوظة أثناء تحديث الأسعار.' : 'Closed results will remain listed while market prices refresh.'}</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 xl:grid-cols-3">
-            {closedPositions.slice(0, 30).map((pos) => {
-              const win = pos.netPnlUsd > 0;
-              const dotTone = win ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.65)]' : 'bg-rose-400 shadow-[0_0_10px_rgba(251,113,133,0.55)]';
-              return (
-                <article key={pos.id} className={`relative overflow-hidden rounded-xl border p-3 transition-colors ${win ? 'border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.08] to-[#0B1524]' : 'border-rose-500/20 bg-gradient-to-br from-rose-500/[0.08] to-[#0B1524]'}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotTone}`} />
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-sm font-extrabold tracking-wide text-white">{pos.symbol}</div>
-                        <div className="mt-0.5 truncate text-[10px] text-slate-500">{pos.timeframe} · {pos.stageAtEntry}</div>
-                      </div>
-                    </div>
-                    <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-bold ${win ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300' : 'border-rose-400/25 bg-rose-400/10 text-rose-300'}`}>
-                      {win ? (isAr ? 'صفقة رابحة' : 'PROFIT') : (isAr ? 'صفقة خاسرة' : 'LOSS')}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex items-end justify-between gap-2 border-b border-white/[0.06] pb-3">
-                    <div>
-                      <div className="text-[9px] uppercase tracking-wider text-slate-500">{isAr ? 'صافي النتيجة' : 'Net realized PnL'}</div>
-                      <div className={`mt-1 font-mono text-xl font-black tabular-nums ${win ? 'text-emerald-300' : 'text-rose-300'}`}>
-                        {pos.netPnlUsd >= 0 ? '+' : '−'}${Math.abs(pos.netPnlUsd).toFixed(2)}
-                      </div>
-                    </div>
-                    <div className={`rounded-lg px-2.5 py-1.5 text-end font-mono text-sm font-bold tabular-nums ${win ? 'bg-emerald-400/10 text-emerald-300' : 'bg-rose-400/10 text-rose-300'}`}>
-                      {pos.netPnlPct >= 0 ? '+' : ''}{pos.netPnlPct.toFixed(2)}%
-                    </div>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-[10px]">
-                    <div><div className="text-slate-500">{isAr ? 'الدخول' : 'Entry'}</div><div className="mt-1 truncate font-mono text-slate-200">${formatPrice(pos.entryPrice)}</div></div>
-                    <div><div className="text-slate-500">{isAr ? 'الإغلاق' : 'Exit'}</div><div className="mt-1 truncate font-mono text-slate-200">${formatPrice(pos.currentPrice)}</div></div>
-                    <div><div className="text-slate-500">{isAr ? 'الرسوم' : 'Fees'}</div><div className="mt-1 truncate font-mono text-amber-300">${pos.feesPaidUsd.toFixed(2)}</div></div>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500">
-                    <span>{getStatusBadge(pos.status, isAr).label}</span>
-                    <span className="font-mono">{formatDateTime(pos.closedAt || pos.updatedAt, lang)}</span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
     </div>
   );
 };
