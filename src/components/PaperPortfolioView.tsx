@@ -19,12 +19,14 @@ import type {
   PaperPortfolioStats,
   PaperPositionStatus,
   Timeframe,
+  UnifiedScanResult,
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
 
 interface PaperPortfolioViewProps {
   portfolio: PaperPortfolioState;
   stats: PaperPortfolioStats;
+  results: UnifiedScanResult[];
   lang: Language;
   onUpdateConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<void>;
   onClosePosition: (id: string) => Promise<void>;
@@ -79,6 +81,7 @@ function getStatusBadge(
 export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   portfolio,
   stats,
+  results,
   lang,
   onUpdateConfig,
   onClosePosition,
@@ -103,6 +106,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const closedPositions = portfolio.positions
     .filter((p) => !isPaperPositionOpen(p.status))
     .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt));
+  const marketOpportunities = [...results]
+    .filter((result) => Number.isFinite(result.price) && result.price > 0)
+    .sort((a, b) =>
+      (b.reliabilityScore ?? b.totalScore) - (a.reliabilityScore ?? a.totalScore)
+      || b.totalScore - a.totalScore
+    )
+    .slice(0, 8);
 
   const handleClose = async (id: string) => {
     setBusyId(id);
@@ -285,6 +295,74 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </div>
         )}
       </section>
+      {/* Read-only market opportunities from the active scanner */}
+      <section className="overflow-hidden rounded-2xl border border-[#263852] bg-[#081321] shadow-[0_14px_40px_rgba(0,0,0,0.2)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24354D] bg-gradient-to-r from-[#14283A] via-[#0B1728] to-[#101D30] px-4 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/20 bg-emerald-400/10">
+              <Activity className="h-5 w-5 text-emerald-300" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-white">{isAr ? 'فرص السوق المكتشفة' : 'Detected Market Opportunities'} <span className="text-emerald-300">({marketOpportunities.length})</span></h3>
+              <p className="mt-1 text-[10px] text-slate-400">{isAr ? 'قراءة مباشرة من نتائج الماسح · Spot فقط · لا تنفّذ هذه البطاقات أي أوامر' : 'Live scanner results · Spot only · Informational cards, no orders are placed'}</p>
+            </div>
+          </div>
+          <button type="button" onClick={onGoToRadar} className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-400/15">
+            {isAr ? 'فتح الرادار' : 'Open Radar'}
+          </button>
+        </div>
+        {marketOpportunities.length === 0 ? (
+          <div className="px-4 py-10 text-center">
+            <LineChart className="mx-auto h-8 w-8 text-slate-600" />
+            <p className="mt-3 text-sm font-semibold text-slate-200">{isAr ? 'لا توجد نتائج فحص متاحة حالياً' : 'No scanner results available'}</p>
+            <p className="mt-1 text-[11px] text-slate-500">{isAr ? 'تحقق من اتصال السوق وحالة الماسح، ثم أعد تشغيل الفحص.' : 'Check market connectivity and scanner status, then run a new scan.'}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 xl:grid-cols-4">
+            {marketOpportunities.map((item) => {
+              const score = Math.round(item.reliabilityScore ?? item.totalScore);
+              const positive = item.priceChangePercent >= 0;
+              return (
+                <article key={item.symbol} className="relative overflow-hidden rounded-xl border border-[#2B405D] bg-gradient-to-br from-[#122139] to-[#091321] p-3">
+                  <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-base font-black text-white">{item.symbol}</div>
+                      <div className="mt-1 text-[10px] text-slate-500">{isAr ? 'ترتيب الماسح' : 'Scanner rank'} #{item.rank}</div>
+                    </div>
+                    <div className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-center">
+                      <div className="text-[9px] text-emerald-200/70">{isAr ? 'الموثوقية' : 'Reliability'}</div>
+                      <div className="font-mono text-sm font-black text-emerald-300">{score}/100</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-end justify-between gap-2">
+                    <div>
+                      <div className="text-[9px] text-slate-500">{isAr ? 'السعر الحالي' : 'Current price'}</div>
+                      <div className="mt-1 font-mono text-sm font-bold text-white">{formatPrice(item.price)} USDT</div>
+                    </div>
+                    <div className={`font-mono text-xs font-bold ${positive ? 'text-emerald-300' : 'text-rose-300'}`}>
+                      {positive ? '+' : ''}{item.priceChangePercent.toFixed(2)}%
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/[0.06] pt-2">
+                    <div><div className="text-[9px] text-slate-500">{isAr ? 'التقييم' : 'Grade'}</div><div className="mt-1 text-xs font-bold text-sky-300">{isAr ? item.gradeAr : item.gradeEn}</div></div>
+                    <div><div className="text-[9px] text-slate-500">{isAr ? 'المخاطر' : 'Risk'}</div><div className="mt-1 text-xs font-bold text-amber-300">{isAr ? item.riskLevelAr : item.riskLevelEn}</div></div>
+                    <div><div className="text-[9px] text-slate-500">{isAr ? 'قيمة التداول 24س' : '24h quote volume'}</div><div className="mt-1 truncate font-mono text-[10px] text-slate-200">${(item.quoteVolume / 1_000_000).toFixed(2)}M</div></div>
+                    <div><div className="text-[9px] text-slate-500">{isAr ? 'قوة التحليل' : 'Analysis score'}</div><div className="mt-1 font-mono text-xs font-bold text-white">{Math.round(item.totalScore)}/100</div></div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className="text-[9px] text-slate-500">{isAr ? 'آخر تحديث' : 'Updated'}: {new Date(item.updatedAt).toLocaleTimeString(isAr ? 'ar-DZ' : 'en-US')}</span>
+                    <button type="button" onClick={() => onOpenChart(item.symbol)} className="rounded-lg border border-sky-400/25 bg-sky-400/10 px-3 py-1.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/15">
+                      {isAr ? 'عرض الشارت' : 'View chart'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Header & Strict Virtual Simulation Notice */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
