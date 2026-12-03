@@ -1010,6 +1010,8 @@ export interface BacktestConfig {
 
 export interface BacktestSignalTrade {
   index: number;
+  /** Candle index at which this paper position was closed. */
+  exitIndex?: number;
   time: number;
   entryPrice: number;
   exitPrice: number;
