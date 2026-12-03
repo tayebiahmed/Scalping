@@ -7,7 +7,7 @@ function makeResult(overrides: Record<string, unknown> = {}) {
     reliabilityScore: 82,
     riskLevel: 'medium',
     quoteVolume: 25_000_000,
-    preExplosion: { dataQuality: 'complete' },
+    preExplosion: { dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 72 } },
     ignition: {
       stage: 'ignition_entry',
       alignedStrategiesCount: 3,
@@ -102,6 +102,18 @@ describe('Paper scalping timeframe selector', () => {
     }))).toBeNull();
     expect(selectBestPaperScalpingSetup(makeResult({
       ignition: { stage: 'ignition_entry', alignedStrategiesCount: 3, takerBuyPct: 56, prevTakerBuyPct: 0, tradesSurgeRatio: 0.8, spreadPct: 0.05, orderbookBuyPct: 55 },
+    }))).toBeNull();
+  });
+
+  it('requires complete closed-candle structure when the deeper layer is available', () => {
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'partial', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 80 } },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'complete', closedCandlesOnly: false, mtfMatrix: { hasConflict: false, alignmentScore: 80 } },
+    }))).toBeNull();
+    expect(selectBestPaperScalpingSetup(makeResult({
+      preExplosion: { dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: true, alignmentScore: 80 } },
     }))).toBeNull();
   });
 
