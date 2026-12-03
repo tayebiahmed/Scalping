@@ -419,6 +419,11 @@ export class ScannerRunner {
         neededTfs.add(settings.timeframes.breakout);
       }
 
+      // Paper scalping always evaluates its three supported execution horizons.
+      neededTfs.add('3m');
+      neededTfs.add('5m');
+      neededTfs.add('15m');
+
       const uniqueTfs = Array.from(neededTfs);
       const collected: UnifiedScanResult[] = [];
       const nextCandlesCache = new Map<
@@ -495,6 +500,20 @@ export class ScannerRunner {
             scalpInd,
             scalpTf
           );
+
+          const scalpingByTimeframe: Partial<Record<'3m' | '5m' | '15m', ReturnType<typeof evaluateScalping>>> = {};
+          const scalpingExplosionByTimeframe: Partial<Record<'3m' | '5m' | '15m', ReturnType<typeof evaluateScalpingExplosion>>> = {};
+          for (const paperTf of ['3m', '5m', '15m'] as const) {
+            const paperCandles = candleMap.get(paperTf);
+            const paperIndicators = indMap.get(paperTf);
+            if (!paperCandles || !paperIndicators) continue;
+            scalpingByTimeframe[paperTf] = evaluateScalping(paperIndicators, paperTf);
+            scalpingExplosionByTimeframe[paperTf] = evaluateScalpingExplosion(
+              paperCandles,
+              paperIndicators,
+              paperTf
+            );
+          }
 
           const brkTf = settings.timeframes.breakout;
           const breakout = evaluateBreakout(
@@ -637,6 +656,8 @@ export class ScannerRunner {
             preBreakout,
             momentum,
             scalping,
+            scalpingByTimeframe,
+            scalpingExplosionByTimeframe,
             breakout,
             mtf,
             ...unified,

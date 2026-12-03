@@ -5,6 +5,7 @@ import http from 'http';
 import path from 'path';
 import { buildAnalystReport } from './src/engine/analyst.ts';
 import { runBacktest } from './src/engine/backtest.ts';
+import { selectBestPaperScalpingSetup } from './src/engine/scalpingAuto.ts';
 import { buildCalibrationFromTrackedOutcomes } from './src/engine/calibration.ts';
 import { computeTrackedOutcomeStats } from './src/engine/outcomes.ts';
 import { computePaperPortfolioStats } from './src/engine/paperTrading.ts';
@@ -123,29 +124,29 @@ function isValidTimeframe(tf: string): tf is Timeframe {
      const openSymbols = new Set(portfolio.positions.filter((p) => ['open', 'tp1_partial', 'tp2_partial'].includes(p.status)).map((p) => p.symbol));
      const candidates = scannerRunner.getResults()
        .filter((r) => now - r.updatedAt <= 90_000 && !openSymbols.has(r.symbol))
-       .map((r) => {
-         const votes = [
-           { strategy: 'سكالبينغ سريع', score: r.scalpingExplosion?.score ?? 0, tf: r.scalpingExplosion?.timeframe },
-           { strategy: 'تأكيد مرتفع', score: r.preExplosion?.preExplosionScore ?? 0, tf: r.earlyDetection?.timeframe },
-           { strategy: 'اكتشاف مبكر', score: r.earlyDetection?.score ?? 0, tf: r.earlyDetection?.timeframe },
-         ].sort((a, b) => b.score - a.score);
-         return { result: r, vote: votes[0], ticker: live.get(r.symbol) };
-       })
-       .filter((x) => x.ticker && x.ticker.lastPrice > 0 && x.vote.score >= 78)
+       .map((r) => ({
+         result: r,
+         setup: selectBestPaperScalpingSetup(r),
+         ticker: live.get(r.symbol),
+       }))
+       .filter((x) => x.setup && x.ticker && x.ticker.lastPrice > 0)
        .filter((x) => (autoPaperSymbolCooldown.get(x.result.symbol) || 0) < now - 300_000)
-       .sort((a, b) => b.vote.score - a.vote.score || (b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0));
+       .sort((a, b) =>
+         (b.setup?.combinedScore ?? 0) - (a.setup?.combinedScore ?? 0) ||
+         (b.result.reliabilityScore ?? 0) - (a.result.reliabilityScore ?? 0)
+       );
      const chosen = candidates[0];
      if (!chosen) return;
      const entry = chosen.ticker!.lastPrice;
      const stopLoss = entry * (1 - portfolio.config.stopLossPct / 100);
      const target = entry * (1 + portfolio.config.targetProfitPct / 100);
-     const tf = chosen.vote.tf || '5m';
+     const tf = chosen.setup!.timeframe;
      const opened = platformStore.openPaperTrade({
        symbol: chosen.result.symbol,
        baseAsset: chosen.result.baseAsset,
        timeframe: tf,
-       stageAtEntry: `AUTO:${chosen.vote.strategy}`,
-       scoreAtEntry: chosen.vote.score,
+       stageAtEntry: `AUTO:SCALPING ${tf}`,
+       scoreAtEntry: chosen.setup!.combinedScore,
        entryPrice: entry,
        stopLoss,
        tp1: target,
