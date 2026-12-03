@@ -758,8 +758,10 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
           summary,
           record,
           sampleSufficient: summary.signalCount >= 30,
-          winningTrades: summary.trades.filter((trade) => trade.netReturnPct > 0).sort((a, b) => b.netReturnPct - a.netReturnPct).slice(0, 12),
+          winningTrades: summary.trades.filter((trade) => trade.netReturnPct > 0).sort((a, b) => b.netReturnPct - a.netReturnPct).slice(0, 5),
           winningTradesCount: summary.trades.filter((trade) => trade.netReturnPct > 0).length,
+          losingTrades: summary.trades.filter((trade) => trade.netReturnPct <= 0).sort((a, b) => a.netReturnPct - b.netReturnPct).slice(0, 5),
+          losingTradesCount: summary.trades.filter((trade) => trade.netReturnPct <= 0).length,
         };
       }));
 
