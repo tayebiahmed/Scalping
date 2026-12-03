@@ -901,7 +901,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className="group relative cursor-pointer overflow-hidden rounded-[1.35rem] bg-[linear-gradient(145deg,rgba(18,27,52,0.98),rgba(8,13,29,0.98))] border border-[#344568] hover:border-emerald-400/60 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_18px_48px_rgba(0,0,0,0.34)] hover:shadow-[0_20px_56px_rgba(56,214,197,0.16)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-emerald-400/50 before:to-transparent"
+        className="group relative cursor-pointer overflow-hidden rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(56,214,197,0.13),transparent_42%),linear-gradient(145deg,#172442,#090F20)] border border-[#3A4D76] hover:border-[#5CE6D6]/75 transition-all duration-300 p-4 sm:p-5 space-y-4 shadow-[0_18px_48px_rgba(0,0,0,0.34)] hover:shadow-[0_20px_56px_rgba(56,214,197,0.16)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-[#5CE6D6]/70 before:to-transparent"
       >
         {/* Top Row: Coin + Title + Stage Tag */}
         <div className="relative flex flex-wrap items-center justify-between gap-3">
