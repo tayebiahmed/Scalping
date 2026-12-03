@@ -585,10 +585,24 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <span>{isAr ? 'حد الخسارة %' : 'Stop loss %'}</span>
               <input type="number" min={0.1} max={15} step={0.1} value={stopDraft} onChange={(e) => setStopDraft(Number(e.target.value))} onBlur={() => onUpdateConfig({ stopLossPct: Math.max(0.1, Math.min(15, stopDraft || 1.5)) })} className="mt-1 w-full bg-transparent font-mono font-bold text-rose-300 outline-none" />
             </label>
-            <label className="rounded-lg bg-[#060A13] border border-[#1E2D47] px-3 py-2 text-xs text-slate-400 flex items-center gap-2">
-              <input type="checkbox" checked={portfolio.config.autoTradingEnabled ?? false} onChange={(e) => onUpdateConfig({ autoTradingEnabled: e.target.checked })} className="accent-emerald-400" />
-              <span className="font-bold text-white">{isAr ? 'تشغيل المحاكاة الآلية' : 'Enable auto simulation'}</span>
-            </label>
+            <button
+              type="button"
+              onClick={() => onUpdateConfig({ autoTradingEnabled: !(portfolio.config.autoTradingEnabled ?? false) })}
+              className={`min-h-[76px] rounded-xl border px-4 py-3 text-sm font-extrabold transition-all flex flex-col items-center justify-center gap-2 ${portfolio.config.autoTradingEnabled ? 'border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25' : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'}`}
+              aria-pressed={portfolio.config.autoTradingEnabled ?? false}
+            >
+              <span className="flex items-center gap-2">
+                <span className={`h-2.5 w-2.5 rounded-full ${portfolio.config.autoTradingEnabled ? 'bg-rose-400 animate-pulse' : 'bg-emerald-400'}`} />
+                {portfolio.config.autoTradingEnabled
+                  ? (isAr ? 'إيقاف التداول الآلي الافتراضي' : 'Stop Auto Paper Trading')
+                  : (isAr ? 'بدء التداول الآلي الافتراضي' : 'Start Auto Paper Trading')}
+              </span>
+              <span className="text-[10px] font-medium opacity-80">
+                {portfolio.config.autoTradingEnabled
+                  ? (isAr ? 'النظام يعمل · ينتظر الفرص المؤهلة' : 'Running · waiting for qualified setups')
+                  : (isAr ? 'متوقف · اضغط لبدء البحث والدخول الافتراضي' : 'Stopped · start scanning and virtual entries')}
+              </span>
+            </button>
           </div>
           <p className="text-[11px] text-amber-200">{isAr ? 'يفتح النظام محاكاة فقط عند توافق شروط السكالبينج القوية على فريم 3m أو 5m أو 15m، وبعد اجتياز فلاتر الجودة والمخاطر. لا توجد أرباح مضمونة.' : 'Opens virtual scalping simulations only on 3m, 5m, or 15m after strict quality and risk filters. Results are not guaranteed.'}</p>
         </div>
