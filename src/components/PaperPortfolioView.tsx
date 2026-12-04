@@ -49,6 +49,9 @@ export interface PaperAutoTradingStatus {
   enabled: boolean;
   executionMode?: PaperExecutionMode;
   dailyLossTriggered?: boolean;
+  insufficientFunds?: boolean;
+  availableUsdt?: number;
+  requiredUsdt?: number;
   scannedResults: number;
   strategyQualified: number;
   freshTickers: number;
@@ -979,6 +982,23 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       ? 'التداول الآلي في وضع الاستعداد'
                       : 'Auto-trading on standby'}
                 </p>
+                {!isLiveMode && autoTradingStatus?.insufficientFunds && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200"
+                  >
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span>
+                      {isAr ? 'متوقف مؤقتاً — رصيد USDT الافتراضي غير كافٍ' : 'Paused — insufficient virtual USDT balance'}
+                    </span>
+                    <span className="font-mono tabular-nums text-amber-100/90">
+                      {isAr ? 'المتاح' : 'Available'}: ${(autoTradingStatus.availableUsdt ?? stats.cashBalanceUsd).toFixed(2)}
+                      {' · '}
+                      {isAr ? 'المطلوب' : 'Required'}: ${(autoTradingStatus.requiredUsdt ?? 0).toFixed(2)}
+                    </span>
+                  </div>
+                )}
               </div>
               <span className="font-mono text-xs tabular-nums text-slate-400">
                 {isAr
