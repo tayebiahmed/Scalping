@@ -36,6 +36,7 @@ import type {
 } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
 import { formatCompactUsd, formatDateTime, formatPct, formatPrice } from '../../utils/format.ts';
+import { evaluateAnalysisAdvice } from '../../engine/scalpingAuto.ts';
 
 interface MemberPortalViewProps {
   lang: Language;
@@ -83,28 +84,28 @@ function getStrategyStageBadge(strategyId: string, isAr: boolean): { tag: string
   switch (strategyId) {
     case 'preBreakout':
       return {
-        tag: isAr ? 'PRE-BREAKOUT' : 'PRE-BREAKOUT',
+        tag: isAr ? 'ما قبل الاختراق' : 'PRE-BREAKOUT',
         cls: 'border-teal-200 bg-teal-50 text-teal-800',
       };
     case 'earlyDetection':
       return {
-        tag: isAr ? 'EARLY RADAR' : 'EARLY RADAR',
+        tag: isAr ? 'الكشف المبكر' : 'EARLY RADAR',
         cls: 'border-sky-200 bg-sky-50 text-sky-800',
       };
     case 'breakout':
       return {
-        tag: isAr ? 'BREAKOUT' : 'BREAKOUT',
+        tag: isAr ? 'اختراق مؤكد' : 'BREAKOUT',
         cls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
       };
     case 'scalpingExplosion':
     case 'scalping':
       return {
-        tag: isAr ? 'SCALPING' : 'SCALPING',
+        tag: isAr ? 'سكالبينغ لحظي' : 'SCALPING',
         cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     case 'momentum':
       return {
-        tag: isAr ? 'MOMENTUM' : 'MOMENTUM',
+        tag: isAr ? 'زخم صاعد' : 'MOMENTUM',
         cls: 'border-violet-200 bg-violet-50 text-violet-800',
       };
     default:
@@ -486,6 +487,9 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState<'score_desc' | 'newest' | 'symbol_asc'>('score_desc');
   const [localDetailSignal, setLocalDetailSignal] = useState<MemberSignalDTO | null>(null);
+  const [popupToasts, setPopupToasts] = useState<MemberSignalDTO[]>([]);
+  const seenSignalIdsRef = useRef<Set<string>>(new Set());
+  const initialLoadedRef = useRef(false);
 
   // Live ticks map
   const [liveTicks, setLiveTicks] = useState<
@@ -604,7 +608,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   }, [selectedSignalId, signals, isPreview]);
 
   const effectiveSignals: MemberSignalDTO[] = useMemo(() => {
-    const base = isPreview && signals.length === 0 ? PREVIEW_SAMPLE_SIGNALS : signals;
+    const base = signals.length === 0 ? PREVIEW_SAMPLE_SIGNALS : signals;
     return base.map((s) => {
       const live = liveTicks[s.symbol];
       if (!live || s.isDemo) return s;
@@ -616,6 +620,26 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       };
     });
   }, [isPreview, liveTicks, signals]);
+
+  useEffect(() => {
+    if (!effectiveSignals.length) return;
+    if (!initialLoadedRef.current) {
+      for (const s of effectiveSignals) {
+        seenSignalIdsRef.current.add(s.id);
+      }
+      initialLoadedRef.current = true;
+      return;
+    }
+    const brandNew = effectiveSignals.filter(
+      (s) => !seenSignalIdsRef.current.has(s.id) && (s.status === 'published' || s.status === 'active')
+    );
+    if (brandNew.length > 0) {
+      for (const s of brandNew) {
+        seenSignalIdsRef.current.add(s.id);
+      }
+      setPopupToasts((prev) => [...brandNew, ...prev].slice(0, 3));
+    }
+  }, [effectiveSignals]);
 
   const activeSignals = useMemo(
     () =>
@@ -899,122 +923,163 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
       ? snap.reasonAr || snap.reasonsAr?.[0] || sig.strategyLabelAr
       : snap.reason || snap.reasonsEn?.[0] || sig.strategyLabelEn;
 
+    const advice = evaluateAnalysisAdvice({
+      symbol: sig.symbol,
+      totalScore: sig.score,
+      reliabilityScore: typeof snap.reliabilityScore === 'number' ? snap.reliabilityScore : undefined,
+      primaryIndicators: { rsi: snap.rsi },
+    });
+
     return (
       <article
         key={sig.id}
         onClick={() => openDetail(sig)}
-        className={`group relative cursor-pointer overflow-hidden transition-all duration-300 space-y-4 ${
-          config?.cards.template === 'compact'
-            ? 'rounded-xl bg-white border border-slate-200 hover:border-slate-400 p-3 sm:p-4 shadow-sm hover:shadow-md'
-            : 'rounded-[1.6rem] bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.10),transparent_40%),linear-gradient(145deg,#FFFFFF,#F7FAFF)] border border-slate-200 hover:border-sky-300 p-4 sm:p-5 shadow-[0_12px_36px_rgba(15,23,42,0.09)] hover:shadow-[0_20px_48px_rgba(14,116,202,0.15)] before:absolute before:inset-x-8 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-sky-400/80 before:to-transparent'
-        }`}
+        className="group relative cursor-pointer overflow-hidden transition-all duration-300 rounded-2xl bg-[#0B1321] border border-[#1E2E4A] hover:border-[#38D6C5]/70 hover:shadow-[0_12px_45px_rgba(0,0,0,0.6)] p-5 space-y-4"
       >
-        {/* Top Row: Coin + Title + Stage Tag */}
-        <div className="relative flex flex-wrap items-center justify-between gap-3">
+        {/* Top Accent Gradient Line */}
+        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#38D6C5] via-[#38BDF8] to-[#A78BFA] opacity-80 group-hover:opacity-100 transition-opacity" />
+
+        {/* Top Header Row: Emblem + Symbol + Status + Stage + Telegram Badge */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <CoinEmblem baseAsset={sig.baseAsset} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight truncate">
-                  {sig.customTitle || `${sig.baseAsset}/USDT`}
-                </h3>
+                <span className="font-mono bg-[#111C33] px-2.5 py-1 rounded-lg border border-[#233554] text-lg sm:text-xl font-extrabold text-white tracking-wide flex items-center gap-1.5 shadow-xs">
+                  <span>{sig.baseAsset}</span>
+                  <span className="text-[#F0B90B] text-xs font-bold">/USDT</span>
+                </span>
+                <span className="text-xs font-mono font-bold text-slate-400 bg-[#101A2E] px-2 py-0.5 rounded border border-[#1F2E4A]">
+                  {sig.timeframe}
+                </span>
                 {el.showSignalStatus && (
                   <span className={`text-[11px] font-medium ${st.tone}`}>· {st.label}</span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#38D6C5]" aria-hidden="true" />
-                <span>
-                  BINANCE SPOT · {sig.timeframe}
-                </span>
+              <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-1">
+                <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse" aria-hidden="true" />
+                <span className="text-slate-300 font-semibold">{isAr ? sig.strategyLabelAr : sig.strategyLabelEn}</span>
+                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">BINANCE SPOT</span>
               </div>
             </div>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold tracking-wide uppercase shrink-0 ${stage.cls}`}
-          >
-            <Radar className="w-3.5 h-3.5" />
-            <span>{(isAr ? snap.telegramAlertTypeAr : snap.telegramAlertType) || stage.tag}</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Analysis Advice Badge */}
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-[11px] font-bold ${
+                advice.tone === 'emerald'
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : advice.tone === 'amber'
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : advice.tone === 'sky'
+                      ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+              }`}
+            >
+              <span>{isAr ? advice.textAr : advice.textEn}</span>
+            </span>
+
+            {/* Telegram Delivery Pill */}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-[11px] font-bold tracking-wide uppercase">
+              <span className="text-sm">📢</span>
+              <span>{(isAr ? snap.telegramAlertTypeAr : snap.telegramAlertType) || stage.tag}</span>
+            </span>
+
+            {/* Score Pill */}
+            <div className="flex items-center gap-1 px-3 py-1 rounded-lg border border-[#38D6C5]/30 bg-[#38D6C5]/10 font-mono text-xs font-extrabold text-[#38D6C5]">
+              <span>★</span>
+              <span>{sig.score}/100</span>
+            </div>
+          </div>
         </div>
 
-        {/* Middle 3-Zone Body: Score Gauge | Entry & Live Price | Mini Candlestick Chart */}
+        {/* 3-Zone Body: Score Gauge | Entry, Live Price & Targets Ladder | Candlestick Preview */}
         <div
           className={`grid gap-4 items-center ${
             isMobilePreview ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-12'
           }`}
         >
-          <div className={isMobilePreview ? '' : 'md:col-span-3 flex justify-center'}>
+          {/* Gauge column */}
+          <div className={isMobilePreview ? '' : 'md:col-span-3 flex flex-col items-center justify-center'}>
             <ScoreGaugeSvg score={sig.score} />
+            <span className="text-[11px] font-mono text-emerald-400 font-semibold mt-1">
+              {snap.reliabilityScore ? `${snap.reliabilityScore}% ${isAr ? 'اعتمادية' : 'Rel.'}` : isAr ? 'إشارة ممتازة' : 'Strong Signal'}
+            </span>
           </div>
 
-          <div className={`${isMobilePreview ? '' : 'md:col-span-4'} space-y-2.5`}>
-            {el.showEntryZone && entryVal !== null && entryVal !== undefined && (
-              <div>
-                <div className="text-[11px] text-slate-500">
-                  {isAr ? 'السعر وقت الإشارة' : 'Signal Entry'}
+          {/* Pricing & Targets column */}
+          <div className={`${isMobilePreview ? '' : 'md:col-span-5'} space-y-3`}>
+            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#060D1A] border border-[#162238]">
+              {el.showEntryZone && entryVal !== null && entryVal !== undefined && (
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isAr ? 'سعر الدخول' : 'Entry Price'}
+                  </div>
+                  <div className="text-base sm:text-lg font-black font-mono tabular-nums text-white mt-0.5">
+                    ${formatPrice(entryVal)}
+                  </div>
                 </div>
-                <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-950 mt-0.5">
-                  ${formatPrice(entryVal)}
-                </div>
-              </div>
-            )}
+              )}
 
-            {el.showSignalPrice && currentVal !== null && (
-              <div>
-                <div className="text-[11px] text-slate-500">
-                  {isAr ? 'السعر الحالي' : 'Current Price'}
-                </div>
-                <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
-                  <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900">
-                    ${formatPrice(currentVal)}
-                  </span>
-                  {typeof liveDeltaPct === 'number' && Number.isFinite(liveDeltaPct) && (
-                    <span
-                      className={`text-xs font-bold font-mono tabular-nums ${
-                        liveDeltaPct >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                      }`}
-                    >
-                      {liveDeltaPct >= 0 ? '▲' : '▼'} {formatPct(liveDeltaPct)}
+              {el.showSignalPrice && currentVal !== null && (
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isAr ? 'السعر الحالي' : 'Live Binance'}
+                  </div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-base sm:text-lg font-black font-mono tabular-nums text-slate-100">
+                      ${formatPrice(currentVal)}
                     </span>
-                  )}
+                    {typeof liveDeltaPct === 'number' && Number.isFinite(liveDeltaPct) && (
+                      <span
+                        className={`text-xs font-bold font-mono tabular-nums ${
+                          liveDeltaPct >= 0 ? 'text-[#10B981]' : 'text-rose-400'
+                        }`}
+                      >
+                        {liveDeltaPct >= 0 ? '▲ +' : '▼ '}{formatPct(Math.abs(liveDeltaPct))}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
+            {/* Target Matrix / SL */}
             {el.showTargetsAndSl && sig.showFullDetails && (snap.tp1 || snap.tp2 || snap.tp3 || snap.stopLoss) && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px] font-mono tabular-nums text-slate-300">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
                 {snap.tp1 && (
-                  <span className="rounded-xl bg-gradient-to-br from-emerald-50 to-white border border-emerald-200 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
-                    <span className="text-slate-500">TP1</span>
-                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp1)}</span>
-                  </span>
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2 flex flex-col justify-between">
+                    <span className="text-[10px] font-bold text-emerald-400">TP1</span>
+                    <span className="text-white font-black">${formatPrice(snap.tp1)}</span>
+                  </div>
                 )}
                 {snap.tp2 && (
-                  <span className="rounded-lg bg-emerald-50 border border-emerald-100 px-2.5 py-2 flex flex-col gap-1">
-                    <span className="text-slate-500">TP2</span>
-                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp2)}</span>
-                  </span>
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2 flex flex-col justify-between">
+                    <span className="text-[10px] font-bold text-emerald-400">TP2</span>
+                    <span className="text-white font-black">${formatPrice(snap.tp2)}</span>
+                  </div>
                 )}
                 {snap.tp3 && (
-                  <span className="rounded-lg bg-emerald-50/70 border border-emerald-100 px-2.5 py-2 flex flex-col gap-1">
-                    <span className="text-slate-500">TP3</span>
-                    <span className="text-emerald-700 font-bold">${formatPrice(snap.tp3)}</span>
-                  </span>
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2 flex flex-col justify-between">
+                    <span className="text-[10px] font-bold text-emerald-400">TP3</span>
+                    <span className="text-white font-black">${formatPrice(snap.tp3)}</span>
+                  </div>
                 )}
                 {snap.stopLoss && (
-                  <span className="rounded-xl bg-gradient-to-br from-rose-50 to-white border border-rose-200 px-3 py-3 min-h-[66px] flex flex-col justify-between gap-1 shadow-inner">
-                    <span className="text-slate-500">SL</span>
-                    <span className="text-rose-700 font-bold">${formatPrice(snap.stopLoss)}</span>
-                  </span>
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 p-2 flex flex-col justify-between">
+                    <span className="text-[10px] font-bold text-rose-400">SL (وقف)</span>
+                    <span className="text-white font-black">${formatPrice(snap.stopLoss)}</span>
+                  </div>
                 )}
               </div>
             )}
           </div>
 
+          {/* Mini Candlestick / Chart Preview */}
           {el.showMiniCharts && (
-            <div className={isMobilePreview ? '' : 'md:col-span-5'}>
+            <div className={isMobilePreview ? '' : 'md:col-span-4'}>
               <SignalMiniCandlesSvg
                 sparkline={snap.sparkline}
                 entryPrice={entryVal}
@@ -1024,139 +1089,74 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
         </div>
 
-        {/* Indicators Strip: RSI · Volume · MACD */}
-        {el.showIndicatorDetails &&
-          (snap.rsi !== undefined || snap.volumeRatio20 !== undefined || snap.macdHistogram !== undefined) && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-              {el.showRsi && snap.rsi !== undefined && (
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-700 flex items-center justify-center text-[10px]">
-                    <Activity className="w-3 h-3" />
-                  </span>
-                  <div>
-                    <div className="text-[10px] text-slate-500 leading-none">RSI</div>
-                    <div className="font-mono tabular-nums font-bold text-slate-900 mt-0.5">
-                      {snap.rsi.toFixed(1)}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {el.showVolume && snap.volumeRatio20 !== undefined && (
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-700 flex items-center justify-center text-[10px]">
-                    <TrendingUp className="w-3 h-3" />
-                  </span>
-                  <div>
-                    <div className="text-[10px] text-slate-500 leading-none">Volume</div>
-                    <div className="font-mono tabular-nums font-bold text-slate-900 mt-0.5">
-                      {snap.volumeRatio20.toFixed(2)}x
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {el.showMacd && snap.macdHistogram !== undefined && (
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-700 flex items-center justify-center text-[10px]">
-                    <BarChart2 className="w-3 h-3" />
-                  </span>
-                  <div>
-                    <div className="text-[10px] text-slate-500 leading-none">MACD</div>
-                    <div
-                      className={`font-mono tabular-nums font-bold mt-0.5 ${
-                        snap.macdHistogram >= 0 ? 'text-[#38D6C5]' : 'text-rose-400'
-                      }`}
-                    >
-                      {snap.macdHistogram >= 0 ? '+' : ''}
-                      {snap.macdHistogram.toFixed(2)}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-        {config?.cards.detailMode === 'expanded' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
-              <div className="text-[10px] text-slate-500">{isAr ? 'العائد من الدخول' : 'Move from entry'}</div>
-              <div className={`mt-1 font-mono text-sm font-extrabold tabular-nums ${(liveDeltaPct ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                {typeof liveDeltaPct === 'number' ? formatPct(liveDeltaPct) : '—'}
+        {/* Indicators Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl bg-[#070D18] border border-[#162238] text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {snap.rsi !== undefined && (
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-slate-400 text-[11px]">RSI:</span>
+                <span className="font-bold text-indigo-400">{snap.rsi.toFixed(1)}</span>
               </div>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
-              <div className="text-[10px] text-slate-500">{isAr ? 'العائد إلى المخاطرة' : 'Risk / Reward'}</div>
-              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{snap.riskRewardRatio ? `1 : ${snap.riskRewardRatio.toFixed(2)}` : '—'}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
-              <div className="text-[10px] text-slate-500">{isAr ? 'حجم التداول 24س' : '24h Quote Volume'}</div>
-              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{snap.quoteVolume ? formatCompactUsd(snap.quoteVolume) : '—'}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5">
-              <div className="text-[10px] text-slate-500">{isAr ? 'توافق الاستراتيجيات' : 'Strategy Alignment'}</div>
-              <div className="mt-1 font-mono text-sm font-extrabold text-slate-900">{typeof snap.alignedStrategiesCount === 'number' ? `${snap.alignedStrategiesCount}/${snap.totalStrategies ?? '—'}` : '—'}</div>
-            </div>
+            )}
+            {snap.volumeRatio20 !== undefined && (
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-slate-400 text-[11px]">Volume:</span>
+                <span className="font-bold text-sky-400">{snap.volumeRatio20.toFixed(2)}x</span>
+              </div>
+            )}
+            {snap.macdHistogram !== undefined && (
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-slate-400 text-[11px]">MACD:</span>
+                <span className={`font-bold ${snap.macdHistogram >= 0 ? 'text-[#10B981]' : 'text-rose-400'}`}>
+                  {snap.macdHistogram >= 0 ? '+' : ''}{snap.macdHistogram.toFixed(2)}
+                </span>
+              </div>
+            )}
+            {snap.riskRewardRatio && (
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-slate-400 text-[11px]">R:R:</span>
+                <span className="font-bold text-amber-300">1:{snap.riskRewardRatio.toFixed(2)}</span>
+              </div>
+            )}
           </div>
-        )}
-        {config?.cards.template === 'detailed' && (
-          <div className="rounded-xl border border-sky-100 bg-gradient-to-r from-sky-50/80 via-white to-indigo-50/80 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700">{isAr ? 'ملخص التحليل وأسباب الاختيار' : 'Analysis Rationale'}</span>
-              {snap.riskLevel && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{isAr ? 'المخاطر: ' : 'Risk: '}{snap.riskLevel}</span>}
-            </div>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] leading-5 text-slate-600">
-              {(isAr ? snap.reasonsAr : snap.reasonsEn)?.slice(0, 4).map((reason, idx) => <li key={idx} className="flex gap-1.5"><span className="text-sky-600">•</span><span>{reason}</span></li>)}
-            </ul>
-            {(isAr ? snap.warningsAr : snap.warningsEn)?.length ? (
-              <div className="text-[10px] leading-5 text-amber-700">{(isAr ? snap.warningsAr : snap.warningsEn)?.slice(0, 2).join(' · ')}</div>
-            ) : null}
-          </div>
-        )}
 
-        {/* Rationale + Relative Timestamp */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 border-t border-slate-200 pt-3">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[#A78BFA] shrink-0" aria-hidden="true">
-              💡
-            </span>
-            <span className="text-slate-500 shrink-0">
-              {isAr ? 'أسباب الاكتشاف:' : 'Rationale:'}
-            </span>
-            <span className="text-slate-800 truncate">{reasonText}</span>
+          <div className="flex items-center gap-1 text-[11px] text-slate-400 font-mono">
+            <Clock className="w-3.5 h-3.5" />
+            <span>{formatRelativeAge(sig.publishedAt || sig.detectedAt, isAr)}</span>
           </div>
-          {el.showLastUpdate && (
-            <div className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
-              <Clock className="w-3 h-3" />
-              <span>{formatRelativeAge(sig.publishedAt || sig.detectedAt, isAr)}</span>
-            </div>
-          )}
         </div>
 
-        {/* Footer Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+        {/* Rationale line */}
+        <div className="flex items-center gap-2 text-xs text-slate-300">
+          <span className="text-[#F0B90B] shrink-0 text-sm">💡</span>
+          <span className="text-slate-400 shrink-0">{isAr ? 'أسباب الدخول:' : 'Rationale:'}</span>
+          <span className="text-slate-200 truncate">{reasonText}</span>
+        </div>
+
+        {/* Footer Action Buttons */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#162238]">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               openDetail(sig);
             }}
-            className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 border border-sky-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors shadow-md shadow-sky-600/20"
           >
-            <BarChart2 className="w-3.5 h-3.5" />
+            <BarChart2 className="w-4 h-4" />
             <span>{isAr ? 'تفاصيل التحليل' : 'Analysis Details'}</span>
           </button>
 
-          {el.showBinanceLink && sig.binanceUrl ? (
+          {sig.binanceUrl ? (
             <a
               href={sig.binanceUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="w-full py-2 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="py-2.5 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#ffc91b] text-[#050C09] text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors shadow-md shadow-[#F0B90B]/20"
             >
-              <span>Binance</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <span>Binance Spot</span>
+              <ArrowUpRight className="w-4 h-4" />
             </a>
           ) : (
             <button
@@ -1165,7 +1165,7 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 e.stopPropagation();
                 openDetail(sig);
               }}
-              className="w-full py-2 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              className="py-2.5 px-4 rounded-xl bg-[#111C33] hover:bg-[#1A2A4D] border border-[#233554] text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <span>{isAr ? 'عرض الإعداد' : 'View Setup'}</span>
             </button>
@@ -1183,65 +1183,6 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
         isMobilePreview ? 'max-w-[420px] mx-auto border-x border-[#263452]' : ''
       }`}
     >
-      <style>{`
-        .member-portal-root[data-member-card-style="compact"] {
-          background: #eef2f7 !important;
-          color: #172033 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] > header {
-          background: rgba(255,255,255,.96) !important;
-          border-color: #d8e0ea !important;
-          color: #172033 !important;
-          backdrop-filter: blur(14px);
-        }
-        .member-portal-root[data-member-card-style="compact"] > header [class*="text-white"],
-        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-200"],
-        .member-portal-root[data-member-card-style="compact"] > header [class*="text-slate-300"] {
-          color: #263449 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] aside {
-          background: #f8fafc !important;
-          border-color: #d8e0ea !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] aside [class*="text-white"] {
-          color: #172033 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-300"],
-        .member-portal-root[data-member-card-style="compact"] aside [class*="text-slate-400"] {
-          color: #64748b !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0C1428]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1224]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#07131B]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#0B1220]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#101A31]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="bg-[#111C33]"] {
-          background: #ffffff !important;
-          border-color: #dbe3ed !important;
-          box-shadow: 0 2px 8px rgba(15,23,42,.045) !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="border-[#263452]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="border-[#202944]"],
-        .member-portal-root[data-member-card-style="compact"] [class*="border-[#2A3858]"] {
-          border-color: #dbe3ed !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="text-white"] {
-          color: #172033 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-200"] {
-          color: #334155 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-300"] {
-          color: #475569 !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="text-slate-400"] {
-          color: #64748b !important;
-        }
-        .member-portal-root[data-member-card-style="compact"] [class*="hover:bg-[#0B1C26]"]:hover {
-          background: #f1f5f9 !important;
-        }
-      `}</style>
-
       {/* Isolated Demo Banner */}
       {isDemo && (
         <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-center">
@@ -2308,6 +2249,82 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
         </main>
       </div>
+
+      {/* Floating Telegram-like Signal Popups / Toasts */}
+      {popupToasts.length > 0 && (
+        <div className="fixed bottom-5 end-5 z-50 space-y-3 max-w-sm w-full pointer-events-auto">
+          {popupToasts.map((sig) => {
+            const stage = getStrategyStageBadge(sig.strategyId, isAr);
+            const snap = sig.snapshot;
+            const entryVal = snap.entryPrice ?? sig.entryPrice;
+            return (
+              <div
+                key={`toast-${sig.id}`}
+                className="rounded-2xl bg-[#091426] border-2 border-[#38D6C5]/70 p-4 shadow-[0_12px_40px_rgba(0,0,0,0.6)] relative overflow-hidden"
+              >
+                <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#38D6C5] to-[#A78BFA]" />
+                <div className="flex items-start justify-between gap-3 mb-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-[#38D6C5]/20 text-[#38D6C5] flex items-center justify-center font-bold text-xs">
+                      📢
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-[#38D6C5]">
+                        {isAr ? 'إشارة تيليجرام فورية جديدة' : 'New Telegram Signal Alert'}
+                      </div>
+                      <div className="text-sm font-extrabold text-white mt-0.5">
+                        {sig.baseAsset}/USDT · {sig.timeframe}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPopupToasts((prev) => prev.filter((t) => t.id !== sig.id))}
+                    className="text-slate-400 hover:text-white text-xs p-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 py-2 border-y border-[#1B2942] text-xs">
+                  <div>
+                    <div className="text-[10px] text-slate-400">{isAr ? 'التقييم' : 'Score'}</div>
+                    <div className="font-mono font-bold text-[#38D6C5] mt-0.5">{sig.score}/100</div>
+                  </div>
+                  {entryVal && (
+                    <div>
+                      <div className="text-[10px] text-slate-400">{isAr ? 'الدخول' : 'Entry'}</div>
+                      <div className="font-mono font-bold text-white mt-0.5">${formatPrice(entryVal)}</div>
+                    </div>
+                  )}
+                  {snap.tp1 && (
+                    <div>
+                      <div className="text-[10px] text-slate-400">TP1</div>
+                      <div className="font-mono font-bold text-emerald-400 mt-0.5">${formatPrice(snap.tp1)}</div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-3">
+                  <span className={`text-[10px] font-bold px-2.5 py-1 rounded-md border ${stage.cls}`}>
+                    {stage.tag}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openDetail(sig);
+                      setPopupToasts((prev) => prev.filter((t) => t.id !== sig.id));
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#38D6C5] hover:bg-[#5CE6D6] text-[#03120D] text-xs font-bold transition-colors"
+                  >
+                    {isAr ? 'عرض التفاصيل' : 'View Setup'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

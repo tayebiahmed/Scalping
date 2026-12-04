@@ -561,6 +561,7 @@ export interface UnifiedScanResult {
   baseAsset: string;
   rank: number;
   price: number;
+  entryPrice?: number;
   priceChangePercent: number;
   quoteVolume: number;
   volume24h: number;
@@ -627,6 +628,7 @@ export interface ScannerSettings {
   primaryTimeframe?: Timeframe;
   earlyOpportunityPriority?: boolean;
   btcGuardEnabled?: boolean;
+  enableUnusualVolumeTelegram?: boolean;
   preExplosionWeights?: PreExplosionWeights;
   enabledStrategies: Record<StrategyId, boolean>;
   timeframes: {
@@ -1272,6 +1274,39 @@ export interface PaperStrategyOpportunity {
   eligibilityReasonAr: string;
   eligibilityReasonEn: string;
   eligibilityState: 'ready' | 'open' | 'cooldown' | 'filtered';
+  filterCategory?:
+    | 'btc_guard'
+    | 'liquidity'
+    | 'risk'
+    | 'chasing'
+    | 'divergence_trap'
+    | 'confluence'
+    | 'mtf'
+    | 'chop'
+    | 'net_rr'
+    | 'score'
+    | 'spread'
+    | 'cooldown'
+    | 'open';
+}
+
+export interface SuggestedScalpCoin {
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  price: number;
+  entryPrice?: number;
+  priceChangePercent: number;
+  quoteVolume: number;
+  scalpScore: number;
+  takerBuyPct: number;
+  volumeSurgeRatio: number;
+  rsi: number;
+  atrPct: number;
+  spreadPct: number | null;
+  suggestedProfitPct: number;
+  readinessAr: string;
+  readinessEn: string;
 }
 
 export interface PaperPortfolioConfig {
@@ -1279,6 +1314,7 @@ export interface PaperPortfolioConfig {
   positionSizePct: number;
   positionSizeUsd: number;
   targetProfitPct: number;
+  stopLossEnabled?: boolean;
   stopLossPct: number;
   autoTradingEnabled: boolean;
   executionMode?: PaperExecutionMode;
@@ -1289,6 +1325,28 @@ export interface PaperPortfolioConfig {
   feePct: number;
   maxOpenPositions: number;
   autoEnterPreBreakout: boolean;
+  trailingStopEnabled?: boolean;
+  respectBtcGuard?: boolean;
+  useAdaptiveTargets?: boolean;
+  lossCooldownMinutes?: number;
+  pinnedScalpEnabled?: boolean;
+  pinnedScalpSymbol?: string;
+  pinnedScalpProfitPct?: number;
+  pinnedScalpAutoRotate?: boolean;
+  intelligentRotationEnabled?: boolean;
+  targetMode?: 'technical' | 'percentage';
+}
+
+export interface IntelligentRotationLog {
+  id: string;
+  timestamp: number;
+  previousAsset: string;
+  newAsset: string | null;
+  profitTargetPct: number;
+  realizedPnlUsd?: number;
+  candidateScore: number | null;
+  selectionReason: string;
+  status: 'rotated' | 'waiting_valid_opportunity';
 }
 
 export interface PaperPortfolioState {
@@ -1297,6 +1355,7 @@ export interface PaperPortfolioState {
   positions: PaperTradePosition[];
   equityHistory: Array<{ ts: number; equityUsd: number }>;
   updatedAt: number;
+  rotationLogs?: IntelligentRotationLog[];
 }
 
 export interface PaperStrategyBreakdownItem {

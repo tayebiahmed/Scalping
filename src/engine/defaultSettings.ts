@@ -89,6 +89,7 @@ export function createDefaultSettings(): ScannerSettings {
     primaryTimeframe: '1h',
     earlyOpportunityPriority: true,
     btcGuardEnabled: true,
+    enableUnusualVolumeTelegram: true,
     preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
     enabledStrategies: { ...DEFAULT_ENABLED_STRATEGIES },
     timeframes: {

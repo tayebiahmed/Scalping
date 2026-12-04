@@ -39,6 +39,11 @@ export interface PersistedState {
     lastError: string | null;
   };
   telegramBotToken?: string;
+  binanceCredentials?: {
+    apiKey: string;
+    apiSecret: string;
+    testnet: boolean;
+  };
   schedulerPaused: boolean;
 }
 
@@ -47,6 +52,13 @@ export function maskTelegramToken(token: string | undefined): string | null {
   if (!clean) return null;
   if (clean.length <= 12) return '****';
   return `${clean.slice(0, 6)}***...${clean.slice(-4)}`;
+}
+
+export function maskBinanceKey(key: string | undefined): string | null {
+  const clean = key?.trim();
+  if (!clean) return null;
+  if (clean.length <= 8) return '****';
+  return `${clean.slice(0, 4)}...${clean.slice(-4)}`;
 }
 
 function normalizeRecipientsList(raw: unknown): TelegramRecipient[] {
@@ -163,6 +175,10 @@ export class StateStorage {
             ...defaults.settings,
             ...(parsed.settings || {}),
             btcGuardEnabled: parsed.settings?.btcGuardEnabled ?? true,
+            enableUnusualVolumeTelegram:
+              typeof parsed.settings?.enableUnusualVolumeTelegram === 'boolean'
+                ? parsed.settings.enableUnusualVolumeTelegram
+                : true,
             preExplosionWeights: {
               ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
               ...(parsed.settings?.preExplosionWeights || {}),
@@ -244,6 +260,10 @@ export class StateStorage {
         patch.btcGuardEnabled !== undefined
           ? patch.btcGuardEnabled
           : (cur.btcGuardEnabled ?? true),
+      enableUnusualVolumeTelegram:
+        patch.enableUnusualVolumeTelegram !== undefined
+          ? Boolean(patch.enableUnusualVolumeTelegram)
+          : (cur.enableUnusualVolumeTelegram ?? true),
       preExplosionWeights: {
         ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
         ...(cur.preExplosionWeights || {}),
@@ -331,6 +351,65 @@ export class StateStorage {
       configured: false,
       source: 'none',
       masked: null,
+    };
+  }
+
+  getBinanceCredentials(): { apiKey: string; apiSecret: string; testnet: boolean } | undefined {
+    const creds = this.state.binanceCredentials;
+    if (creds?.apiKey && creds?.apiSecret) {
+      return {
+        apiKey: creds.apiKey.trim(),
+        apiSecret: creds.apiSecret.trim(),
+        testnet: Boolean(creds.testnet),
+      };
+    }
+    return undefined;
+  }
+
+  setBinanceCredentials(creds: { apiKey: string; apiSecret: string; testnet?: boolean } | null): void {
+    if (creds && creds.apiKey?.trim() && creds.apiSecret?.trim()) {
+      this.state.binanceCredentials = {
+        apiKey: creds.apiKey.trim(),
+        apiSecret: creds.apiSecret.trim(),
+        testnet: Boolean(creds.testnet),
+      };
+    } else {
+      delete this.state.binanceCredentials;
+    }
+    this.persist();
+  }
+
+  getBinanceCredentialsMeta(): {
+    configured: boolean;
+    source: 'custom' | 'env' | 'none';
+    maskedKey: string | null;
+    testnet: boolean;
+  } {
+    const custom = this.getBinanceCredentials();
+    if (custom) {
+      return {
+        configured: true,
+        source: 'custom',
+        maskedKey: maskBinanceKey(custom.apiKey),
+        testnet: custom.testnet,
+      };
+    }
+    const envKey = (process.env.BINANCE_API_KEY || '').trim();
+    const envSecret = (process.env.BINANCE_API_SECRET || '').trim();
+    const testnet = (process.env.BINANCE_USE_TESTNET || '').trim().toLowerCase() === 'true';
+    if (envKey && envSecret) {
+      return {
+        configured: true,
+        source: 'env',
+        maskedKey: maskBinanceKey(envKey),
+        testnet,
+      };
+    }
+    return {
+      configured: false,
+      source: 'none',
+      maskedKey: null,
+      testnet: false,
     };
   }
 

@@ -39,6 +39,7 @@ import { CoinCard } from './components/CoinCard.tsx';
 import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
+import { OpportunityIntelligenceView } from './components/OpportunityIntelligenceView.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
 import {
   PaperPortfolioView,
@@ -107,6 +108,7 @@ import {
 
 type PageId =
   | 'dashboard'
+  | 'opportunityIntel'
   | 'preExplosionRadar'
   | 'paperPortfolio'
   | 'pumpInvest'
@@ -177,16 +179,31 @@ export default function App() {
   const [pumpInvestTab, setPumpInvestTab] = useState<PumpInvestTab>('pump');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settings, setSettings] = useState<ScannerSettings>(() => {
+    const defaults = createDefaultSettings();
     try {
       const cached = localStorage.getItem('binance_scanner_settings');
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ...defaults,
+            ...parsed,
+            btcGuardEnabled: parsed.btcGuardEnabled ?? defaults.btcGuardEnabled,
+            enableUnusualVolumeTelegram:
+              typeof parsed.enableUnusualVolumeTelegram === 'boolean'
+                ? parsed.enableUnusualVolumeTelegram
+                : defaults.enableUnusualVolumeTelegram,
+            telegram: {
+              ...defaults.telegram,
+              ...(parsed.telegram || {}),
+            },
+          };
+        }
       }
     } catch {
       // ignore
     }
-    return createDefaultSettings();
+    return defaults;
   });
   const [results, setResults] = useState<UnifiedScanResult[]>(() => {
     try {
@@ -1535,9 +1552,10 @@ export default function App() {
       groupLabel: isAr ? 'الباب الأول · الفرص والنتائج' : '01. Opportunities & Outcomes',
       items: [
         { id: 'dashboard', label: dict.navDashboard, icon: LayoutDashboard },
+        { id: 'opportunityIntel', label: dict.navOpportunityIntel, icon: Compass },
         { id: 'preExplosionRadar', label: dict.navPreExplosionRadar, icon: Radar },
         { id: 'paperPortfolio', label: dict.navPaperPortfolio, icon: Wallet },
-        { id: 'cards', label: dict.navCards, icon: Compass },
+        { id: 'cards', label: dict.navCards, icon: Layers },
         { id: 'ranking', label: dict.navRanking, icon: Table2 },
         { id: 'explodingScalps', label: dict.navExplodingScalps, icon: Flame },
         { id: 'outcomes', label: dict.navOutcomes, icon: Target },
@@ -3263,6 +3281,22 @@ export default function App() {
             </div>
           )}
 
+          {/* PAGE: OPPORTUNITY INTELLIGENCE CENTER */}
+          {page === 'opportunityIntel' && (
+            <OpportunityIntelligenceView
+              results={results}
+              progress={progress}
+              btcRegime={btcRegime}
+              watchlist={watchlist}
+              lang={lang}
+              onRunScan={handleRunScan}
+              onStopScan={handleStopScan}
+              onOpenChart={handleOpenChart}
+              onOpenPaperTrade={handleOpenPaperTrade}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          )}
+
           {/* PAGE: PRE-EXPLOSION RADAR */}
           {page === 'preExplosionRadar' && settings && (
             <PreExplosionRadarView
@@ -3292,6 +3326,7 @@ export default function App() {
               stats={paperStats}
               autoTradingStatus={autoPaperTradingStatus}
               binanceSpotStatus={binanceSpotStatus}
+              btcRegime={btcRegime}
               scanResults={results}
               lang={lang}
               onUpdateConfig={handleUpdatePaperConfig}
@@ -3413,45 +3448,61 @@ export default function App() {
 
       {/* Live In-App Alert Toasts */}
       {liveToasts.length > 0 && (
-        <div className="fixed bottom-4 end-4 z-40 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
-          {liveToasts.map((toast) => (
-            <div
-              key={toast.id}
-              className="bg-[#0D1424] border border-[#F0B90B]/60 rounded-xl p-3 shadow-2xl space-y-1.5 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#F0B90B] truncate">
-                  {toast.symbol} · {toast.alertType}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id))
-                  }
-                  className="text-slate-400 hover:text-white"
-                  aria-label="Dismiss"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+        <div className="fixed bottom-4 end-4 z-40 flex flex-col gap-2 w-84 max-w-[calc(100vw-2rem)]">
+          {liveToasts.map((toast) => {
+            const score = toast.score ?? 70;
+            const isTopTier = score >= 88;
+            const isWarning = score < 72;
+            const toneBorder = isTopTier
+              ? 'border-emerald-500/70 bg-emerald-950/40 text-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.25)]'
+              : isWarning
+                ? 'border-amber-500/60 bg-amber-950/40 text-amber-200'
+                : 'border-sky-500/60 bg-sky-950/40 text-sky-200';
+            const accentText = isTopTier ? 'text-emerald-400' : isWarning ? 'text-amber-300' : 'text-sky-300';
+            return (
+              <div
+                key={toast.id}
+                className={`backdrop-blur-md border rounded-2xl p-3.5 shadow-2xl space-y-2 text-xs transition-all duration-300 ${toneBorder}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-current animate-ping shrink-0" aria-hidden="true" />
+                    <span className={`font-black font-mono tracking-wide truncate ${accentText}`}>
+                      {toast.symbol} · {toast.alertType}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id))
+                    }
+                    className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10"
+                    aria-label="Dismiss"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="text-slate-200 text-[11px] leading-relaxed truncate">
+                  {toast.statusAtAlert}
+                </div>
+                <div className="flex items-center justify-between pt-1 font-mono tabular-nums text-[11px]">
+                  <span className="font-extrabold text-white bg-black/30 px-2 py-0.5 rounded border border-white/10">
+                    ★ {score}/100 · ${formatPrice(toast.price)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleOpenChart(toast.symbol, toast.timeframe);
+                      setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id));
+                    }}
+                    className="font-sans font-bold hover:underline px-2.5 py-1 rounded-lg border border-white/15 bg-white/10 text-white"
+                  >
+                    {isAr ? 'فتح الشارت' : 'Open Chart'}
+                  </button>
+                </div>
               </div>
-              <div className="text-slate-200 truncate">{toast.statusAtAlert}</div>
-              <div className="flex items-center justify-between pt-1 font-mono tabular-nums text-[11px]">
-                <span className="text-[#10B981]">
-                  {toast.score}/100 · ${formatPrice(toast.price)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleOpenChart(toast.symbol, toast.timeframe);
-                    setLiveToasts((prev) => prev.filter((x) => x.id !== toast.id));
-                  }}
-                  className="text-[#F0B90B] hover:underline font-sans font-semibold"
-                >
-                  {isAr ? 'فتح الشارت' : 'Open Chart'}
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

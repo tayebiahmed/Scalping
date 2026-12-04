@@ -108,6 +108,7 @@ function localizeAlertTypeAr(alertType: string): string {
   if (upper.includes('REBOUND')) return 'تشبع بيعي وارتداد';
   if (upper.includes('ELITE HIGH-RELIABILITY')) return 'صفقة مميزة عالية الاعتمادية';
   if (upper.includes('STRONG VERIFIED')) return 'توافق قوي موثوق';
+  if (upper.includes('UNUSUAL VOLUME')) return 'ارتفاع حجم تداول غير معتاد';
   if (upper.includes('CONNECTION TEST')) return 'اختبار البطاقة المباشر';
   return alertType;
 }
@@ -140,7 +141,7 @@ function getStageColors(
       label,
     };
   }
-  if (upper.includes('PRE-BREAKOUT') || upper.includes('PRE-IGNITION') || upper.includes('EARLY') || upper.includes('PRE-PUMP')) {
+  if (upper.includes('PRE-BREAKOUT') || upper.includes('PRE-IGNITION') || upper.includes('EARLY') || upper.includes('PRE-PUMP') || upper.includes('UNUSUAL VOLUME')) {
     return {
       accent: '#38BDF8',
       badgeBg: '#0E1F3A',

@@ -16,6 +16,7 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   positionSizePct: 10,
   positionSizeUsd: 100,
   targetProfitPct: 2,
+  stopLossEnabled: false,
   stopLossPct: 1.5,
   autoTradingEnabled: false,
   executionMode: 'paper',
@@ -26,6 +27,16 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   feePct: 0.1,
   maxOpenPositions: 1,
   autoEnterPreBreakout: false,
+  trailingStopEnabled: true,
+  respectBtcGuard: true,
+  useAdaptiveTargets: true,
+  lossCooldownMinutes: 15,
+  pinnedScalpEnabled: false,
+  pinnedScalpSymbol: '',
+  pinnedScalpProfitPct: 1.2,
+  pinnedScalpAutoRotate: true,
+  intelligentRotationEnabled: false,
+  targetMode: 'technical',
 };
 
 export function createInitialPaperPortfolio(
@@ -42,6 +53,7 @@ export function createInitialPaperPortfolio(
     positions: [],
     equityHistory: [{ ts: nowMs, equityUsd: mergedConfig.startingBalanceUsd }],
     updatedAt: nowMs,
+    rotationLogs: [],
   };
 }
 
@@ -74,13 +86,20 @@ export function openPaperPosition(
   const sym = input.symbol.trim().toUpperCase();
   const nowMs = input.nowMs ?? Date.now();
 
+  const allowNoStopLoss =
+    portfolio.config.stopLossEnabled === false ||
+    portfolio.config.executionMode === 'live_binance' ||
+    !input.stopLoss ||
+    input.stopLoss <= 0;
+  const hasValidStopLoss =
+    allowNoStopLoss ||
+    (Number.isFinite(input.stopLoss) && input.stopLoss > 0 && input.stopLoss < input.entryPrice);
+
   if (
     !sym ||
     !Number.isFinite(input.entryPrice) ||
     input.entryPrice <= 0 ||
-    !Number.isFinite(input.stopLoss) ||
-    input.stopLoss <= 0 ||
-    input.stopLoss >= input.entryPrice ||
+    !hasValidStopLoss ||
     !Number.isFinite(input.tp1) ||
     input.tp1 <= input.entryPrice ||
     !Number.isFinite(input.tp2) ||
@@ -162,8 +181,51 @@ export function openPaperPosition(
 }
 
 /**
+ * Ratchets currentStopLoss upward (never downward) as price progresses toward TP1:
+ * - >= 55% of TP1 distance: lock Breakeven + estimated round-trip fees
+ * - >= 85% of TP1 distance: lock +45% of TP1 gain as profit trail
+ */
+export function computeTrailingStopRatchet(
+  pos: Pick<PaperTradePosition, 'entryPrice' | 'tp1' | 'currentStopLoss'>,
+  livePrice: number,
+  feePct = 0.1
+): { nextStopLoss: number; stepped: boolean; tier: 'breakeven' | 'profit_trail' | null } {
+  const span = pos.tp1 - pos.entryPrice;
+  if (!Number.isFinite(span) || span <= 0 || livePrice <= pos.entryPrice) {
+    return { nextStopLoss: pos.currentStopLoss, stepped: false, tier: null };
+  }
+
+  const progress = (livePrice - pos.entryPrice) / span;
+  const feeCushionRate = Math.max(0.0025, ((Number.isFinite(feePct) ? feePct : 0.1) * 2 + 0.08) / 100);
+  const safeCap = livePrice * 0.9965;
+
+  let candidate = pos.currentStopLoss;
+  let tier: 'breakeven' | 'profit_trail' | null = null;
+
+  if (progress >= 0.85) {
+    const trailTarget = pos.entryPrice + span * 0.45;
+    candidate = Math.min(safeCap, Math.max(pos.entryPrice * (1 + feeCushionRate), trailTarget));
+    tier = 'profit_trail';
+  } else if (progress >= 0.55) {
+    const beTarget = pos.entryPrice * (1 + feeCushionRate);
+    candidate = Math.min(safeCap, beTarget);
+    tier = 'breakeven';
+  }
+
+  if (candidate > pos.currentStopLoss * 1.0002) {
+    return {
+      nextStopLoss: Number(candidate.toFixed(8)),
+      stepped: true,
+      tier,
+    };
+  }
+  return { nextStopLoss: pos.currentStopLoss, stepped: false, tier: null };
+}
+
+/**
  * Evaluates live price updates across all open virtual positions:
- * - SL hit -> closes remaining qty cleanly (or breakeven exit after TP1)
+ * - Trailing / Breakeven ratchet protects profits as price advances toward TP1
+ * - SL hit -> closes remaining qty cleanly (or breakeven exit after TP1 / BE lock)
  * - TP1 -> sells 40%, moves Stop Loss to entry breakeven (+0.1%)
  * - TP2 -> sells 30% of initial qty
  * - TP3 -> sells final remaining qty & closes trade
@@ -176,6 +238,7 @@ export function evaluatePaperPortfolioTick(
   let cash = portfolio.cashBalanceUsd;
   let changed = false;
   const feeRate = portfolio.config.feePct / 100;
+  const trailingEnabled = portfolio.config.trailingStopEnabled !== false;
 
   const updatedPositions = portfolio.positions.map((pos) => {
     if (!isPaperPositionOpen(pos.status)) return pos;
@@ -187,6 +250,13 @@ export function evaluatePaperPortfolioTick(
 
     // Live Binance Spot positions are only closed via an actual signed Binance MARKET SELL order.
     if (pos.executionMode === 'live_binance') {
+      if (trailingEnabled && next.currentStopLoss > 0) {
+        const ratchet = computeTrailingStopRatchet(next, live, portfolio.config.feePct);
+        if (ratchet.stepped) {
+          next.currentStopLoss = ratchet.nextStopLoss;
+          localChanged = true;
+        }
+      }
       next.unrealizedPnlUsd = Number(((live - next.entryPrice) * next.remainingQty).toFixed(4));
       next.netPnlUsd = Number((next.realizedPnlUsd + next.unrealizedPnlUsd).toFixed(4));
       next.netPnlPct = Number(((next.netPnlUsd / Math.max(1, next.initialNotionalUsd)) * 100).toFixed(2));
@@ -195,8 +265,8 @@ export function evaluatePaperPortfolioTick(
       return next;
     }
 
-    // Check Stop Loss / Breakeven first (conservative order)
-    if (live <= next.currentStopLoss) {
+    // Check Stop Loss / Breakeven first (conservative order) only when Stop-Loss is active (> 0)
+    if (next.currentStopLoss > 0 && live <= next.currentStopLoss) {
       // A stop can gap through its trigger. Use the observed market price, not the
       // stop level, so the simulator does not overstate protection or returns.
       const stopFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
@@ -211,15 +281,27 @@ export function evaluatePaperPortfolioTick(
       next.unrealizedPnlUsd = 0;
       next.netPnlUsd = next.realizedPnlUsd;
       next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
-      next.status = next.tp1Hit ? 'closed_breakeven' : 'closed_sl';
+      next.status = next.tp1Hit || next.currentStopLoss >= next.entryPrice ? 'closed_breakeven' : 'closed_sl';
       next.closedAt = nowMs;
       next.updatedAt = nowMs;
       changed = true;
       return next;
     }
 
-    // Auto-managed positions close fully at the user-defined percentage target.
-    if (next.stageAtEntry.startsWith('AUTO:') && live >= next.tp1 && next.remainingQty > 0) {
+    if (trailingEnabled && !next.tp1Hit && next.currentStopLoss > 0) {
+      const ratchet = computeTrailingStopRatchet(next, live, portfolio.config.feePct);
+      if (ratchet.stepped) {
+        next.currentStopLoss = ratchet.nextStopLoss;
+        localChanged = true;
+      }
+    }
+
+    // Auto-managed positions or Intelligent Rotation positions close fully at the configured profit target.
+    const isFullTargetClose =
+      next.stageAtEntry.startsWith('AUTO:') ||
+      next.stageAtEntry.startsWith('INTEL_ROTATION') ||
+      Boolean(portfolio.config.intelligentRotationEnabled);
+    if (isFullTargetClose && live >= next.tp1 && next.remainingQty > 0) {
       const targetFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
       const proceeds = next.remainingQty * targetFillPrice;
       const exitFee = proceeds * feeRate;
@@ -399,11 +481,11 @@ function classifyStrategyFromStage(stageAtEntry: string): {
       labelEn: 'Pre-Explosion Radar',
     };
   }
-  if (upper.includes('SCALPING')) {
+  if (upper.includes('SCALP')) {
     return {
       strategyKey: 'scalpingExplosion',
-      labelAr: 'سكالبينغ انفجاري',
-      labelEn: 'Scalping Explosion',
+      labelAr: 'سكالبينغ فوري',
+      labelEn: 'Spot Scalping',
     };
   }
   if (upper.includes('BREAKOUT')) {

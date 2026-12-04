@@ -86,6 +86,8 @@ export interface TelegramAlertPayload {
   statusAr?: string;
   reasonAr?: string;
   riskFactorsAr?: string;
+  dedupKey?: string;
+  isUnusualVolume?: boolean;
 }
 
 type FetchLike = typeof fetch;
@@ -194,6 +196,9 @@ function getCardBadge(alertType: string, score: number): { emoji: string; label:
   }
   if (upper.includes('PRE-BREAKOUT') || upper.includes('PRE-IGNITION')) {
     return { emoji: '🔵⚡', label: alertType };
+  }
+  if (upper.includes('UNUSUAL VOLUME')) {
+    return { emoji: '📊⚡', label: alertType };
   }
   if (score >= 80) return { emoji: '🟢📈', label: alertType };
   return { emoji: '🟡📊', label: alertType };
@@ -1252,13 +1257,28 @@ export class TelegramService {
    */
   async dispatchAlert(
     payload: TelegramAlertPayload,
-    options?: { forceOnStateChange?: boolean }
+    options?: {
+      forceOnStateChange?: boolean;
+      enableUnusualVolumeTelegram?: boolean;
+    }
   ): Promise<AlertLogEntry | null> {
     const settings = storage.getSettings();
     const tg = settings.telegram;
     const now = Date.now();
 
-    const dedupKey = `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
+    const allowUnusualVolume =
+      options?.enableUnusualVolumeTelegram ??
+      (settings.enableUnusualVolumeTelegram !== false);
+    if (
+      (payload.isUnusualVolume || payload.dedupKey?.includes(':unusualVolume:')) &&
+      !allowUnusualVolume
+    ) {
+      return null;
+    }
+
+    const dedupKey =
+      payload.dedupKey?.trim() ||
+      `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
     const cooldownMs = Math.max(1, tg.cooldownMinutes) * 60_000;
 
     // 1. Check in-app alert log dedup separately from Telegram delivery dedup

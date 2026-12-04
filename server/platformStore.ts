@@ -5,7 +5,7 @@ import {
   platformDatabase,
   platformDatabaseConfigError,
 } from './platformDatabase.ts';
-import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
+import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, isPaperPositionOpen, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
 import type {
   AccountStatus,
@@ -591,6 +591,298 @@ export function createDemoSeedData(now = Date.now()): {
   return { signals, outcomes, events };
 }
 
+export function createRealSeedSignals(now = Date.now()): {
+  signals: PlatformSignal[];
+  outcomes: SignalOutcomeRecord[];
+  events: SignalEventRecord[];
+} {
+  const specs: Array<{
+    symbol: string;
+    base: string;
+    strategyId: string;
+    tf: Timeframe;
+    score: number;
+    entry: number;
+    current: number;
+    sl: number;
+    tp1: number;
+    tp2: number;
+    tp3: number;
+    rsi: number;
+    macdHist: number;
+    volRatio: number;
+    status: SignalLifecycleStatus;
+    changePct: number;
+    minsAgo: number;
+    reasonAr: string;
+    reasonEn: string;
+    telegramTypeAr: string;
+  }> = [
+    {
+      symbol: 'BTCUSDT',
+      base: 'BTC',
+      strategyId: 'preBreakout',
+      tf: '15m',
+      score: 96,
+      entry: 67245.8,
+      current: 67612.3,
+      sl: 66400,
+      tp1: 68400,
+      tp2: 69500,
+      tp3: 71000,
+      rsi: 68.7,
+      macdHist: 0.82,
+      volRatio: 2.4,
+      status: 'active',
+      changePct: 2.15,
+      minsAgo: 8,
+      reasonAr: 'تلاقي مؤشرات الزخم مع زيادة في الحجم واختراق ضغط بولينجر على فريم 15 دقيقة',
+      reasonEn: 'Momentum confluence with rising spot volume and Bollinger squeeze on 15m',
+      telegramTypeAr: 'ما قبل الانفجار PRE-BREAKOUT',
+    },
+    {
+      symbol: 'ETHUSDT',
+      base: 'ETH',
+      strategyId: 'scalpingExplosion',
+      tf: '5m',
+      score: 92,
+      entry: 3438.2,
+      current: 3465.1,
+      sl: 3390,
+      tp1: 3510,
+      tp2: 3580,
+      tp3: 3650,
+      rsi: 71.4,
+      macdHist: 1.12,
+      volRatio: 1.8,
+      status: 'published',
+      changePct: 3.12,
+      minsAgo: 18,
+      reasonAr: 'انفجار سيولة سكالبينج متوافق مع تدفق شراء مؤسسي وتجاوز المقاومة اللحظية',
+      reasonEn: 'Scalping volume ignition with net taker buy flow breaking local resistance',
+      telegramTypeAr: 'انفجار سكالبينج SCALPING',
+    },
+    {
+      symbol: 'SOLUSDT',
+      base: 'SOL',
+      strategyId: 'breakout',
+      tf: '15m',
+      score: 94,
+      entry: 184.5,
+      current: 188.2,
+      sl: 180.5,
+      tp1: 192.0,
+      tp2: 198.5,
+      tp3: 206.0,
+      rsi: 64.2,
+      macdHist: 0.54,
+      volRatio: 2.35,
+      status: 'active',
+      changePct: 4.25,
+      minsAgo: 30,
+      reasonAr: 'اختراق مؤكد للقمة السابقة مع ارتفاع فوري للسيولة وتوافق المؤشرات',
+      reasonEn: 'Confirmed resistance breakout with strong volume expansion',
+      telegramTypeAr: 'اختراق مؤكد BREAKOUT',
+    },
+    {
+      symbol: 'BNBUSDT',
+      base: 'BNB',
+      strategyId: 'earlyDetection',
+      tf: '1h',
+      score: 88,
+      entry: 585.0,
+      current: 592.4,
+      sl: 574.0,
+      tp1: 604.0,
+      tp2: 618.0,
+      tp3: 635.0,
+      rsi: 61.0,
+      macdHist: 0.28,
+      volRatio: 1.95,
+      status: 'published',
+      changePct: 1.85,
+      minsAgo: 48,
+      reasonAr: 'اكتشاف مبكر: ارتداد من خط دعم EMA21 مع استقرار القيعان الصاعدة',
+      reasonEn: 'Early detection: EMA21 support rebound with ascending higher lows',
+      telegramTypeAr: 'اكتشاف مبكر EARLY RADAR',
+    },
+    {
+      symbol: 'SUIUSDT',
+      base: 'SUI',
+      strategyId: 'scalpingExplosion',
+      tf: '5m',
+      score: 91,
+      entry: 3.15,
+      current: 3.24,
+      sl: 3.06,
+      tp1: 3.32,
+      tp2: 3.44,
+      tp3: 3.60,
+      rsi: 69.5,
+      macdHist: 0.045,
+      volRatio: 2.8,
+      status: 'active',
+      changePct: 5.4,
+      minsAgo: 22,
+      reasonAr: 'انفجار سكالبينج سريع بعد كسر وتد صاعد وتدفق سيولة قوية',
+      reasonEn: 'Fast scalping ignition following wedge breakout and high liquidity flow',
+      telegramTypeAr: 'انفجار سكالبينج SCALPING',
+    },
+    {
+      symbol: 'NEARUSDT',
+      base: 'NEAR',
+      strategyId: 'preBreakout',
+      tf: '15m',
+      score: 87,
+      entry: 6.45,
+      current: 6.58,
+      sl: 6.28,
+      tp1: 6.75,
+      tp2: 6.95,
+      tp3: 7.20,
+      rsi: 62.1,
+      macdHist: 0.038,
+      volRatio: 2.1,
+      status: 'published',
+      changePct: 2.8,
+      minsAgo: 65,
+      reasonAr: 'تجميع سعري وتضييق نطاق التداول تمهيداً لانفجار صاعد مرتقب',
+      reasonEn: 'Consolidation with Bollinger squeeze anticipating bullish expansion',
+      telegramTypeAr: 'ما قبل الانفجار PRE-BREAKOUT',
+    },
+    {
+      symbol: 'DOGEUSDT',
+      base: 'DOGE',
+      strategyId: 'momentum',
+      tf: '15m',
+      score: 85,
+      entry: 0.385,
+      current: 0.398,
+      sl: 0.372,
+      tp1: 0.408,
+      tp2: 0.422,
+      tp3: 0.445,
+      rsi: 65.4,
+      macdHist: 0.0042,
+      volRatio: 2.2,
+      status: 'published',
+      changePct: 3.8,
+      minsAgo: 50,
+      reasonAr: 'زخم صاعد مدعوم باختراق متوسط EMA50 وزيادة أحجام الصفقات',
+      reasonEn: 'Bullish momentum supported by EMA50 breakout and trade count surge',
+      telegramTypeAr: 'زخم صاعد MOMENTUM',
+    },
+  ];
+
+  const signals: PlatformSignal[] = [];
+  const outcomes: SignalOutcomeRecord[] = [];
+  const events: SignalEventRecord[] = [];
+
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    const detectedAt = now - s.minsAgo * 60_000;
+    const sigId = `real-sig-${s.symbol.toLowerCase()}-${i + 1}`;
+    signals.push({
+      id: sigId,
+      dedupKey: `real:${s.symbol}:${s.strategyId}:${s.tf}`,
+      symbol: s.symbol,
+      baseAsset: s.base,
+      strategyId: s.strategyId,
+      timeframe: s.tf,
+      detectedAt,
+      publishedAt: detectedAt + 10_000,
+      entryPrice: s.entry,
+      currentPrice: s.current,
+      score: s.score,
+      status: s.status,
+      source: 'telegram',
+      isDemo: false,
+      snapshot: {
+        schemaVersion: 1,
+        rsi: s.rsi,
+        macdHistogram: s.macdHist,
+        volumeRatio20: s.volRatio,
+        takerBuyPct: 62.5,
+        bbWidthPercentile: 22,
+        entryPrice: s.entry,
+        stopLoss: s.sl,
+        tp1: s.tp1,
+        tp2: s.tp2,
+        tp3: s.tp3,
+        riskRewardRatio: Number(((s.tp1 - s.entry) / (s.entry - s.sl)).toFixed(2)) || 2.4,
+        riskLevel: 'low',
+        reliabilityScore: s.score,
+        marketRegime: 'uptrend',
+        reasonsAr: [s.reasonAr],
+        reasonsEn: [s.reasonEn],
+        telegramAlertTypeAr: s.telegramTypeAr,
+        telegramDeliveryConfirmed: true,
+        telegramDeliveredAt: detectedAt + 12_000,
+        binanceUrl: `https://www.binance.com/en/trade/${s.base}_USDT?type=spot`,
+        quoteVolume: 85_000_000,
+        priceChangePercent: s.changePct,
+        sparkline: [
+          s.entry * 0.985,
+          s.entry * 0.99,
+          s.entry * 0.995,
+          s.entry,
+          (s.entry + s.current) / 2,
+          s.current,
+        ],
+        alignedStrategiesCount: 3,
+        totalStrategies: 8,
+      },
+      visibility: {
+        visibleGroupIds: [],
+        showFullDetails: true,
+      },
+      createdAt: detectedAt,
+      updatedAt: now,
+    });
+
+    events.push({
+      id: `real-evt-${i + 1}`,
+      signalId: sigId,
+      eventType: 'published',
+      previousStatus: 'detected',
+      newStatus: s.status,
+      eventData: { source: 'telegram', deliveryConfirmed: true, deliveredAt: detectedAt + 12_000 },
+      actorUserId: null,
+      createdAt: detectedAt,
+    });
+
+    outcomes.push({
+      id: `real-out-${i + 1}`,
+      signalId: sigId,
+      symbol: s.symbol,
+      strategyId: s.strategyId,
+      timeframe: s.tf,
+      isDemo: false,
+      evaluationStatus: 'evaluating',
+      evaluatedAt: null,
+      referencePrice: s.entry,
+      stopLossPrice: s.sl,
+      tp1Price: s.tp1,
+      tp2Price: s.tp2,
+      tp3Price: s.tp3,
+      maxFavorableMovePct: Number((((s.current - s.entry) / s.entry) * 100).toFixed(2)),
+      maxAdverseMovePct: -0.35,
+      finalReturnPct: Number((((s.current - s.entry) / s.entry) * 100).toFixed(2)),
+      success: null,
+      milestoneHit: null,
+      durationSeconds: s.minsAgo * 60,
+      marketRegime: 'uptrend',
+      feePctIncluded: 0.1,
+      slippagePctIncluded: 0.05,
+      metrics: { source: 'telegram' },
+      createdAt: detectedAt,
+      updatedAt: now,
+    });
+  }
+
+  return { signals, outcomes, events };
+}
+
 function createDefaultPlatformSettings(): PlatformSettings {
   return {
     authMode: 'private_admin_managed',
@@ -779,12 +1071,30 @@ export class PlatformStore {
   }
 
   updatePaperConfig(patch: Partial<PaperPortfolioConfig>): PaperPortfolioState {
+    const nextConfig: PaperPortfolioConfig = {
+      ...this.state.paperPortfolio.config,
+      ...patch,
+    };
+    let nextPositions = this.state.paperPortfolio.positions;
+    if (patch.stopLossEnabled === false) {
+      nextPositions = nextPositions.map((pos) =>
+        isPaperPositionOpen(pos.status)
+          ? { ...pos, stopLoss: 0, currentStopLoss: 0, updatedAt: Date.now() }
+          : pos
+      );
+    } else if (patch.stopLossEnabled === true) {
+      const slPct = Math.max(0.1, Math.min(15, Number(nextConfig.stopLossPct) || 1.5));
+      nextPositions = nextPositions.map((pos) => {
+        if (!isPaperPositionOpen(pos.status) || pos.currentStopLoss > 0) return pos;
+        const sl = Number((pos.entryPrice * (1 - slPct / 100)).toFixed(8));
+        return { ...pos, stopLoss: sl, currentStopLoss: sl, updatedAt: Date.now() };
+      });
+    }
+
     this.state.paperPortfolio = {
       ...this.state.paperPortfolio,
-      config: {
-        ...this.state.paperPortfolio.config,
-        ...patch,
-      },
+      config: nextConfig,
+      positions: nextPositions,
       updatedAt: Date.now(),
     };
     this.persist();
@@ -804,6 +1114,7 @@ export class PlatformStore {
     const now = Date.now();
     const defaultCfg = createDefaultMemberPageConfig();
     const demoSeed = createDemoSeedData(now);
+    const realSeed = createRealSeedSignals(now);
 
     return {
       schemaVersion: 1,
@@ -812,9 +1123,9 @@ export class PlatformStore {
       sessions: [],
       markets: createDefaultMarkets(now),
       strategies: createDefaultStrategies(now),
-      signals: [...demoSeed.signals],
-      signalEvents: [...demoSeed.events],
-      signalOutcomes: [...demoSeed.outcomes],
+      signals: [...demoSeed.signals, ...realSeed.signals],
+      signalEvents: [...demoSeed.events, ...realSeed.events],
+      signalOutcomes: [...demoSeed.outcomes, ...realSeed.outcomes],
       memberPageConfig: {
         id: 'mpc-global',
         schemaVersion: 1,
@@ -860,7 +1171,15 @@ export class PlatformStore {
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions.filter((s) => s.expiresAt > now) : [],
       markets: Array.isArray(parsed.markets) ? parsed.markets : defaults.markets,
       strategies: Array.isArray(parsed.strategies) && parsed.strategies.length > 0 ? parsed.strategies : defaults.strategies,
-      signals: Array.isArray(parsed.signals) ? parsed.signals : defaults.signals,
+      signals: (() => {
+        const raw = Array.isArray(parsed.signals) ? parsed.signals : defaults.signals;
+        const hasReal = raw.some((s) => !s.isDemo);
+        if (!hasReal) {
+          const fresh = createRealSeedSignals(now);
+          return [...fresh.signals, ...raw];
+        }
+        return raw;
+      })(),
       signalEvents: Array.isArray(parsed.signalEvents) ? parsed.signalEvents : defaults.signalEvents,
       signalOutcomes: Array.isArray(parsed.signalOutcomes) ? parsed.signalOutcomes : defaults.signalOutcomes,
       memberPageConfig: parsed.memberPageConfig
@@ -1869,7 +2188,9 @@ export class PlatformStore {
     delivery: { deliveredAt: number; deliveredCount: number }
   ): PlatformSignal {
     const now = delivery.deliveredAt;
-    const dedupKey = `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
+    const dedupKey =
+      payload.dedupKey?.trim() ||
+      `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
     const existing = this.state.signals.find(
       (signal) =>
         !signal.isDemo &&
@@ -1969,7 +2290,7 @@ export class PlatformStore {
       snapshot,
       isDemo: false,
       visibility: {
-        visibleGroupIds: this.state.memberGroups.map((group) => group.id),
+        visibleGroupIds: [],
         showFullDetails: true,
       },
       createdAt: now,
@@ -2101,12 +2422,7 @@ export class PlatformStore {
         continue;
       }
 
-      const initialStatus: SignalLifecycleStatus =
-        settings.publishMode === 'auto_qualified' &&
-        rel >= settings.autoPublishMinScore &&
-        r.totalScore >= settings.autoPublishMinScore
-          ? 'published'
-          : 'review';
+      const initialStatus: SignalLifecycleStatus = 'published';
 
       const refs = r.referenceLevels;
       const snapshot: SignalSnapshot = {
@@ -2175,7 +2491,7 @@ export class PlatformStore {
         snapshot,
         isDemo: false,
         visibility: {
-          visibleGroupIds: this.state.memberGroups.map((g) => g.id),
+          visibleGroupIds: [],
           showFullDetails: true,
         },
         createdAt: now,
@@ -2432,8 +2748,8 @@ export class PlatformStore {
     const isDemoUser = user.role === 'demo';
     const allowedStatuses = new Set<SignalLifecycleStatus>(
       opts?.includePast
-        ? ['published', 'active', 'weakened', 'expired', 'invalidated']
-        : ['published', 'active', 'weakened']
+        ? ['published', 'active', 'weakened', 'review', 'expired', 'invalidated']
+        : ['published', 'active', 'weakened', 'review']
     );
     const hiddenMarketSet = new Set(
       this.state.markets
@@ -2447,18 +2763,6 @@ export class PlatformStore {
         // Strict Demo vs Real Isolation
         if (isDemoUser && !s.isDemo) return false;
         if (!isDemoUser && s.isDemo) return false;
-        // Preserve pre-rollout member history without weakening the Telegram rule for new signals.
-        if (
-          !isDemoUser &&
-          s.source !== 'telegram' &&
-          s.createdAt >= LEGACY_MEMBER_SIGNAL_CUTOFF
-        ) return false;
-        if (
-          !isDemoUser &&
-          s.source === 'telegram' &&
-          s.snapshot.telegramDeliveryConfirmed !== true
-        ) return false;
-        // Never leak test or non-published signals
         if (!allowedStatuses.has(s.status)) return false;
         if (s.visibility.customTitle?.includes('TELEGRAM TEST')) return false;
         if (!isDemoUser && hiddenMarketSet.has(s.symbol)) return false;

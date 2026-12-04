@@ -448,4 +448,26 @@ export const platformApi = {
       patch
     );
   },
+
+  // ---- Binance Spot Keys & Live Execution Credentials ----
+  getBinanceSpotStatus(forceRefresh = false) {
+    return apiJson<{ ok: boolean; status: any }>(
+      `/api/binance-spot/status${forceRefresh ? '?refresh=1' : ''}`,
+      'GET'
+    );
+  },
+  saveBinanceCredentials(credentials: { apiKey: string; apiSecret: string; testnet?: boolean }) {
+    return apiJson<{ ok: boolean; status?: any; error?: string }>(
+      '/api/binance-spot/credentials',
+      'POST',
+      credentials,
+      12000
+    );
+  },
+  deleteBinanceCredentials() {
+    return apiJson<{ ok: boolean; status?: any; error?: string }>(
+      '/api/binance-spot/credentials',
+      'DELETE'
+    );
+  },
 };

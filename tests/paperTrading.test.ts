@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   closePaperPositionManually,
   computePaperPortfolioStats,
+  computeTrailingStopRatchet,
   createInitialPaperPortfolio,
   evaluatePaperPortfolioTick,
   openPaperPosition,
@@ -10,6 +11,7 @@ import {
   binanceSpotTrader,
   floorToStep,
 } from '../server/binanceSpotTrader.ts';
+import { storage } from '../server/storage.ts';
 
 describe('paper trading safety validation', () => {
   it('rejects incomplete or invalid price levels instead of inventing replacements', () => {
@@ -188,6 +190,10 @@ describe('binance spot market trader safety', () => {
   });
 
   it('rejects leveraged tokens and missing credentials safely', async () => {
+    vi.spyOn(storage, 'getBinanceCredentials').mockReturnValue(undefined);
+    delete process.env.BINANCE_API_KEY;
+    delete process.env.BINANCE_API_SECRET;
+
     const badSym = await binanceSpotTrader.placeSpotMarketBuy('BTCUPUSDT', 100);
     expect(badSym.ok).toBe(false);
     expect(badSym.error).toContain('Invalid Spot USDT symbol');
@@ -198,6 +204,7 @@ describe('binance spot market trader safety', () => {
   });
 
   it('verifies order fill via GET /api/v3/order when initial buy response is pending and rejects insufficient USDT', async () => {
+    vi.spyOn(storage, 'getBinanceCredentials').mockReturnValue(undefined);
     process.env.BINANCE_API_KEY = 'test_api_key_value_123456';
     process.env.BINANCE_API_SECRET = 'test_api_secret_value_123456';
     process.env.BINANCE_USE_TESTNET = 'true';
@@ -274,6 +281,50 @@ describe('binance spot market trader safety', () => {
     const zeroSell = await binanceSpotTrader.placeSpotMarketSell('SOLUSDT', 'SOL', 0.5);
     expect(zeroSell.ok).toBe(false);
     expect(zeroSell.error).toContain('No free SOL balance available');
+  });
+
+  it('stores and validates custom credentials via testAndSetCredentials and supports clearing them', async () => {
+    const globalFetch = global.fetch;
+    let savedCustom: { apiKey: string; apiSecret: string; testnet: boolean } | undefined;
+    vi.spyOn(storage, 'getBinanceCredentials').mockImplementation(() => savedCustom);
+    vi.spyOn(storage, 'setBinanceCredentials').mockImplementation((creds) => {
+      savedCustom = creds
+        ? { apiKey: creds.apiKey, apiSecret: creds.apiSecret, testnet: Boolean(creds.testnet) }
+        : undefined;
+    });
+    try {
+      global.fetch = vi.fn().mockImplementation(async (url: any) => {
+        const u = String(url);
+        if (u.includes('/api/v3/account')) {
+          return new Response(
+            JSON.stringify({
+              canTrade: true,
+              balances: [{ asset: 'USDT', free: '1250.00', locked: '0.00' }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ msg: 'Not mocked' }), { status: 404 });
+      });
+
+      const res = await binanceSpotTrader.testAndSetCredentials({
+        apiKey: 'TEST_CUSTOM_KEY_ABCDEF1234567890',
+        apiSecret: 'TEST_SECRET_1234567890',
+        testnet: false,
+      });
+      expect(res.ok).toBe(true);
+      expect(res.status?.configured).toBe(true);
+      expect(res.status?.source).toBe('custom');
+      expect(res.status?.maskedKey).toBe('****7890');
+      expect(res.status?.usdtFreeBalance).toBe(1250);
+
+      binanceSpotTrader.clearCredentials();
+      const afterClear = await binanceSpotTrader.getStatus(true);
+      expect(afterClear.source).not.toBe('custom');
+    } finally {
+      global.fetch = globalFetch;
+      binanceSpotTrader.clearCredentials();
+    }
   });
 });
 
@@ -358,4 +409,107 @@ describe('per-strategy net breakdown and 200-trade validation tracking', () => {
     expect(fullStats.validationProgress?.sampleReady).toBe(true);
   });
 });
+
+describe('trailing stop and breakeven ratchet protection', () => {
+  it('ratchets currentStopLoss to breakeven at 55% progress and profit trail at 85% for live_binance without closing prematurely', () => {
+    const basePortfolio = createInitialPaperPortfolio({
+      executionMode: 'live_binance',
+      feePct: 0.1,
+      trailingStopEnabled: true,
+    });
+    const portfolioWithLive = {
+      ...basePortfolio,
+      positions: [
+        {
+          id: 'live-ETHUSDT-1710000000000',
+          symbol: 'ETHUSDT',
+          baseAsset: 'ETH',
+          timeframe: '15m' as const,
+          stageAtEntry: 'LIVE:SMART 15m',
+          scoreAtEntry: 88,
+          entryPrice: 100,
+          initialQty: 1,
+          remainingQty: 1,
+          initialNotionalUsd: 100,
+          stopLoss: 98,
+          currentStopLoss: 98,
+          tp1: 104,
+          tp2: 106,
+          tp3: 108,
+          tp1Hit: false,
+          tp2Hit: false,
+          tp3Hit: false,
+          currentPrice: 100,
+          realizedPnlUsd: -0.1,
+          unrealizedPnlUsd: 0,
+          netPnlUsd: -0.1,
+          netPnlPct: -0.1,
+          feesPaidUsd: 0.1,
+          status: 'open' as const,
+          executionMode: 'live_binance' as const,
+          orderType: 'MARKET' as const,
+          binanceOrderId: '123456',
+          openedAt: 1_710_000_000_000,
+          updatedAt: 1_710_000_000_000,
+        },
+      ],
+    };
+
+    // Direct helper check at 60% progress (102.4 on 100 -> 104)
+    const r55 = computeTrailingStopRatchet(portfolioWithLive.positions[0], 102.4, 0.1);
+    expect(r55.stepped).toBe(true);
+    expect(r55.tier).toBe('breakeven');
+    expect(r55.nextStopLoss).toBeGreaterThan(100);
+
+    // Tick at 90% progress (103.6 on 100 -> 104) ratchets SL above entry+1.5 to lock gain while keeping live trade open
+    const tick = evaluatePaperPortfolioTick(
+      portfolioWithLive,
+      new Map([['ETHUSDT', 103.6]]),
+      1_710_000_030_000
+    );
+    expect(tick.changed).toBe(true);
+    const updatedPos = tick.portfolio.positions[0];
+    expect(updatedPos.status).toBe('open');
+    expect(updatedPos.currentStopLoss).toBeGreaterThanOrEqual(101.7);
+  });
+
+  it('defaults stopLossEnabled to false for Spot and holds through deep drawdowns until target hit', () => {
+    const spotPortfolio = createInitialPaperPortfolio({ autoTradingEnabled: true });
+    expect(spotPortfolio.config.stopLossEnabled).toBe(false);
+
+    const opened = openPaperPosition(spotPortfolio, {
+      symbol: 'SOLUSDT',
+      timeframe: '5m',
+      stageAtEntry: 'AUTO:SMART 5m',
+      scoreAtEntry: 88,
+      entryPrice: 100,
+      stopLoss: 0,
+      tp1: 102,
+      tp2: 104,
+      tp3: 106,
+      nowMs: 1_710_000_000_000,
+    });
+    expect(opened.ok).toBe(true);
+    expect(opened.position?.stopLoss).toBe(0);
+
+    // Drawdown -20% on Spot never triggers stop-loss or trailing ratchet
+    const dipped = evaluatePaperPortfolioTick(
+      opened.portfolio,
+      new Map([['SOLUSDT', 80]]),
+      1_710_000_060_000
+    );
+    const held = dipped.portfolio.positions[0];
+    expect(held.status).toBe('open');
+    expect(held.currentStopLoss).toBe(0);
+
+    // Recovers to target -> closes 100% profitably
+    const recovered = evaluatePaperPortfolioTick(
+      dipped.portfolio,
+      new Map([['SOLUSDT', 102.2]]),
+      1_710_000_120_000
+    );
+    expect(recovered.portfolio.positions[0].status).toBe('closed_tp3');
+  });
+});
+
 

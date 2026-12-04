@@ -9,7 +9,11 @@ import {
   isPaperPositionOpen,
 } from '../src/engine/paperTrading.ts';
 import { evaluatePreExplosionEngine } from '../src/engine/preExplosion.ts';
-import { selectSingleStrongestSpotOpportunity } from '../src/engine/scalpingAuto.ts';
+import {
+  extractTopStrategyOpportunities,
+  selectBestSuggestedScalpRotationTarget,
+  selectSingleStrongestSpotOpportunity,
+} from '../src/engine/scalpingAuto.ts';
 import {
   compareSignalsDescending,
   computeSignalReliability,
@@ -37,6 +41,7 @@ import type {
   BtcRegimeSnapshot,
   Candle,
   IndicatorSnapshot,
+  IntelligentRotationLog,
   PaperTradePosition,
   ScannerSettings,
   Timeframe,
@@ -104,6 +109,18 @@ export class ScannerRunner {
   private scanListeners = new Set<() => void>();
   private outcomeListeners = new Set<() => void>();
   private paperListeners = new Set<() => void>();
+  private pinnedRotateListeners = new Set<
+    (event: { fromSymbol: string; toSymbol: string; score: number; profitUsd: number }) => void
+  >();
+  private generalHarvestListeners = new Set<
+    (event: {
+      fromSymbol: string;
+      nextSymbol: string | null;
+      nextScore: number | null;
+      nextStrategyAr: string | null;
+      profitUsd: number;
+    }) => void
+  >();
   private lastOutcomeEvalAt = 0;
   private outcomeEvalBusy = false;
   private cachedSymbolCandles = new Map<
@@ -129,6 +146,333 @@ export class ScannerRunner {
     };
   }
 
+  onPinnedScalpRotated(
+    listener: (event: { fromSymbol: string; toSymbol: string; score: number; profitUsd: number }) => void
+  ): () => void {
+    this.pinnedRotateListeners.add(listener);
+    return () => {
+      this.pinnedRotateListeners.delete(listener);
+    };
+  }
+
+  onGeneralAutoProfitHarvest(
+    listener: (event: {
+      fromSymbol: string;
+      nextSymbol: string | null;
+      nextScore: number | null;
+      nextStrategyAr: string | null;
+      profitUsd: number;
+    }) => void
+  ): () => void {
+    this.generalHarvestListeners.add(listener);
+    return () => {
+      this.generalHarvestListeners.delete(listener);
+    };
+  }
+
+  private maybeTriggerGeneralAutoRehuntAfterProfit(closedPos: PaperTradePosition): void {
+    const stageUpper = (closedPos.stageAtEntry || '').toUpperCase();
+    if (stageUpper.includes('PINNED_SCALP')) return;
+    if (!stageUpper.startsWith('AUTO:') && !stageUpper.startsWith('LIVE:')) return;
+
+    const isProfitHarvest =
+      closedPos.status === 'closed_tp3' ||
+      (closedPos.status !== 'closed_sl' &&
+        closedPos.status !== 'closed_manual' &&
+        closedPos.netPnlUsd > 0);
+    if (!isProfitHarvest) return;
+
+    const portfolio = platformStore.getPaperPortfolio();
+    if (!portfolio.config.autoTradingEnabled || portfolio.config.pinnedScalpEnabled) return;
+
+    const openSymbols = new Set(
+      portfolio.positions
+        .filter((p) => isPaperPositionOpen(p.status))
+        .map((p) => p.symbol)
+    );
+    const cooldownMap = new Map<string, number>([[closedPos.symbol, Date.now()]]);
+    const mode = portfolio.config.autoStrategyMode ?? 'smart_confluence';
+    const minScore =
+      typeof portfolio.config.minEntryScore === 'number' &&
+      Number.isFinite(portfolio.config.minEntryScore)
+        ? portfolio.config.minEntryScore
+        : 72;
+
+    const nextCandidate = selectSingleStrongestSpotOpportunity(this.results, {
+      mode,
+      minScore,
+      feePct: portfolio.config.feePct,
+      openSymbols,
+      cooldownLastAtBySymbol: cooldownMap,
+      btcRegime: this.btcRegime,
+      respectBtcGuard: portfolio.config.respectBtcGuard !== false,
+    });
+
+    const nextOpp =
+      nextCandidate && nextCandidate.eligibilityState === 'ready' ? nextCandidate : null;
+
+    platformStore.addAuditLog({
+      actorUserId: 'system-auto',
+      actorUsername: 'auto-spot-engine',
+      action: 'general_auto.profit_rehunt',
+      targetType: 'paper_portfolio',
+      targetId: closedPos.id,
+      summary: nextOpp
+        ? `Harvested profit on ${closedPos.symbol} ($${closedPos.netPnlUsd.toFixed(2)}); hunting #1 confirmed setup ${nextOpp.symbol} (${nextOpp.strategyLabelEn}, score ${nextOpp.compositeScore})`
+        : `Harvested profit on ${closedPos.symbol} ($${closedPos.netPnlUsd.toFixed(2)}); scanning market for next confirmed setup`,
+      details: {
+        fromSymbol: closedPos.symbol,
+        profitUsd: closedPos.netPnlUsd,
+        nextSymbol: nextOpp?.symbol ?? null,
+        nextScore: nextOpp?.compositeScore ?? null,
+        mode,
+        targetProfitPct: portfolio.config.targetProfitPct,
+      },
+      ipHash: 'system',
+    });
+
+    for (const fn of this.generalHarvestListeners) {
+      try {
+        fn({
+          fromSymbol: closedPos.symbol,
+          nextSymbol: nextOpp?.symbol ?? null,
+          nextScore: nextOpp?.compositeScore ?? null,
+          nextStrategyAr: nextOpp?.strategyLabelAr ?? null,
+          profitUsd: closedPos.netPnlUsd,
+        });
+      } catch {
+        // Ignore listener error
+      }
+    }
+  }
+
+  private lastIntelligentRotationClosedId: string | null = null;
+
+  public maybePerformIntelligentRotation(closedPos: PaperTradePosition): {
+    rotated: boolean;
+    newAsset: string | null;
+    reason: string;
+  } {
+    const portfolio = platformStore.getPaperPortfolio();
+    if (!portfolio.config.intelligentRotationEnabled) {
+      return { rotated: false, newAsset: null, reason: 'Intelligent Rotation is disabled' };
+    }
+    if (portfolio.config.executionMode === 'live_binance') {
+      return { rotated: false, newAsset: null, reason: 'Intelligent Rotation operates in Paper simulation only' };
+    }
+
+    if (this.lastIntelligentRotationClosedId === closedPos.id) {
+      return { rotated: false, newAsset: null, reason: 'Rotation already performed for this closed position' };
+    }
+
+    const isProfitHarvest =
+      closedPos.status === 'closed_tp3' ||
+      (closedPos.status !== 'closed_sl' &&
+        closedPos.status !== 'closed_manual' &&
+        closedPos.netPnlUsd > 0);
+
+    if (!isProfitHarvest) {
+      return { rotated: false, newAsset: null, reason: 'Position did not exit at profit target' };
+    }
+
+    this.lastIntelligentRotationClosedId = closedPos.id;
+
+    const openSymbols = new Set(
+      portfolio.positions
+        .filter((p) => isPaperPositionOpen(p.status))
+        .map((p) => p.symbol)
+    );
+    const mode = portfolio.config.autoStrategyMode ?? 'smart_confluence';
+    const minScore =
+      typeof portfolio.config.minEntryScore === 'number' &&
+      Number.isFinite(portfolio.config.minEntryScore)
+        ? portfolio.config.minEntryScore
+        : 72;
+
+    const candidates = extractTopStrategyOpportunities(this.results, {
+      mode,
+      minScore,
+      feePct: portfolio.config.feePct,
+      openSymbols,
+      btcRegime: this.btcRegime,
+      respectBtcGuard: portfolio.config.respectBtcGuard !== false,
+      nowMs: Date.now(),
+      limit: 10,
+    });
+
+    const bestCandidate = candidates.find(
+      (c) => c.eligibilityState === 'ready' && !openSymbols.has(c.symbol) && c.symbol !== closedPos.symbol
+    );
+
+    const now = Date.now();
+    const targetProfitPct = portfolio.config.targetProfitPct ?? 2.0;
+
+    if (!bestCandidate) {
+      const rotationLog: IntelligentRotationLog = {
+        id: `rot-${closedPos.symbol}-${now}`,
+        timestamp: now,
+        previousAsset: closedPos.symbol,
+        newAsset: null,
+        profitTargetPct: targetProfitPct,
+        realizedPnlUsd: closedPos.netPnlUsd,
+        candidateScore: null,
+        selectionReason: 'No candidate in Opportunity Intelligence passed all criteria (strategy confluence, liquidity, spread); remaining in cash',
+        status: 'waiting_valid_opportunity',
+      };
+
+      const updatedLogs = [rotationLog, ...(portfolio.rotationLogs || [])].slice(0, 100);
+      platformStore.savePaperPortfolio({
+        ...portfolio,
+        rotationLogs: updatedLogs,
+      });
+
+      platformStore.addAuditLog({
+        actorUserId: 'system-auto',
+        actorUsername: 'intelligent-rotation-engine',
+        action: 'paper_portfolio.intelligent_rotation_none',
+        targetType: 'paper_portfolio',
+        targetId: closedPos.id,
+        summary: `Intelligent Rotation: Target reached on ${closedPos.symbol} (+$${closedPos.netPnlUsd.toFixed(2)}). No Opportunity Intelligence candidate passed validation; remaining in cash.`,
+        details: {
+          previousAsset: closedPos.symbol,
+          profitUsd: closedPos.netPnlUsd,
+          profitTargetPct: targetProfitPct,
+          timestamp: now,
+        },
+        ipHash: 'system',
+      });
+      this.emitPaperUpdate();
+      return { rotated: false, newAsset: null, reason: 'No eligible candidate passed validation' };
+    }
+
+    const opened = platformStore.openPaperTrade({
+      symbol: bestCandidate.symbol,
+      baseAsset: bestCandidate.baseAsset,
+      timeframe: bestCandidate.timeframe,
+      stageAtEntry: `INTEL_ROTATION ${bestCandidate.timeframe}`,
+      scoreAtEntry: bestCandidate.compositeScore,
+      entryPrice: bestCandidate.entryPrice,
+      stopLoss: bestCandidate.stopLoss,
+      tp1: bestCandidate.tp1,
+      tp2: bestCandidate.tp2,
+      tp3: bestCandidate.tp3,
+    });
+
+    if (opened.ok && opened.position) {
+      const rotationLog: IntelligentRotationLog = {
+        id: `rot-${closedPos.symbol}-${bestCandidate.symbol}-${now}`,
+        timestamp: now,
+        previousAsset: closedPos.symbol,
+        newAsset: bestCandidate.symbol,
+        profitTargetPct: targetProfitPct,
+        realizedPnlUsd: closedPos.netPnlUsd,
+        candidateScore: bestCandidate.compositeScore,
+        selectionReason: bestCandidate.reasonEn || `${bestCandidate.alignedStrategiesCount} strategies aligned, score ${bestCandidate.compositeScore}`,
+        status: 'rotated',
+      };
+
+      const currentPortfolio = platformStore.getPaperPortfolio();
+      const updatedLogs = [rotationLog, ...(currentPortfolio.rotationLogs || [])].slice(0, 100);
+      platformStore.savePaperPortfolio({
+        ...currentPortfolio,
+        rotationLogs: updatedLogs,
+      });
+
+      platformStore.addAuditLog({
+        actorUserId: 'system-auto',
+        actorUsername: 'intelligent-rotation-engine',
+        action: 'paper_portfolio.intelligent_rotation',
+        targetType: 'paper_position',
+        targetId: opened.position.id,
+        summary: `Intelligent Rotation: Rotated from ${closedPos.symbol} to ${bestCandidate.symbol} (Score: ${bestCandidate.compositeScore}/100, Reason: ${bestCandidate.reasonEn}) after profit target reached.`,
+        details: {
+          previousAsset: closedPos.symbol,
+          newAsset: bestCandidate.symbol,
+          profitTargetPct: targetProfitPct,
+          candidateScore: bestCandidate.compositeScore,
+          selectionReason: bestCandidate.reasonEn,
+          timestamp: now,
+        },
+        ipHash: 'system',
+      });
+
+      this.emitPaperUpdate();
+      void this.recordUnifiedSpotTradeOpened(opened.position, {
+        reasonAr: bestCandidate.reasonAr,
+        reasonEn: bestCandidate.reasonEn,
+      });
+
+      return {
+        rotated: true,
+        newAsset: bestCandidate.symbol,
+        reason: bestCandidate.reasonEn,
+      };
+    }
+
+    return { rotated: false, newAsset: null, reason: opened.reason || 'Failed to open position' };
+  }
+
+  private maybeRotatePinnedScalpAfterProfit(closedPos: PaperTradePosition): void {
+    if (!closedPos.stageAtEntry.toUpperCase().includes('PINNED_SCALP')) return;
+    const isProfitHarvest =
+      closedPos.status === 'closed_tp3' ||
+      (closedPos.status !== 'closed_sl' &&
+        closedPos.status !== 'closed_manual' &&
+        closedPos.netPnlUsd > 0);
+    if (!isProfitHarvest) return;
+
+    const portfolio = platformStore.getPaperPortfolio();
+    if (!portfolio.config.pinnedScalpEnabled) return;
+    if (portfolio.config.pinnedScalpAutoRotate === false) return;
+
+    const openSymbols = new Set(
+      portfolio.positions
+        .filter((p) => isPaperPositionOpen(p.status))
+        .map((p) => p.symbol)
+    );
+    const nextTarget = selectBestSuggestedScalpRotationTarget(this.results, {
+      feePct: portfolio.config.feePct,
+      targetProfitPct: portfolio.config.pinnedScalpProfitPct,
+      openSymbols,
+      btcRegime: this.btcRegime,
+      respectBtcGuard: portfolio.config.respectBtcGuard !== false,
+    });
+    if (!nextTarget) return;
+
+    if (nextTarget.symbol !== portfolio.config.pinnedScalpSymbol) {
+      platformStore.updatePaperConfig({ pinnedScalpSymbol: nextTarget.symbol });
+    }
+    platformStore.addAuditLog({
+      actorUserId: 'system-auto',
+      actorUsername: 'auto-spot-engine',
+      action: 'pinned_scalp.auto_rotate_top',
+      targetType: 'paper_portfolio',
+      targetId: closedPos.id,
+      summary: `Harvested profit on ${closedPos.symbol} ($${closedPos.netPnlUsd.toFixed(2)}); selected #1 suggested coin ${nextTarget.symbol} (score ${nextTarget.scalpScore})`,
+      details: {
+        fromSymbol: closedPos.symbol,
+        toSymbol: nextTarget.symbol,
+        scalpScore: nextTarget.scalpScore,
+        profitUsd: closedPos.netPnlUsd,
+        keptMarginPct: portfolio.config.pinnedScalpProfitPct,
+      },
+      ipHash: 'system',
+    });
+
+    for (const fn of this.pinnedRotateListeners) {
+      try {
+        fn({
+          fromSymbol: closedPos.symbol,
+          toSymbol: nextTarget.symbol,
+          score: nextTarget.scalpScore,
+          profitUsd: closedPos.netPnlUsd,
+        });
+      } catch {
+        // Ignore listener error
+      }
+    }
+  }
+
   emitPaperUpdate(): void {
     for (const fn of this.paperListeners) {
       try {
@@ -145,9 +489,9 @@ export class ScannerRunner {
   ): Promise<void> {
     try {
       const rr =
-        pos.entryPrice > pos.stopLoss
+        pos.stopLoss > 0 && pos.entryPrice > pos.stopLoss
           ? Number(((pos.tp1 - pos.entryPrice) / (pos.entryPrice - pos.stopLoss)).toFixed(2))
-          : 1.5;
+          : 0;
       const isLive = pos.executionMode === 'live_binance';
       const titleAr = isLive
         ? `تنفيذ شراء ماركت حقيقي Binance Spot (#${pos.binanceOrderId || 'LIVE'})`
@@ -193,7 +537,7 @@ export class ScannerRunner {
             priceChangePercent: scanMatch?.priceChangePercent,
             closedCandlePrice: pos.entryPrice,
             entryPrice: pos.entryPrice,
-            stopLoss: pos.stopLoss,
+            stopLoss: pos.stopLoss > 0 ? pos.stopLoss : undefined,
             tp1: pos.tp1,
             tp2: pos.tp2,
             tp3: pos.tp3,
@@ -215,11 +559,19 @@ export class ScannerRunner {
             reason: meta?.reasonEn || pos.stageAtEntry,
             reasonAr: meta?.reasonAr || pos.stageAtEntry,
             riskFactors: isLive
-              ? 'Live Binance Spot Market Order · Protected by SL & Daily Loss Guard'
-              : 'Spot Simulation Entry',
+              ? pos.stopLoss > 0
+                ? 'Live Binance Spot Market Order · Protected by SL & Daily Loss Guard'
+                : 'Live Binance Spot Market Order · Spot Hold (No Stop-Loss)'
+              : pos.stopLoss > 0
+                ? 'Spot Simulation Entry'
+                : 'Spot Simulation Entry (No Stop-Loss)',
             riskFactorsAr: isLive
-              ? 'تنفيذ حقيقي Spot Market · محمي بوقف خسارة وحد خسارة يومي'
-              : 'دخول موحد بدون رافعة مالية',
+              ? pos.stopLoss > 0
+                ? 'تنفيذ حقيقي Spot Market · محمي بوقف خسارة وحد خسارة يومي'
+                : 'تنفيذ حقيقي Spot Market · بدون وقف خسارة (احتفاظ بالعملة للهدف)'
+              : pos.stopLoss > 0
+                ? 'دخول موحد بدون رافعة مالية'
+                : 'دخول Spot بدون وقف خسارة',
             binanceUrl:
               scanMatch?.binanceUrl ||
               `https://www.binance.com/en/trade/${pos.baseAsset}_USDT?type=spot`,
@@ -275,9 +627,9 @@ export class ScannerRunner {
       let targetRecord = existing;
       if (!targetRecord) {
         const rr =
-          pos.entryPrice > pos.stopLoss
+          pos.stopLoss > 0 && pos.entryPrice > pos.stopLoss
             ? Number(((pos.tp1 - pos.entryPrice) / (pos.entryPrice - pos.stopLoss)).toFixed(2))
-            : 1.5;
+            : 0;
         targetRecord = storage.registerTrackedSignal({
           symbol: pos.symbol,
           baseAsset: pos.baseAsset,
@@ -1003,7 +1355,7 @@ export class ScannerRunner {
     return this.alertRecheckInFlight;
   }
 
-  private async processSignalsAndAlerts(
+  async processSignalsAndAlerts(
     results: UnifiedScanResult[],
     settings: ScannerSettings,
     options?: { recordTransitions?: boolean; maxPerScan?: number }
@@ -1017,6 +1369,7 @@ export class ScannerRunner {
     const tg = settings.telegram;
     const recordTransitions = options?.recordTransitions !== false;
     const maxPerScan = options?.maxPerScan ?? 12;
+    const unusualVolumeTelegramEnabled = settings.enableUnusualVolumeTelegram !== false;
 
     const summary = {
       evaluated: results.length,
@@ -1028,9 +1381,16 @@ export class ScannerRunner {
 
     const dispatchWithStats = async (
       payload: TelegramAlertPayload,
-      dispatchOpts?: { forceOnStateChange?: boolean }
+      dispatchOpts?: {
+        forceOnStateChange?: boolean;
+        skipOutcomeTracking?: boolean;
+        enableUnusualVolumeTelegram?: boolean;
+      }
     ): Promise<boolean> => {
-      const entry = await telegramService.dispatchAlert(payload, dispatchOpts);
+      const entry = await telegramService.dispatchAlert(payload, {
+        forceOnStateChange: dispatchOpts?.forceOnStateChange,
+        enableUnusualVolumeTelegram: dispatchOpts?.enableUnusualVolumeTelegram,
+      });
       if (!entry) {
         summary.deduplicated++;
         return false;
@@ -1042,6 +1402,7 @@ export class ScannerRunner {
           deliveredCount: Math.max(1, Object.keys(entry.telegramMessageIdsByChat || {}).length),
         });
         if (
+          !dispatchOpts?.skipOutcomeTracking &&
           payload.entryPrice &&
           payload.stopLoss &&
           payload.tp1 &&
@@ -1662,6 +2023,78 @@ export class ScannerRunner {
       }
     }
 
+    // Unusual Volume Telegram push notifications (strictly gated by settings.enableUnusualVolumeTelegram)
+    if (unusualVolumeTelegramEnabled) {
+      for (const r of orderedResults) {
+        if (summary.sent >= maxPerScan) {
+          break;
+        }
+        if (!r.unusualVolume) {
+          continue;
+        }
+
+        const uvTimeframe = settings.primaryTimeframe || r.earlyDetection.timeframe;
+        const refs = r.referenceLevels;
+        const symbolCandles = this.cachedSymbolCandles.get(r.symbol);
+        const vol20 = r.primaryIndicators.volumeRatio20;
+        const vol50 = r.primaryIndicators.volumeRatio50;
+        const riskSummary =
+          r.negativeFactorsEn.slice(0, 2).join('; ') || r.riskLevelEn;
+        const riskSummaryAr =
+          r.negativeFactorsAr.slice(0, 2).join('؛ ') || r.riskLevelAr;
+        const strategySummary = `ScalpExp ${r.scalpingExplosion.score} · Scalp ${r.scalping.score} · PreBrk ${r.preBreakout.score} · Early ${r.earlyDetection.score} · Rebound ${r.explosion.score} · Mom ${r.momentum.score} · Brk ${r.breakout.score} · MTF ${r.mtf.score}`;
+
+        summary.eligible++;
+        await dispatchWithStats(
+          {
+            symbol: r.symbol,
+            strategy: 'momentum',
+            dedupKey: `${r.symbol}:unusualVolume:${uvTimeframe}`,
+            isUnusualVolume: true,
+            alertType: 'UNUSUAL VOLUME',
+            alertTypeAr: 'ارتفاع حجم تداول غير معتاد',
+            score: r.totalScore,
+            price: r.price,
+            priceChangePercent: r.priceChangePercent,
+            closedCandlePrice: refs.closedCandlePrice,
+            entryPrice: refs.entryPrice,
+            stopLoss: refs.stopLoss,
+            tp1: refs.tp1,
+            tp2: refs.tp2,
+            tp3: refs.tp3,
+            riskRewardRatio: refs.riskRewardRatio,
+            rsi: r.primaryIndicators.rsi,
+            bbWidthPercentile: r.primaryIndicators.bollinger.widthPercentile,
+            volumeRatio: vol20,
+            takerBuyPct: r.ignition.takerBuyPct,
+            tradesSurgeRatio: r.ignition.tradesSurgeRatio,
+            spreadPct: r.ignition.spreadPct,
+            alignedStrategiesCount: r.ignition.alignedStrategiesCount,
+            totalStrategies: r.ignition.totalStrategies,
+            reliabilityScore: r.reliabilityScore,
+            reliabilityLabel: r.reliabilityLabelEn,
+            entryProximity: r.ignition.entryProximityAr,
+            strategySummary,
+            strategyVotes: r.ignition.strategyVotes,
+            candles: symbolCandles?.scalp || symbolCandles?.primary,
+            timeframe: uvTimeframe,
+            status: 'Unusual Volume Detected',
+            statusAr: 'ارتفاع حجم تداول غير معتاد',
+            indicatorsSummary: `Vol20 ${vol20.toFixed(2)}x | Vol50 ${vol50.toFixed(2)}x | RSI ${r.primaryIndicators.rsi.toFixed(1)}`,
+            reason: `Unusual trading volume detected (${vol20.toFixed(2)}x 20-bar avg · ${vol50.toFixed(2)}x 50-bar avg)`,
+            reasonAr: `تم رصد ارتفاع غير معتاد في حجم التداول (${vol20.toFixed(2)}x من متوسط 20 شمعة · ${vol50.toFixed(2)}x من متوسط 50 شمعة)`,
+            riskFactors: riskSummary,
+            riskFactorsAr: riskSummaryAr,
+            binanceUrl: r.binanceUrl,
+          },
+          {
+            skipOutcomeTracking: true,
+            enableUnusualVolumeTelegram: unusualVolumeTelegramEnabled,
+          }
+        );
+      }
+    }
+
     await this.evaluateTrackedSignalOutcomes(true);
     return summary;
   }
@@ -1712,12 +2145,15 @@ export class ScannerRunner {
         );
         if (paperEval.changed) {
           platformStore.savePaperPortfolio(paperEval.portfolio);
-          this.emitPaperUpdate();
           for (const pos of paperEval.portfolio.positions) {
             if (prevOpenIds.has(pos.id) && !isPaperPositionOpen(pos.status)) {
+              this.maybeRotatePinnedScalpAfterProfit(pos);
+              this.maybeTriggerGeneralAutoRehuntAfterProfit(pos);
+              this.maybePerformIntelligentRotation(pos);
               void this.recordUnifiedSpotTradeClosed(pos);
             }
           }
+          this.emitPaperUpdate();
         }
 
         // Evaluate live Binance Spot positions for real MARKET SELL on SL or Target hit
@@ -1730,7 +2166,7 @@ export class ScannerRunner {
           const livePrice = liveTickers.get(pos.symbol);
           if (!livePrice || livePrice <= 0) continue;
 
-          const hitStop = livePrice <= pos.currentStopLoss;
+          const hitStop = pos.currentStopLoss > 0 && livePrice <= pos.currentStopLoss;
           const hitTarget = livePrice >= pos.tp1;
           if (!hitStop && !hitTarget) continue;
 
@@ -1743,7 +2179,11 @@ export class ScannerRunner {
             );
             if (sellRes.ok) {
               liveCloseCooldown.delete(pos.id);
-              const closeStatus = hitStop ? 'closed_sl' : 'closed_tp3';
+              const closeStatus = hitStop
+                ? pos.currentStopLoss >= pos.entryPrice
+                  ? 'closed_breakeven'
+                  : 'closed_sl'
+                : 'closed_tp3';
               const closedRes = platformStore.closeLiveBinanceTrade({
                 positionId: pos.id,
                 exitPrice: sellRes.avgPrice || livePrice,
@@ -1769,6 +2209,10 @@ export class ScannerRunner {
                 },
                 ipHash: 'system',
               });
+              if (closedPos) {
+                this.maybeRotatePinnedScalpAfterProfit(closedPos);
+                this.maybeTriggerGeneralAutoRehuntAfterProfit(closedPos);
+              }
               this.emitPaperUpdate();
               if (closedPos) {
                 await this.recordUnifiedSpotTradeClosed(closedPos);

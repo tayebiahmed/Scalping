@@ -127,7 +127,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
       items: [
         { id: 'adminMemberPage', label: dict.navAdminMemberPage, icon: LayoutTemplate },
         { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel, icon: BarChart3 },
-        { id: 'adminPaperTrading', label: isAr ? 'التداول الافتراضي' : 'Paper Trading', icon: FlaskConical },
+        { id: 'adminPaperTrading', label: isAr ? 'التداول الآلي (Spot)' : 'Auto Spot Trading', icon: FlaskConical },
       ],
     },
     {
@@ -149,7 +149,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
     { id: 'adminSignals', label: dict.navAdminSignals },
     { id: 'adminMemberPage', label: dict.navAdminMemberPage },
     { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel },
-    { id: 'adminPaperTrading', label: isAr ? 'التداول الافتراضي' : 'Paper Trading' },
+    { id: 'adminPaperTrading', label: isAr ? 'التداول الآلي (Spot)' : 'Auto Spot Trading' },
   ];
 
   return (

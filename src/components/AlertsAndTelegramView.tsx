@@ -225,6 +225,48 @@ function renderTelegramHtmlNodes(html: string): React.ReactNode[] {
   return root.children;
 }
 
+export interface UnusualVolumeTelegramToggleProps {
+  enabled: boolean;
+  isAr: boolean;
+  onChange: (enabled: boolean) => void;
+}
+
+export const UnusualVolumeTelegramToggle: React.FC<
+  UnusualVolumeTelegramToggleProps
+> = ({ enabled, isAr, onChange }) => (
+  <div className="text-xs">
+    <label
+      htmlFor="toggle-unusual-volume-telegram"
+      className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+        enabled
+          ? 'bg-[#38BDF8]/[0.07] border-[#38BDF8]/40'
+          : 'bg-[#060A13] border-[#1E2D47] hover:border-[#283B5E]'
+      }`}
+    >
+      <input
+        id="toggle-unusual-volume-telegram"
+        data-testid="unusual-volume-telegram-toggle"
+        type="checkbox"
+        checked={enabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="accent-[#38BDF8] mt-0.5 shrink-0"
+      />
+      <div>
+        <div className="font-bold text-white">
+          {isAr
+            ? 'إشعارات تيليجرام لحجم التداول غير المعتاد (Unusual Volume)'
+            : 'Unusual Volume Telegram Notifications'}
+        </div>
+        <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+          {isAr
+            ? 'استلام إشعار عبر تيليجرام عندما يكتشف الماسح ارتفاعاً غير معتاد في حجم التداول.'
+            : 'Receive a Telegram notification when the scanner detects unusual trading volume.'}
+        </div>
+      </div>
+    </label>
+  </div>
+);
+
 export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   settings,
   diagnostics,
@@ -1933,6 +1975,17 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
               </div>
             </label>
           </div>
+
+          {/* Unusual Volume Telegram Push Notifications Toggle */}
+          <UnusualVolumeTelegramToggle
+            enabled={settings.enableUnusualVolumeTelegram !== false}
+            isAr={isAr}
+            onChange={(checked) =>
+              onUpdateSettings({
+                enableUnusualVolumeTelegram: checked,
+              })
+            }
+          />
 
           {/* Event Trigger Checkboxes */}
           <div className="flex flex-wrap gap-4 text-xs pt-1">

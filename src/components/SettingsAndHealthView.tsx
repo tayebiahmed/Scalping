@@ -1,6 +1,9 @@
 import {
   Check,
   Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
   Lock,
   Pause,
   Play,
@@ -10,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -27,6 +31,8 @@ import {
 } from '../engine/types.ts';
 import type { BinanceSpotStatus } from './PaperPortfolioView.tsx';
 import { formatDateTime } from '../utils/format.ts';
+import { ApiKeyManager } from './ApiKeyManager.tsx';
+import { platformApi } from '../engine/platformClient.ts';
 
 interface SettingsAndHealthViewProps {
   settings: ScannerSettings;
@@ -66,6 +72,17 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [spotFeedback, setSpotFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+
+  // Direct In-App Binance Key Management state
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [apiSecretDraft, setApiSecretDraft] = useState('');
+  const [testnetDraft, setTestnetDraft] = useState(false);
+  const [showApiSecret, setShowApiSecret] = useState(false);
+  const [savingKeys, setSavingKeys] = useState(false);
+  const [deletingKeys, setDeletingKeys] = useState(false);
+  const [confirmDeleteKeys, setConfirmDeleteKeys] = useState(false);
+  const [keysFeedback, setKeysFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [sizeUsdDraft, setSizeUsdDraft] = useState(paperConfig?.positionSizeUsd ?? 100);
   const [maxSingleOrderDraft, setMaxSingleOrderDraft] = useState(
@@ -99,6 +116,96 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       }, 1800);
     } catch {
       // Ignore clipboard failures in restricted iframes
+    }
+  };
+
+  const handleSaveBinanceKeys = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!apiKeyDraft.trim() || !apiSecretDraft.trim()) {
+      setKeysFeedback({
+        ok: false,
+        message: isAr
+          ? 'يرجى إدخال كل من API Key و API Secret معاً.'
+          : 'Please enter both Binance API Key and Secret.',
+      });
+      return;
+    }
+    setSavingKeys(true);
+    setKeysFeedback(null);
+    try {
+      const res = await platformApi.saveBinanceCredentials({
+        apiKey: apiKeyDraft.trim(),
+        apiSecret: apiSecretDraft.trim(),
+        testnet: testnetDraft,
+      });
+
+      if (!res.ok || !res.data?.ok) {
+        setKeysFeedback({
+          ok: false,
+          message:
+            res.error ||
+            res.data?.error ||
+            (isAr
+              ? 'فشل الاتصال بـ Binance. تحقق من صحة المفاتيح وصلاحيات Spot وإعدادات IP.'
+              : 'Failed to verify Binance credentials. Check Spot permissions or IP restrictions.'),
+        });
+      } else {
+        const freeUsdt = res.data?.status?.usdtFreeBalance;
+        setKeysFeedback({
+          ok: true,
+          message: isAr
+            ? `تم حفظ واختبار الاتصال بنجاح! الرصيد المتاح: $${
+                freeUsdt !== null && freeUsdt !== undefined ? freeUsdt.toFixed(2) : '0.00'
+              } USDT.`
+            : `Binance credentials verified and saved! Free balance: $${
+                freeUsdt !== null && freeUsdt !== undefined ? freeUsdt.toFixed(2) : '0.00'
+              } USDT.`,
+        });
+        setApiKeyDraft('');
+        setApiSecretDraft('');
+        if (onRefreshBinanceStatus) {
+          await onRefreshBinanceStatus(true);
+        }
+      }
+    } catch (err: any) {
+      setKeysFeedback({
+        ok: false,
+        message: err?.message || (isAr ? 'حدث خطأ أثناء الاتصال بالخادم.' : 'Error contacting server.'),
+      });
+    } finally {
+      setSavingKeys(false);
+    }
+  };
+
+  const handleDeleteBinanceKeys = async () => {
+    setDeletingKeys(true);
+    setKeysFeedback(null);
+    try {
+      const res = await platformApi.deleteBinanceCredentials();
+      if (res.ok) {
+        setKeysFeedback({
+          ok: true,
+          message: isAr
+            ? 'تم حذف مفاتيح Binance من الخادم بأمان والعودة للوضع الافتراضي.'
+            : 'Binance credentials removed from server.',
+        });
+        setConfirmDeleteKeys(false);
+        if (onRefreshBinanceStatus) {
+          await onRefreshBinanceStatus(true);
+        }
+      } else {
+        setKeysFeedback({
+          ok: false,
+          message: res.error || (isAr ? 'فشل حذف المفاتيح.' : 'Failed to delete credentials.'),
+        });
+      }
+    } catch (err: any) {
+      setKeysFeedback({
+        ok: false,
+        message: err?.message || 'Error deleting credentials',
+      });
+    } finally {
+      setDeletingKeys(false);
     }
   };
 
@@ -232,6 +339,13 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
 
   return (
     <div className="space-y-5">
+      <ApiKeyManager
+        isOpen={showApiKeyModal}
+        onClose={() => setShowApiKeyModal(false)}
+        lang={lang}
+        binanceSpotStatus={binanceSpotStatus}
+        onRefreshBinanceStatus={onRefreshBinanceStatus}
+      />
       {/* 1. Unified Spot Execution Center: Real vs Paper Switcher, Risk Guard & Zero-GitHub Secrets Vault */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl overflow-hidden">
         {/* Top Mode & Balance Header */}
@@ -261,6 +375,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowApiKeyModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-xs font-semibold text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{isAr ? 'دليل أمان مفاتيح API' : 'API Key Safety Guide'}</span>
+            </button>
+
             {onRefreshBinanceStatus && (
               <button
                 type="button"
@@ -565,47 +688,72 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             </div>
           )}
 
-          {/* Read-Only Server Secrets Status + Copyable Safe Placement Guide (Zero GitHub Exposure) */}
+          {/* Interactive Server Secrets Vault + Direct In-App Form & Status Guide */}
           <div className="bg-[#060A13] border border-[#1E2D47] rounded-xl p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <Lock className="w-4 h-4 text-[#F0B90B] mt-0.5 shrink-0" />
                 <div>
-                  <div className="text-xs font-bold text-white">
-                    {isAr
-                      ? 'أين تضع مفاتيح Binance بأمان دون رفعها إلى GitHub أو حفظها في المتصفح؟'
-                      : 'Where to Place Binance Secrets Safely (Excluded from GitHub & Browser)'}
+                  <div className="text-xs font-bold text-white flex items-center gap-2">
+                    <span>
+                      {isAr
+                        ? 'خزنة مفاتيح Binance والتداول المباشر (حماية تامة من التسريب على GitHub)'
+                        : 'Binance Keys Vault & Live Execution (Zero GitHub Exposure)'}
+                    </span>
+                    {binanceSpotStatus?.configured && (
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        {binanceSpotStatus.source === 'custom'
+                          ? isAr
+                            ? 'خزنة الخادم المشفرة'
+                            : 'Server Vault'
+                          : isAr
+                            ? 'متغيرات البيئة بالخادم'
+                            : 'Env Secret'}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 mt-0.5">
                     {isAr
-                      ? 'المفاتيح تُقرأ حصراً من أسرار الخادم المحمية؛ لا تُرسل أبداً من نموذج متصفح ولا تُرفع في مستودع GitHub.'
-                      : 'Read strictly from server environment Secrets; never typed into browser forms and never committed to GitHub.'}
+                      ? 'يمكنك حفظ مفاتيحك مباشرة بالخادم هنا أو عبر متغيرات البيئة. يتم تشفيرها واستبعادها تلقائياً من Git (.gitignore).'
+                      : 'Save credentials directly to local server storage or via environment secrets. Excluded from GitHub by .gitignore.'}
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleCopyText('env-template', envTemplateSnippet)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[11px] font-medium text-slate-200 whitespace-nowrap"
-              >
-                {copiedKey === 'env-template' ? (
-                  <Check className="w-3.5 h-3.5 text-[#10B981]" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {copiedKey === 'env-template'
-                    ? isAr
-                      ? 'تم نسخ القالب'
-                      : 'Template Copied'
-                    : isAr
-                      ? 'نسخ أسماء المتغيرات'
-                      : 'Copy .env Keys'}
-                </span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowApiKeyModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 whitespace-nowrap"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'دليل الصلاحيات والأمان' : 'Permissions & Safety Guide'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('env-template', envTemplateSnippet)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[11px] font-medium text-slate-200 whitespace-nowrap"
+                >
+                  {copiedKey === 'env-template' ? (
+                    <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedKey === 'env-template'
+                      ? isAr
+                        ? 'تم نسخ القالب'
+                        : 'Template Copied'
+                      : isAr
+                        ? 'قالب .env'
+                        : 'Copy .env Keys'}
+                  </span>
+                </button>
+              </div>
             </div>
 
+            {/* Live Key Status Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 border border-[#1B2942] rounded-lg bg-[#0B1220] divide-y sm:divide-y-0 sm:divide-x divide-[#1B2942] rtl:sm:divide-x-reverse text-xs">
               <div className="p-3 space-y-1">
                 <div className="flex items-center justify-between gap-2">
@@ -633,8 +781,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       ? `محفوظ بالخادم (${binanceSpotStatus.maskedKey})`
                       : `Secured (${binanceSpotStatus.maskedKey})`
                     : isAr
-                      ? 'غير مضاف في Secrets'
-                      : 'Not set in Secrets'}
+                      ? 'غير مضاف حتى الآن'
+                      : 'Not configured'}
                 </div>
               </div>
 
@@ -664,8 +812,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       ? 'توقيع HMAC بالخادم فقط'
                       : 'Server-Only HMAC Signing'
                     : isAr
-                      ? 'غير مضاف في Secrets'
-                      : 'Not set in Secrets'}
+                      ? 'غير مضاف حتى الآن'
+                      : 'Not configured'}
                 </div>
               </div>
 
@@ -697,6 +845,156 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               </div>
             </div>
 
+            {/* Direct Interactive In-App Key Input Form */}
+            <form
+              onSubmit={handleSaveBinanceKeys}
+              className="p-4 rounded-xl bg-[#0B1321] border border-[#1E2E4A] space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-xs font-bold text-white">
+                    {binanceSpotStatus?.configured
+                      ? isAr
+                        ? 'تحديث بيانات مفاتيح Binance مباشرة'
+                        : 'Update Binance Credentials Directly'
+                      : isAr
+                        ? 'إدخال مفاتيح Binance وتفعيل التداول الحقيقي فورياً'
+                        : 'Enter Binance Keys & Activate Live Spot Now'}
+                  </span>
+                </div>
+
+                {binanceSpotStatus?.configured && (
+                  <div>
+                    {!confirmDeleteKeys ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKeys(true)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>{isAr ? 'حذف المفاتيح من الخادم' : 'Remove Keys'}</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-rose-300 font-semibold">
+                          {isAr ? 'تأكيد الحذف؟' : 'Confirm?'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingKeys}
+                          onClick={handleDeleteBinanceKeys}
+                          className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                        >
+                          {isAr ? 'نعم، احذف' : 'Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKeys(false)}
+                          className="px-2 py-0.5 rounded bg-[#162238] text-slate-300 text-xs"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">
+                    {isAr ? 'Binance API Key (المفتاح العام)' : 'Binance API Key'}
+                  </label>
+                  <input
+                    type="text"
+                    value={apiKeyDraft}
+                    onChange={(e) => setApiKeyDraft(e.target.value)}
+                    placeholder={
+                      binanceSpotStatus?.configured
+                        ? `${binanceSpotStatus.maskedKey} (${isAr ? 'أدخل جديد للتحديث' : 'Enter new to replace'})`
+                        : 'vm3920xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+                    }
+                    className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">
+                    {isAr ? 'Binance API Secret (المفتاح السري)' : 'Binance API Secret'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showApiSecret ? 'text' : 'password'}
+                      value={apiSecretDraft}
+                      onChange={(e) => setApiSecretDraft(e.target.value)}
+                      placeholder={
+                        binanceSpotStatus?.configured
+                          ? `•••••••••••••••••••••••••••••••• (${isAr ? 'أدخل جديد للتحديث' : 'Enter new'})`
+                          : 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+                      }
+                      className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white font-mono text-xs placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 ltr:pr-9 rtl:pl-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiSecret(!showApiSecret)}
+                      className="absolute top-1/2 -translate-y-1/2 ltr:right-2.5 rtl:left-2.5 text-slate-400 hover:text-white"
+                    >
+                      {showApiSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={testnetDraft}
+                    onChange={(e) => setTestnetDraft(e.target.checked)}
+                    className="rounded border-[#1E2E4A] bg-[#060A13] text-emerald-500 focus:ring-0"
+                  />
+                  <span className="text-xs text-slate-300">
+                    {isAr
+                      ? 'استخدام شبكة Binance Testnet التجريبية'
+                      : 'Use Binance Spot Testnet (Test only)'}
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={savingKeys}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#04110E] font-bold text-xs shadow-md shadow-emerald-500/20 transition-colors inline-flex items-center gap-2 disabled:opacity-60"
+                >
+                  {savingKeys ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>{isAr ? 'جاري التحقق والاتصال...' : 'Testing Live Connection...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'حفظ واختبار الاتصال فورياً' : 'Save & Verify Connection'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {keysFeedback && (
+                <div
+                  role="status"
+                  className={`p-3 rounded-lg border text-xs ${
+                    keysFeedback.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  }`}
+                >
+                  {keysFeedback.message}
+                </div>
+              )}
+            </form>
+
+            {/* Guides for hosting & cloud secrets */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-[#0B1220] border border-[#1B2942] space-y-1">
                 <div className="font-semibold text-white">
@@ -704,8 +1002,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   {isAr
-                    ? 'افتح أيقونة الإعدادات (⚙️) في شريط AI Studio ← اختر Secrets ← أضف الأسماء الثلاثة أعلاه بصلاحية Spot Trading فقط ودون سحب (Disable Withdrawals).'
-                    : 'Open AI Studio Settings (⚙️) → Secrets and add the 3 keys above with Spot Trading only and withdrawals disabled.'}
+                    ? 'يمكنك حفظ المفاتيح مباشرة في النموذج أعلاه (تُحفظ في خزانة الخادم)، أو إضافتها في Secrets عبر أيقونة الإعدادات (⚙️).'
+                    : 'Save directly via the form above (stored in server vault) or add in Settings (⚙️) → Secrets.'}
                 </p>
               </div>
 
@@ -715,8 +1013,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   {isAr
-                    ? 'أدخلها في Environment Variables لدى الاستضافة (Render/Railway/VPS) أو في ملف .env.local المحلي؛ ملف .gitignore يمنع رفع .env* وdata/ إلى GitHub تلقائياً.'
-                    : 'Set them in your host Environment Variables or local .env.local; .gitignore automatically prevents .env* and data/ from pushing to GitHub.'}
+                    ? 'أدخلها في Environment Variables لدى الاستضافة (Render/Railway/VPS) أو في ملف .env.local؛ ملف .gitignore يمنع رفعها تلقائياً.'
+                    : 'Set them in your host Environment Variables or local .env.local; .gitignore automatically prevents committing them.'}
                 </p>
               </div>
             </div>
@@ -727,18 +1025,21 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   <span
                     className={
                       binanceSpotStatus.canTrade && !binanceSpotStatus.error
-                        ? 'text-[#10B981] font-semibold'
-                        : 'text-amber-300 font-semibold'
+                        ? 'text-[#10B981] font-semibold flex items-center gap-1.5'
+                        : 'text-amber-300 font-semibold flex items-center gap-1.5'
                     }
                   >
-                    {binanceSpotStatus.canTrade && !binanceSpotStatus.error
-                      ? isAr
-                        ? 'صلاحية التداول الفوري (Spot) جاهزة ومؤكدة'
-                        : 'Spot Trading Permission Verified'
-                      : binanceSpotStatus.error || (isAr ? 'تحقق من صلاحية Spot' : 'Check Spot Permissions')}
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span>
+                      {binanceSpotStatus.canTrade && !binanceSpotStatus.error
+                        ? isAr
+                          ? 'صلاحية التداول الفوري (Spot) جاهزة ومؤكدة مع Binance'
+                          : 'Spot Trading Permission Verified with Binance'
+                        : binanceSpotStatus.error || (isAr ? 'تحقق من صلاحية Spot' : 'Check Spot Permissions')}
+                    </span>
                   </span>
                   {binanceSpotStatus.usdtFreeBalance !== null && (
-                    <span className="font-mono tabular-nums text-white font-bold">
+                    <span className="font-mono tabular-nums text-white font-bold bg-[#0B1321] px-2.5 py-1 rounded-md border border-[#1E2E4A]">
                       USDT Free: ${binanceSpotStatus.usdtFreeBalance.toFixed(2)}
                     </span>
                   )}
@@ -748,8 +1049,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
                   <span>
                     {isAr
-                      ? 'بمجرد إضافة القيم في Secrets ثم الضغط على «فحص المفاتيح والرصيد»، سيظهر رصيد USDT الحر هنا مباشرة.'
-                      : 'Once saved in Secrets, click Verify Secrets & Balance to inspect your live free USDT balance.'}
+                      ? 'بمجرد إدخال المفاتيح في النموذج أعلاه والضغط على «حفظ واختبار الاتصال فورياً»، سيظهر رصيد USDT الحر وصلاحية Spot هنا مباشرة.'
+                      : 'Enter your keys above and click Save & Verify Connection to inspect your live free USDT balance.'}
                   </span>
                 </div>
               )}

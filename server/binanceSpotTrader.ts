@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { storage } from './storage.ts';
 
 const MAINNET_BASES = [
   'https://api.binance.com',
@@ -9,6 +10,7 @@ const TESTNET_BASE = 'https://testnet.binance.vision';
 
 export interface BinanceSpotConnectionStatus {
   configured: boolean;
+  source?: 'custom' | 'env' | 'none';
   maskedKey: string | null;
   testnet: boolean;
   canTrade: boolean;
@@ -60,15 +62,84 @@ class BinanceSpotTrader {
   private filterCache = new Map<string, SymbolLotFilter>();
   private statusCache: { expiresAt: number; value: BinanceSpotConnectionStatus } | null = null;
 
-  private getCredentials(): {
+  getCredentials(): {
     apiKey: string;
     apiSecret: string;
     testnet: boolean;
+    source: 'custom' | 'env' | 'none';
   } {
+    const custom = storage.getBinanceCredentials();
+    if (custom && custom.apiKey && custom.apiSecret) {
+      return {
+        apiKey: custom.apiKey,
+        apiSecret: custom.apiSecret,
+        testnet: Boolean(custom.testnet),
+        source: 'custom',
+      };
+    }
     const apiKey = (process.env.BINANCE_API_KEY || '').trim();
     const apiSecret = (process.env.BINANCE_API_SECRET || '').trim();
     const testnet = (process.env.BINANCE_USE_TESTNET || '').trim().toLowerCase() === 'true';
-    return { apiKey, apiSecret, testnet };
+    if (apiKey && apiSecret) {
+      return { apiKey, apiSecret, testnet, source: 'env' };
+    }
+    return { apiKey: '', apiSecret: '', testnet, source: 'none' };
+  }
+
+  async testAndSetCredentials(creds: {
+    apiKey: string;
+    apiSecret: string;
+    testnet?: boolean;
+  }): Promise<{ ok: boolean; status: BinanceSpotConnectionStatus; error?: string }> {
+    const cleanKey = creds.apiKey?.trim();
+    const cleanSecret = creds.apiSecret?.trim();
+    const testnet = Boolean(creds.testnet);
+    if (!cleanKey || cleanKey.length < 16) {
+      return {
+        ok: false,
+        status: await this.getStatus(true),
+        error: 'مفتاح API Key غير صالح — يجب أن يتكون من 16 حرفاً على الأقل',
+      };
+    }
+    if (!cleanSecret || cleanSecret.length < 16) {
+      return {
+        ok: false,
+        status: await this.getStatus(true),
+        error: 'مفتاح API Secret غير صالح — يجب أن يتكون من 16 حرفاً على الأقل',
+      };
+    }
+
+    try {
+      this.statusCache = null;
+      storage.setBinanceCredentials({ apiKey: cleanKey, apiSecret: cleanSecret, testnet });
+      const status = await this.getStatus(true);
+      if (status.error) {
+        storage.setBinanceCredentials(null);
+        this.statusCache = null;
+        return {
+          ok: false,
+          status: await this.getStatus(true),
+          error: status.error,
+        };
+      }
+      return {
+        ok: true,
+        status,
+      };
+    } catch (err) {
+      storage.setBinanceCredentials(null);
+      this.statusCache = null;
+      return {
+        ok: false,
+        status: await this.getStatus(true),
+        error: err instanceof Error ? err.message : 'فشل الاتصال بـ Binance API',
+      };
+    }
+  }
+
+  clearCredentials(): void {
+    storage.setBinanceCredentials(null);
+    this.statusCache = null;
   }
 
   isConfigured(): boolean {
@@ -195,10 +266,11 @@ class BinanceSpotTrader {
       return this.statusCache.value;
     }
 
-    const { apiKey, testnet } = this.getCredentials();
+    const { apiKey, testnet, source } = this.getCredentials();
     if (!this.isConfigured()) {
       const val: BinanceSpotConnectionStatus = {
         configured: false,
+        source: 'none',
         maskedKey: null,
         testnet,
         canTrade: false,
@@ -222,6 +294,7 @@ class BinanceSpotTrader {
 
       const val: BinanceSpotConnectionStatus = {
         configured: true,
+        source,
         maskedKey,
         testnet,
         canTrade: Boolean(acct.canTrade),
@@ -234,6 +307,7 @@ class BinanceSpotTrader {
     } catch (err) {
       const val: BinanceSpotConnectionStatus = {
         configured: true,
+        source,
         maskedKey,
         testnet,
         canTrade: false,
