@@ -169,6 +169,21 @@ function buildAutoPaperStatusPayload() {
   const dailyLossLimit = portfolio.config.dailyLossLimitUsd ?? 50;
   const dailyLossTriggered =
     executionMode === 'live_binance' && getLiveDailyLossUsd(portfolio) >= dailyLossLimit;
+  const configuredPaperNotional = Number(portfolio.config.positionSizeUsd);
+  const targetPaperNotional =
+    portfolio.config.autoTradingEnabled &&
+    Number.isFinite(configuredPaperNotional) &&
+    configuredPaperNotional >= 10
+      ? configuredPaperNotional
+      : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
+  const paperRequiredUsdt = Number(
+    (targetPaperNotional * (1 + Math.max(0, portfolio.config.feePct || 0) / 100)).toFixed(2)
+  );
+  const paperInsufficientFunds =
+    executionMode === 'paper' &&
+    Boolean(portfolio.config.autoTradingEnabled) &&
+    (!Number.isFinite(portfolio.cashBalanceUsd) ||
+      portfolio.cashBalanceUsd + 1e-9 < paperRequiredUsdt);
   const minScore =
     typeof portfolio.config.minEntryScore === 'number' &&
     Number.isFinite(portfolio.config.minEntryScore)
@@ -195,6 +210,9 @@ function buildAutoPaperStatusPayload() {
     enabled: Boolean(portfolio.config.autoTradingEnabled),
     executionMode,
     dailyLossTriggered,
+    insufficientFunds: paperInsufficientFunds,
+    availableUsdt: Number.isFinite(portfolio.cashBalanceUsd) ? portfolio.cashBalanceUsd : 0,
+    requiredUsdt: paperRequiredUsdt,
     maxOpenPositions: portfolio.config.maxOpenPositions,
     autoStrategyMode: mode,
     minEntryScore: minScore,
@@ -228,6 +246,28 @@ async function runAutoPaperCycle(): Promise<void> {
     }
 
     const isLiveBinance = portfolio.config.executionMode === 'live_binance';
+    if (!isLiveBinance) {
+      const configuredNotional = Number(portfolio.config.positionSizeUsd);
+      const requiredNotional =
+        portfolio.config.autoTradingEnabled &&
+        Number.isFinite(configuredNotional) &&
+        configuredNotional >= 10
+          ? configuredNotional
+          : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
+      const feeRate = Math.max(0, Number(portfolio.config.feePct) || 0) / 100;
+      const requiredUsdt = Number((requiredNotional * (1 + feeRate)).toFixed(2));
+      const availableUsdt = Number(portfolio.cashBalanceUsd);
+      if (
+        !Number.isFinite(availableUsdt) ||
+        !Number.isFinite(requiredUsdt) ||
+        requiredUsdt < 10 ||
+        availableUsdt + 1e-9 < requiredUsdt
+      ) {
+        autoPaperStatus.lastSkipReason =
+          `توقف التداول الافتراضي: رصيد USDT غير كافٍ (المتاح ${Number.isFinite(availableUsdt) ? availableUsdt.toFixed(2) : '0.00'} / المطلوب ${Number.isFinite(requiredUsdt) ? requiredUsdt.toFixed(2) : '—'})`;
+        return;
+      }
+    }
     if (isLiveBinance) {
       if (!binanceSpotTrader.isConfigured()) {
         autoPaperStatus.lastSkipReason =
