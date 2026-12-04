@@ -1017,13 +1017,10 @@ export class PlatformStore {
     const envEmail = process.env.ADMIN_EMAIL?.trim();
     const envPass = process.env.ADMIN_PASSWORD?.trim();
 
-    // Environment credentials are used only to bootstrap the very first admin.
-    // Never overwrite an existing administrator's credentials during startup.
+    // Environment credentials bootstrap the first admin and keep that
+    // environment-managed account synchronized across deployments. Manually
+    // created administrators are never overwritten by environment variables.
     if ((!envUser && !envEmail) || !envPass || envPass.length < 6) {
-      return;
-    }
-
-    if (this.state.users.some((user) => user.role === 'admin')) {
       return;
     }
 
@@ -1036,6 +1033,33 @@ export class PlatformStore {
       .slice(0, 32);
     const resolvedUsername =
       derivedUserBase.length >= 3 ? derivedUserBase : `${derivedUserBase}admin`.slice(0, 32);
+
+    const seededAdmin = this.state.users.find(
+      (user) => user.role === 'admin' && user.adminNotes === 'Seeded from environment variables'
+    );
+    if (seededAdmin) {
+      const conflictingUser = this.state.users.find(
+        (user) =>
+          user.id !== seededAdmin.id &&
+          (user.email.toLowerCase() === resolvedEmail ||
+            (envUser && user.username.toLowerCase() === resolvedUsername))
+      );
+      if (conflictingUser) {
+        console.warn('[platform-store] Skipped environment admin sync because the email or username is already assigned.');
+        return;
+      }
+
+      seededAdmin.email = resolvedEmail;
+      if (envUser) seededAdmin.username = resolvedUsername;
+      seededAdmin.passwordHash = hashPassword(envPass);
+      seededAdmin.updatedAt = Date.now();
+      this.persist();
+      return;
+    }
+
+    if (this.state.users.some((user) => user.role === 'admin')) {
+      return;
+    }
 
     const now = Date.now();
     this.state.users.push({
