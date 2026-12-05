@@ -39,8 +39,8 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     });
   });
 
-  // First-run initial admin claim (permanently locks once one admin account exists)
-  router.post('/bootstrap-admin', mw.rateLimitAuth, (req: AuthenticatedRequest, res) => {
+  // First-run initial admin claim is serialized with a PostgreSQL advisory transaction lock.
+  router.post('/bootstrap-admin', mw.rateLimitAuth, async (req: AuthenticatedRequest, res) => {
     if (store.hasAnyAdmin()) {
       res.status(403).json({
         ok: false,
@@ -54,7 +54,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     const email = String(req.body?.email || '').trim();
     const password = String(req.body?.password || '');
 
-    const created = store.bootstrapFirstAdmin({
+    const created = await store.bootstrapFirstAdminAtomic({
       displayName,
       username,
       email,
@@ -73,6 +73,58 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
       user: created.user,
       sessionToken: rawToken,
     });
+  });
+
+
+  router.post('/forgot-password', mw.rateLimitAuth, async (req, res) => {
+    const generic = { ok: true, message: 'If an administrator account matches that email, a recovery link will be sent.' };
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      res.json(generic); return;
+    }
+    try {
+      const reset = await store.createAdminPasswordReset(email);
+      const apiKey = process.env.RESEND_API_KEY;
+      const from = process.env.AUTH_EMAIL_FROM;
+      const baseUrl = process.env.APP_BASE_URL;
+      if (reset && apiKey && from && baseUrl) {
+        const link = new URL('/reset-password', baseUrl);
+        link.searchParams.set('token', reset.rawToken);
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from, to: email, subject: 'ScalpingDZ — Password recovery',
+            html: `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`
+          })
+        });
+        if (!response.ok) console.error('[auth] Password recovery email provider rejected the request:', response.status);
+      } else if (reset) {
+        console.warn('[auth] Password recovery email is not configured; required environment variables are missing.');
+      }
+    } catch (error) {
+      console.error('[auth] Password recovery request failed:', error instanceof Error ? error.message : 'unknown error');
+    }
+    res.json(generic);
+  });
+
+  router.post('/reset-password', mw.rateLimitAuth, async (req, res) => {
+    const token = String(req.body?.token || '');
+    const password = String(req.body?.password || '');
+    if (password.length < 10 || password.length > 200) {
+      res.status(400).json({ ok: false, error: 'Password must be at least 10 characters.' }); return;
+    }
+    try {
+      const changed = await store.completeAdminPasswordReset(token, password);
+      if (!changed) {
+        res.status(400).json({ ok: false, error: 'This recovery link is invalid, expired, or already used.' }); return;
+      }
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[auth] Password reset failed:', error instanceof Error ? error.message : 'unknown error');
+      res.status(503).json({ ok: false, error: 'Password recovery is temporarily unavailable.' });
+    }
   });
 
   // Private Admin / Member Login (generic invalid credentials message, no public signup)
