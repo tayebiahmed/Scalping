@@ -100,6 +100,14 @@ export const platformApi = {
     }
     return res;
   },
+  requestPasswordReset(email: string) {
+    return apiJson<{ ok: boolean; message: string }>('/api/auth/forgot-password', 'POST', { email });
+  },
+  async resetPassword(token: string, password: string) {
+    const res = await apiJson<{ ok: boolean }>('/api/auth/reset-password', 'POST', { token, password });
+    if (res.ok) setMemorySessionToken(null);
+    return res;
+  },
   async demoLogin() {
     const res = await apiJson<{
       ok: boolean;
