@@ -483,7 +483,7 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     expect(backupText).not.toContain('scrypt:');
   });
 
-  it('seeds and updates admin credentials from ADMIN_EMAIL + ADMIN_PASSWORD without ADMIN_USERNAME and supports Bearer token sessions', async () => {
+  it('seeds admin credentials once, preserves the existing password across restarts, and supports Bearer token sessions', async () => {
     const prevUser = process.env.ADMIN_USERNAME;
     const prevEmail = process.env.ADMIN_EMAIL;
     const prevPass = process.env.ADMIN_PASSWORD;
@@ -519,12 +519,14 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
       });
       expect(usersRes.status).toBe(200);
 
-      // 3) Updating ADMIN_EMAIL / ADMIN_PASSWORD syncs across restart even with existing admin in state
+      // 3) Environment email may sync, but a deployment must not silently replace
+      // the existing administrator password.
       process.env.ADMIN_EMAIL = 'newowner@domain.com';
       process.env.ADMIN_PASSWORD = 'UpdatedPassword!2026';
       const envStoreReloaded = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
       await envStoreReloaded.initialize();
-      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(true);
+      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'FirstDeployPassword!9').ok).toBe(true);
+      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(false);
 
       await new Promise<void>((resolve) => srv2.close(() => resolve()));
     } finally {
