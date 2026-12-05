@@ -1495,9 +1495,11 @@ export class PlatformStore {
         return;
       }
 
+      // Keep the existing administrator password stable across deployments.
+      // ADMIN_PASSWORD is used only when creating the first environment-seeded admin;
+      // changing an existing password must go through the explicit password-reset flow.
       seededAdmin.email = resolvedEmail;
       if (envUser) seededAdmin.username = resolvedUsername;
-      seededAdmin.passwordHash = hashPassword(envPass);
       seededAdmin.updatedAt = Date.now();
       this.persist();
       return;
