@@ -1368,6 +1368,12 @@ export class PlatformStore {
       await platformDatabase.query(
         'CREATE TABLE IF NOT EXISTS cryptoscanner_platform_state (state_key TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, state JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
       );
+      await platformDatabase.query(
+        'CREATE TABLE IF NOT EXISTS cryptoscanner_password_reset_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
+      );
+      await platformDatabase.query(
+        'CREATE INDEX IF NOT EXISTS cryptoscanner_password_reset_user_idx ON cryptoscanner_password_reset_tokens (user_id, created_at DESC)'
+      );
 
       const result = await platformDatabase.query<{ state: unknown }>(
         'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1',
@@ -1581,6 +1587,131 @@ export class PlatformStore {
     });
     this.persist();
     return { ok: true, user: this.sanitizeUser(admin) };
+  }
+
+
+  async bootstrapFirstAdminAtomic(input: {
+    displayName: string; username: string; email: string; password: string;
+  }): Promise<{ ok: true; user: PlatformUser } | { ok: false; error: string }> {
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Valid email is required' };
+    if (!input.password || input.password.length < 10) return { ok: false, error: 'Password must be at least 10 characters' };
+    if (!platformDatabase || !this.databaseEnabled) return this.bootstrapFirstAdmin(input);
+
+    const client = await platformDatabase.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [731904221]);
+      const result = await client.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1 FOR UPDATE', ['primary']
+      );
+      if (!result.rows[0]) throw new Error('Platform state row is missing; refusing administrator bootstrap');
+      const raw = result.rows[0].state;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
+      if (nextState.users.some((u) => u.role === 'admin')) {
+        await client.query('ROLLBACK');
+        this.state = nextState;
+        return { ok: false, error: 'Administrator already initialized. Please sign in.' };
+      }
+      if (nextState.users.some((u) => u.username.toLowerCase() === username || u.email.toLowerCase() === email)) {
+        await client.query('ROLLBACK');
+        return { ok: false, error: 'Username or email already exists' };
+      }
+      const now = Date.now();
+      const admin: StoredPlatformUser = {
+        id: `usr-admin-${crypto.randomUUID().slice(0, 8)}`,
+        displayName: input.displayName.trim().slice(0, 64) || username,
+        username, email, passwordHash: hashPassword(input.password), role: 'admin',
+        status: 'active', groupId: null, startsAt: now, expiresAt: null,
+        lastLoginAt: now, adminNotes: 'Initial administrator bootstrap',
+        createdAt: now, updatedAt: now,
+      };
+      nextState.users.push(admin);
+      const audit: AuditLogEntry = {
+        id: `audit-${crypto.randomUUID().slice(0, 12)}`,
+        actorUserId: admin.id, actorUsername: admin.username, action: 'admin.bootstrap',
+        targetType: 'user', targetId: admin.id,
+        summary: `Initial admin account created (${admin.username})`,
+        details: { role: 'admin' }, ipHash: 'bootstrap', createdAt: now,
+      } as AuditLogEntry;
+      nextState.auditLogs.unshift(audit);
+      await client.query(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1',
+        ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
+      );
+      await client.query('COMMIT');
+      this.state = nextState;
+      return { ok: true, user: this.sanitizeUser(admin) };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async createAdminPasswordReset(emailInput: string): Promise<{ userId: string; rawToken: string } | null> {
+    if (!platformDatabase || !this.databaseEnabled) return null;
+    const email = emailInput.trim().toLowerCase();
+    const admin = this.state.users.find((u) => u.role === 'admin' && u.status === 'active' && u.email.toLowerCase() === email);
+    if (!admin) return null;
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashTokenSha256(rawToken);
+    await platformDatabase.query(
+      'DELETE FROM cryptoscanner_password_reset_tokens WHERE user_id = $1 AND used_at IS NULL',
+      [admin.id]
+    );
+    await platformDatabase.query(
+      'INSERT INTO cryptoscanner_password_reset_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'20 minutes\')',
+      [tokenHash, admin.id]
+    );
+    return { userId: admin.id, rawToken };
+  }
+
+  async completeAdminPasswordReset(rawToken: string, newPassword: string): Promise<boolean> {
+    if (!platformDatabase || !this.databaseEnabled || rawToken.length < 32 || newPassword.length < 10) return false;
+    const client = await platformDatabase.connect();
+    try {
+      await client.query('BEGIN');
+      const tokenHash = hashTokenSha256(rawToken);
+      const tokenResult = await client.query<{ user_id: string }>(
+        'SELECT user_id FROM cryptoscanner_password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW() FOR UPDATE',
+        [tokenHash]
+      );
+      const userId = tokenResult.rows[0]?.user_id;
+      if (!userId) { await client.query('ROLLBACK'); return false; }
+      const stateResult = await client.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1 FOR UPDATE', ['primary']
+      );
+      if (!stateResult.rows[0]) { await client.query('ROLLBACK'); return false; }
+      const rawState = stateResult.rows[0].state;
+      const parsed = typeof rawState === 'string' ? JSON.parse(rawState) : rawState;
+      const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
+      const admin = nextState.users.find((u) => u.id === userId && u.role === 'admin' && u.status === 'active');
+      if (!admin) { await client.query('ROLLBACK'); return false; }
+      admin.passwordHash = hashPassword(newPassword);
+      admin.updatedAt = Date.now();
+      nextState.sessions = nextState.sessions.filter((s) => s.userId !== userId);
+      await client.query(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1',
+        ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
+      );
+      await client.query(
+        'UPDATE cryptoscanner_password_reset_tokens SET used_at = NOW() WHERE token_hash = $1 AND used_at IS NULL',
+        [tokenHash]
+      );
+      await client.query('COMMIT');
+      this.state = nextState;
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   authenticateUser(
