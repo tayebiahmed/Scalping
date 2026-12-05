@@ -1596,7 +1596,7 @@ export class PlatformStore {
     const username = input.username.trim().toLowerCase();
     const email = input.email.trim().toLowerCase();
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return { ok: false, error: 'Valid email is required' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Valid email is required' };
     if (!input.password || input.password.length < 10) return { ok: false, error: 'Password must be at least 10 characters' };
     if (!platformDatabase || !this.databaseEnabled) return this.bootstrapFirstAdmin(input);
 
