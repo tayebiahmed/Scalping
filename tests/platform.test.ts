@@ -163,9 +163,21 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
   let memberCookie = '';
   let demoCookie = '';
 
+  const previousAdminEnv = {
+    username: process.env.ADMIN_USERNAME,
+    email: process.env.ADMIN_EMAIL,
+    password: process.env.ADMIN_PASSWORD,
+  };
+
   beforeAll(async () => {
+    process.env.ADMIN_EMAIL = 'test-admin@local.dev';
+    process.env.ADMIN_PASSWORD = 'TestOnlyAdminPass!2026';
+    delete process.env.ADMIN_USERNAME;
+
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-platform-test-'));
     store = new PlatformStore(path.join(tmpDir, 'platform-state.json'));
+    await store.initialize();
+
     const app = buildTestPlatformApp(store);
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -176,11 +188,24 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
         resolve();
       });
     });
+
+    const login = await reqJson('/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'test-admin@local.dev', password: 'TestOnlyAdminPass!2026' },
+    });
+    if (login.status !== 200 || !login.cookie) throw new Error('environment-seeded admin login failed');
+    adminCookie = login.cookie;
   });
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (previousAdminEnv.username === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = previousAdminEnv.username;
+    if (previousAdminEnv.email === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = previousAdminEnv.email;
+    if (previousAdminEnv.password === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = previousAdminEnv.password;
   });
 
   async function reqJson(
@@ -205,36 +230,27 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     };
   }
 
-  it('requires first-run admin bootstrap then permanently locks bootstrap endpoint', async () => {
-    const s0 = await reqJson('/api/auth/session');
-    expect(s0.status).toBe(200);
-    expect(s0.data.needsAdminSetup).toBe(true);
-    expect(s0.data.authenticated).toBe(false);
+  it('keeps public administrator bootstrap disabled and authenticates the environment-seeded admin', async () => {
+    const session = await reqJson('/api/auth/session');
+    expect(session.status).toBe(200);
+    expect(session.data.needsAdminSetup).toBe(false);
+    expect(session.data.authenticated).toBe(false);
 
-    const boot = await reqJson('/api/auth/bootstrap-admin', {
+    const bootstrap = await reqJson('/api/auth/bootstrap-admin', {
       method: 'POST',
       body: {
-        displayName: 'Lead Admin',
-        username: 'bossadmin',
-        email: 'admin@cryptoscanner.local',
-        password: 'StrongAdminPassword!123',
+        displayName: 'Unauthorized Setup',
+        username: 'attacker',
+        email: 'attacker@local.dev',
+        password: 'NotAllowedPass!2026',
       },
     });
-    expect(boot.status).toBe(201);
-    expect(boot.data.user.role).toBe('admin');
-    expect(boot.cookie).toContain('cs_session=');
-    adminCookie = boot.cookie!;
+    expect(bootstrap.status).toBe(404);
 
-    // Second bootstrap attempt MUST be locked
-    const boot2 = await reqJson('/api/auth/bootstrap-admin', {
-      method: 'POST',
-      body: {
-        username: 'hacker',
-        email: 'h@x.com',
-        password: 'StrongPassword123',
-      },
-    });
-    expect(boot2.status).toBe(403);
+    const authenticated = await reqJson('/api/auth/session', { cookie: adminCookie });
+    expect(authenticated.status).toBe(200);
+    expect(authenticated.data.authenticated).toBe(true);
+    expect(authenticated.data.user.role).toBe('admin');
   });
 
   it('blocks unauthenticated callers on Admin and Member APIs with 401 and blocks cross-origin CSRF POSTs with 403', async () => {
@@ -467,7 +483,7 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     expect(backupText).not.toContain('scrypt:');
   });
 
-  it('seeds and updates admin credentials from ADMIN_EMAIL + ADMIN_PASSWORD without ADMIN_USERNAME and supports Bearer token sessions', async () => {
+  it('seeds admin once, preserves the existing password across restarts, and supports Bearer token sessions', async () => {
     const prevUser = process.env.ADMIN_USERNAME;
     const prevEmail = process.env.ADMIN_EMAIL;
     const prevPass = process.env.ADMIN_PASSWORD;
@@ -508,14 +524,15 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
       await envStoreSame.initialize();
       expect(envStoreSame.getActiveSessionAndUser(body1.sessionToken)).not.toBeNull();
 
-      // 4) Updating ADMIN_EMAIL / ADMIN_PASSWORD syncs across restart even with existing admin in state
+      // 4) Email may synchronize, but a deployment must not silently replace the stored password.
       process.env.ADMIN_EMAIL = 'newowner@domain.com';
       process.env.ADMIN_PASSWORD = 'UpdatedPassword!2026';
       const envStoreReloaded = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
       await envStoreReloaded.initialize();
-      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(true);
-      // Old session revoked when password changed
-      expect(envStoreReloaded.getActiveSessionAndUser(body1.sessionToken)).toBeNull();
+      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'FirstDeployPassword!9').ok).toBe(true);
+      expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(false);
+      // Password did not change, so the existing session remains valid.
+      expect(envStoreReloaded.getActiveSessionAndUser(body1.sessionToken)).not.toBeNull();
 
       await new Promise<void>((resolve) => srv2.close(() => resolve()));
     } finally {

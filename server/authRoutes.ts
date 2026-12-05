@@ -19,7 +19,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
         ok: true,
         authenticated: false,
         user: null,
-        needsAdminSetup: !store.hasAnyAdmin(),
+        needsAdminSetup: false,
         demoEnabled: demoCfg.enabled,
         demoBannerTextAr: demoCfg.bannerTextAr,
         demoBannerTextEn: demoCfg.bannerTextEn,
@@ -38,48 +38,6 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
       demoBannerTextEn: demoCfg.bannerTextEn,
     });
   });
-
-  // First-run initial admin claim is serialized with a PostgreSQL advisory transaction lock.
-  router.post('/bootstrap-admin', mw.rateLimitAuth, async (req: AuthenticatedRequest, res) => {
-    if (store.hasAnyAdmin()) {
-      res.status(403).json({
-        ok: false,
-        error: 'Administrator already initialized. Please sign in.',
-      });
-      return;
-    }
-
-    const displayName = String(req.body?.displayName || 'Administrator').trim();
-    const username = String(req.body?.username || '').trim();
-    const email = String(req.body?.email || '').trim();
-    const password = String(req.body?.password || '');
-
-    try {
-    const created = await store.bootstrapFirstAdminAtomic({
-      displayName,
-      username,
-      email,
-      password,
-    });
-    if (!created.ok) {
-      res.status(400).json({ ok: false, error: created.error });
-      return;
-    }
-
-    const { rawToken } = store.createSession(created.user.id, 'admin');
-    setSessionCookie(req, res, rawToken);
-
-    res.status(201).json({
-      ok: true,
-      user: created.user,
-      sessionToken: rawToken,
-    });
-    } catch (error) {
-      console.error('[auth] Initial administrator bootstrap failed:', error instanceof Error ? error.message : 'unknown error');
-      res.status(503).json({ ok: false, error: 'Administrator setup is temporarily unavailable.' });
-    }
-  });
-
 
   router.post('/forgot-password', mw.rateLimitAuth, async (req, res) => {
     const generic = { ok: true, message: 'If an administrator account matches that email, a recovery link will be sent.' };
