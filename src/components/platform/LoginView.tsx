@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, ArrowUpRight, Eye, EyeOff, Globe, Lock, Play, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowUpRight, Eye, EyeOff, Globe, KeyRound, Lock, Mail, Play, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react';
 import { platformApi } from '../../engine/platformClient.ts';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
@@ -27,14 +27,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() => new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('token') || '');
+  const [newPassword, setNewPassword] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (adminPassword.length < 8) {
-      setError(isAr ? 'يجب أن تكون كلمة مرور المدير 8 أحرف على الأقل' : 'Administrator password must be at least 8 characters');
+    if (adminPassword.length < 10) {
+      setError(isAr ? 'يجب أن تكون كلمة مرور المدير 10 أحرف على الأقل' : 'Administrator password must be at least 8 characters');
       return;
     }
     setBusy(true);
@@ -62,6 +67,29 @@ export const LoginView: React.FC<LoginViewProps> = ({
     if (raw?.toLowerCase().includes('inactive')) return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
     if (status === 401 || raw?.toLowerCase().includes('invalid')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
     return raw || 'تعذر تسجيل الدخول؛ تحقق من البيانات.';
+  };
+
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null); setNotice(null); setBusy(true);
+    try {
+      const res = await platformApi.requestPasswordReset(recoveryEmail.trim());
+      if (!res.ok) { setError(res.error || (isAr ? 'تعذر إرسال الطلب حالياً.' : 'Unable to submit request.')); return; }
+      setNotice(isAr ? 'إذا كان البريد مرتبطاً بحساب المدير فسيصلك رابط الاستعادة.' : 'If the email belongs to the administrator, a recovery link will be sent.');
+    } finally { setBusy(false); }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null);
+    if (newPassword.length < 10) { setError(isAr ? 'كلمة المرور الجديدة يجب ألا تقل عن 10 أحرف.' : 'Use at least 10 characters.'); return; }
+    setBusy(true);
+    try {
+      const res = await platformApi.resetPassword(resetToken, newPassword);
+      if (!res.ok) { setError(res.error || (isAr ? 'الرابط غير صالح أو منتهي.' : 'The link is invalid or expired.')); return; }
+      window.history.replaceState({}, '', window.location.pathname);
+      setAuthMode('login'); setResetToken(''); setNewPassword(''); setPassword('');
+      setNotice(isAr ? 'تم تغيير كلمة المرور. يمكنك تسجيل الدخول الآن.' : 'Password updated. You can sign in now.');
+    } finally { setBusy(false); }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -122,7 +150,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-300/30 bg-gradient-to-br from-emerald-300 via-emerald-500 to-teal-700 text-xs font-black tracking-tight text-[#04110E] shadow-[0_0_28px_rgba(16,185,129,.28)]">
             CS
           </div>
-          <h1 className="text-base font-bold tracking-[.025em] text-white sm:text-lg">CryptoScanner Platform</h1>
+          <h1 className="text-base font-bold tracking-[.025em] text-white sm:text-lg">{isAr ? 'المنصة' : 'Platform'}</h1>
           <div className="mt-2 h-px w-16 bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
         </header>
 
@@ -179,6 +207,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </p>
           )}
 
+          {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-400/25 bg-emerald-400/10 p-3 text-xs leading-6 text-emerald-200">{notice}</div>}
+
           {error && (
             <div role="alert" className="mb-4 rounded-xl border border-rose-500/30 bg-rose-950/50 p-3 text-xs leading-relaxed text-rose-200">
               {error}
@@ -211,7 +241,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-300">{isAr ? 'كلمة المرور' : 'Password'}</label>
                 <div className="relative">
-                  <input type={showPassword ? 'text' : 'password'} required minLength={8} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="••••••••••••" className="login-field pe-11" />
+                  <input type={showPassword ? 'text' : 'password'} required minLength={10} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="••••••••••••" className="login-field pe-11" />
                   <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute inset-y-0 end-3 flex items-center text-slate-400 hover:text-white" aria-label={isAr ? 'إظهار كلمة المرور' : 'Toggle password visibility'}>
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -221,6 +251,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 {busy ? (isAr ? 'جاري الإنشاء...' : 'Initializing...') : (isAr ? 'إنشاء حساب المدير والدخول' : 'Create Administrator & Enter')}
                 <ArrowUpRight className="h-4 w-4" />
               </button>
+            </form>
+
+          ) : authMode === 'forgot' ? (
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <div className="mb-4 text-center"><Mail className="mx-auto mb-3 h-7 w-7 text-emerald-300" /><h2 className="text-base font-bold text-white">{isAr ? 'استعادة كلمة المرور' : 'Password recovery'}</h2><p className="mt-2 text-[11px] leading-6 text-slate-400">{isAr ? 'أدخل بريد المدير المسجل لإرسال رابط استعادة آمن.' : 'Enter the administrator email to receive a secure recovery link.'}</p></div>
+              <input type="email" required autoComplete="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder={isAr ? 'البريد الإلكتروني للمدير' : 'Administrator email'} className="login-field" />
+              <button type="submit" disabled={busy} className="login-submit">{busy ? (isAr ? 'جارٍ الإرسال...' : 'Sending...') : (isAr ? 'إرسال رابط الاستعادة' : 'Send recovery link')}<ArrowUpRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { setAuthMode('login'); setError(null); setNotice(null); }} className="mx-auto flex items-center gap-2 pt-1 text-xs text-slate-400 transition hover:text-white"><ArrowLeft className="h-3.5 w-3.5" />{isAr ? 'العودة لتسجيل الدخول' : 'Back to sign in'}</button>
+            </form>
+          ) : authMode === 'reset' ? (
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <div className="mb-4 text-center"><KeyRound className="mx-auto mb-3 h-7 w-7 text-emerald-300" /><h2 className="text-base font-bold text-white">{isAr ? 'تعيين كلمة مرور جديدة' : 'Set a new password'}</h2><p className="mt-2 text-[11px] text-slate-400">{isAr ? 'اختر كلمة مرور من 10 أحرف على الأقل.' : 'Choose a password with at least 10 characters.'}</p></div>
+              <input type="password" required minLength={10} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={isAr ? 'كلمة المرور الجديدة' : 'New password'} className="login-field" />
+              <button type="submit" disabled={busy || !resetToken} className="login-submit">{busy ? (isAr ? 'جارٍ التحديث...' : 'Updating...') : (isAr ? 'حفظ كلمة المرور الجديدة' : 'Save new password')}<ArrowUpRight className="h-4 w-4" /></button>
+              {!resetToken && <p className="text-center text-xs text-rose-300">{isAr ? 'رمز الاستعادة غير موجود في الرابط.' : 'The recovery token is missing.'}</p>}
             </form>
           ) : (
             <form onSubmit={handleLogin} className="space-y-4">
@@ -250,10 +295,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 {busy ? (isAr ? 'جاري التحقق...' : 'Signing in...') : (isAr ? 'دخول إلى المنصة' : 'Sign In')}
                 <ArrowUpRight className="h-4 w-4" />
               </button>
+              <button type="button" onClick={() => { setAuthMode('forgot'); setError(null); setNotice(null); }} className="w-full pt-1 text-center text-xs font-semibold text-emerald-300 transition hover:text-emerald-200 hover:underline">{isAr ? 'نسيت كلمة المرور؟' : 'Forgot password?'}</button>
             </form>
           )}
 
-          {demoEnabled && (
+          {demoEnabled && authMode === 'login' && (
             <div className="mt-5 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-4 sm:flex-row">
               <span className="text-center text-[11px] text-slate-400">{isAr ? 'معاينة ببيانات تجريبية معزولة' : 'Preview with isolated demo data'}</span>
               <button type="button" disabled={busy} onClick={handleDemo} className="inline-flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20 disabled:opacity-50">
