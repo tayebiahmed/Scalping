@@ -1660,6 +1660,7 @@ export class PlatformStore {
     if (!admin) return null;
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashTokenSha256(rawToken);
+    await platformDatabase.query('DELETE FROM cryptoscanner_password_reset_tokens WHERE expires_at <= NOW() OR used_at IS NOT NULL');
     await platformDatabase.query(
       'DELETE FROM cryptoscanner_password_reset_tokens WHERE user_id = $1 AND used_at IS NULL',
       [admin.id]
@@ -1700,8 +1701,8 @@ export class PlatformStore {
         ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
       );
       await client.query(
-        'UPDATE cryptoscanner_password_reset_tokens SET used_at = NOW() WHERE token_hash = $1 AND used_at IS NULL',
-        [tokenHash]
+        'UPDATE cryptoscanner_password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+        [userId]
       );
       await client.query('COMMIT');
       this.state = nextState;
