@@ -46,6 +46,9 @@ export function resolveDatabaseConnectionString(): string {
 
 const rawConnectionString = resolveDatabaseConnectionString();
 
+// Distinguish local development (no database configured) from a broken production DB connection.
+export const platformDatabaseConfigured = rawConnectionString.length > 0;
+
 let configError: string | null = null;
 let parsedUrl: URL | null = null;
 
