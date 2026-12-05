@@ -79,7 +79,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
   router.post('/forgot-password', mw.rateLimitAuth, async (req, res) => {
     const generic = { ok: true, message: 'If an administrator account matches that email, a recovery link will be sent.' };
     const email = String(req.body?.email || '').trim().toLowerCase();
-    if (!email || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       res.json(generic); return;
     }
     try {
