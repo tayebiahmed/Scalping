@@ -4,6 +4,7 @@ import path from 'path';
 import {
   platformDatabase,
   platformDatabaseConfigError,
+  platformDatabaseConfigured,
 } from './platformDatabase.ts';
 import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, isPaperPositionOpen, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
@@ -1345,15 +1346,18 @@ export class PlatformStore {
 
   async initialize(): Promise<void> {
     if (platformDatabaseConfigError) {
-      console.warn(
-        `[platform-store] ${platformDatabaseConfigError}; using local JSON storage fallback.`
-      );
+      if (platformDatabaseConfigured) {
+        throw new Error('[platform-store] PostgreSQL is configured but its connection settings are invalid; refusing local JSON fallback.');
+      }
       this.databaseEnabled = false;
       this.ensureEnvAdminSeeded();
       return;
     }
 
     if (!platformDatabase) {
+      if (platformDatabaseConfigured) {
+        throw new Error('[platform-store] PostgreSQL is configured but no database pool could be created; refusing local JSON fallback.');
+      }
       this.databaseEnabled = false;
       this.ensureEnvAdminSeeded();
       return;
@@ -1397,9 +1401,13 @@ export class PlatformStore {
       await this.flushPersistence();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `[platform-store] PostgreSQL unavailable (${msg}); using local JSON storage fallback.`
-      );
+      if (platformDatabaseConfigured) {
+        // Never authenticate against ephemeral local JSON when production PostgreSQL is configured.
+        // This prevents a database outage from silently creating a second, disconnected admin store.
+        console.error('[platform-store] Configured PostgreSQL is unavailable; startup must fail closed.');
+        throw new Error('Configured PostgreSQL database is unavailable; refusing local JSON fallback.');
+      }
+      console.warn(`[platform-store] PostgreSQL unavailable (${msg}); using local JSON storage fallback.`);
       this.databaseEnabled = false;
       this.persistenceError = null;
       this.ensureEnvAdminSeeded();
