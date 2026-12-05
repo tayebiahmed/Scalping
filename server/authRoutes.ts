@@ -47,6 +47,9 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
     try {
       const reset = await store.createAdminPasswordReset(email);
+      if (!reset) {
+        console.warn('[auth] Password recovery token was not created; check active admin record and PostgreSQL availability.');
+      }
       const apiKey = process.env.RESEND_API_KEY?.trim();
       const from = process.env.AUTH_EMAIL_FROM?.trim();
       const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
@@ -73,7 +76,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
         });
         if (!response.ok) console.error('[auth] Password recovery email provider rejected the request:', response.status);
       } else if (reset) {
-        console.warn('[auth] Password recovery email is not configured; required environment variables are missing.');
+        console.error('[auth] Password recovery email is not configured:', JSON.stringify({ hasResendApiKey: Boolean(apiKey), hasAuthEmailFrom: Boolean(from), hasBaseUrl: Boolean(baseUrl) }));
       }
     } catch (error) {
       console.error('[auth] Password recovery request failed:', error instanceof Error ? error.message : 'unknown error');
@@ -84,8 +87,8 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
   router.post('/reset-password', mw.rateLimitAuth, async (req, res) => {
     const token = String(req.body?.token || '');
     const password = String(req.body?.password || '');
-    if (password.length < 8 || password.length > 200) {
-      res.status(400).json({ ok: false, error: 'Password must be at least 8 characters.' }); return;
+    if (password.length < 10 || password.length > 200) {
+      res.status(400).json({ ok: false, error: 'Password must be at least 10 characters.' }); return;
     }
     try {
       const changed = await store.completeAdminPasswordReset(token, password);
