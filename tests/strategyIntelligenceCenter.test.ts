@@ -457,9 +457,20 @@ describe('Strategy Intelligence Center Router — RBAC & Strict 405 Read-Only En
     return { status: res.status, cookie: cookieVal, body };
   }
 
+  const previousAdminEnv = {
+    username: process.env.ADMIN_USERNAME,
+    email: process.env.ADMIN_EMAIL,
+    password: process.env.ADMIN_PASSWORD,
+  };
+
   beforeAll(async () => {
+    process.env.ADMIN_EMAIL = 'intel-admin@local.dev';
+    process.env.ADMIN_PASSWORD = 'IntelOnlyAdminPass!2026';
+    delete process.env.ADMIN_USERNAME;
+
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'intel-center-test-'));
     store = new PlatformStore(path.join(tmpDir, 'platform-state.json'));
+    await store.initialize();
 
     const app = express();
     const mw = createAuthMiddlewares(store);
@@ -481,16 +492,11 @@ describe('Strategy Intelligence Center Router — RBAC & Strict 405 Read-Only En
       });
     });
 
-    const boot = await req('POST', '/api/auth/bootstrap-admin', {
-      body: {
-        displayName: 'Admin One',
-        username: 'admin1',
-        email: 'admin1@local.dev',
-        password: 'AdminPass123!Strong',
-      },
+    const adminLogin = await req('POST', '/api/auth/login', {
+      body: { identifier: 'intel-admin@local.dev', password: 'IntelOnlyAdminPass!2026' },
     });
-    if (boot.status !== 201 || !boot.cookie) throw new Error('bootstrap failed');
-    adminCookie = boot.cookie;
+    if (adminLogin.status !== 200 || !adminLogin.cookie) throw new Error('environment-seeded admin login failed');
+    adminCookie = adminLogin.cookie;
 
     const createdMember = await req('POST', '/api/admin/users', {
       cookie: adminCookie,
@@ -522,6 +528,12 @@ describe('Strategy Intelligence Center Router — RBAC & Strict 405 Read-Only En
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (previousAdminEnv.username === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = previousAdminEnv.username;
+    if (previousAdminEnv.email === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = previousAdminEnv.email;
+    if (previousAdminEnv.password === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = previousAdminEnv.password;
   });
 
   it('rejects unauthenticated (401), member (403), and demo (403) callers', async () => {
