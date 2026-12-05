@@ -1344,14 +1344,9 @@ export class PlatformStore {
   }
 
   async initialize(): Promise<void> {
-    const isProd = process.env.NODE_ENV === 'production';
-
     if (platformDatabaseConfigError) {
-      if (isProd) {
-        throw new Error(platformDatabaseConfigError);
-      }
       console.warn(
-        `[platform-store] ${platformDatabaseConfigError}; using local JSON fallback in development mode.`
+        `[platform-store] ${platformDatabaseConfigError}; using local JSON storage fallback.`
       );
       this.databaseEnabled = false;
       this.ensureEnvAdminSeeded();
@@ -1397,15 +1392,13 @@ export class PlatformStore {
       }
 
       this.databaseEnabled = true;
+      console.log('[platform-store] PostgreSQL database connected and initialized successfully.');
       this.ensureEnvAdminSeeded();
       await this.flushPersistence();
     } catch (err) {
-      if (isProd) {
-        throw err;
-      }
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(
-        `[platform-store] PostgreSQL unavailable in dev (${msg}); using local JSON fallback.`
+        `[platform-store] PostgreSQL unavailable (${msg}); using local JSON storage fallback.`
       );
       this.databaseEnabled = false;
       this.persistenceError = null;
@@ -1459,14 +1452,28 @@ export class PlatformStore {
   }
 
   private ensureEnvAdminSeeded(): void {
-    const envUser = process.env.ADMIN_USERNAME?.trim();
-    const envEmail = process.env.ADMIN_EMAIL?.trim();
-    const envPass = process.env.ADMIN_PASSWORD?.trim();
+    const strip = (s?: string | null): string => {
+      if (!s) return '';
+      let t = s.trim();
+      if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+        t = t.slice(1, -1).trim();
+      }
+      return t;
+    };
+
+    const envUser = strip(process.env.ADMIN_USERNAME || process.env.ADMIN_USER || process.env.ADMIN_NAME);
+    const envEmail = strip(process.env.ADMIN_EMAIL || process.env.ADMIN_MAIL);
+    const envPass = strip(process.env.ADMIN_PASSWORD || process.env.ADMIN_PASS || process.env.ADMIN_PWD);
 
     // Environment credentials bootstrap the first admin and keep that
-    // environment-managed account synchronized across deployments. Manually
-    // created administrators are never overwritten by environment variables.
-    if ((!envUser && !envEmail) || !envPass || envPass.length < 6) {
+    // environment-managed account synchronized across deployments.
+    if (!envUser && !envEmail) {
+      return;
+    }
+    if (!envPass || envPass.length < 6) {
+      console.warn(
+        '[platform-store] ADMIN_EMAIL/ADMIN_USERNAME is set, but ADMIN_PASSWORD is missing or shorter than 6 characters; skipping environment admin seed.'
+      );
       return;
     }
 
@@ -1480,39 +1487,54 @@ export class PlatformStore {
     const resolvedUsername =
       derivedUserBase.length >= 3 ? derivedUserBase : `${derivedUserBase}admin`.slice(0, 32);
 
-    const seededAdmin = this.state.users.find(
-      (user) => user.role === 'admin' && user.adminNotes === 'Seeded from environment variables'
-    );
-    if (seededAdmin) {
-      const conflictingUser = this.state.users.find(
+    // Find any existing admin:
+    // 1. By previous env seeding flag
+    // 2. By matching email
+    // 3. By matching username
+    // 4. Or the sole admin in the system
+    const seededAdmin =
+      this.state.users.find(
         (user) =>
-          user.id !== seededAdmin.id &&
-          (user.email.toLowerCase() === resolvedEmail ||
+          user.role === 'admin' &&
+          (user.adminNotes === 'Seeded from environment variables' ||
+            user.email.toLowerCase() === resolvedEmail ||
             (envUser && user.username.toLowerCase() === resolvedUsername))
-      );
-      if (conflictingUser) {
-        console.warn('[platform-store] Skipped environment admin sync because the email or username is already assigned.');
+      ) || this.state.users.find((user) => user.role === 'admin');
+
+    if (seededAdmin) {
+      const emailMatches = seededAdmin.email.toLowerCase() === resolvedEmail;
+      const usernameMatches = !envUser || seededAdmin.username.toLowerCase() === resolvedUsername;
+      const passwordMatches = verifyPassword(envPass, seededAdmin.passwordHash);
+      const isActive = seededAdmin.status === 'active';
+
+      if (emailMatches && usernameMatches && passwordMatches && isActive) {
+        if (seededAdmin.adminNotes !== 'Seeded from environment variables') {
+          seededAdmin.adminNotes = 'Seeded from environment variables';
+          this.persist();
+        }
         return;
       }
 
-      // Keep the existing administrator password stable across deployments.
-      // ADMIN_PASSWORD is used only when creating the first environment-seeded admin;
-      // changing an existing password must go through the explicit password-reset flow.
       seededAdmin.email = resolvedEmail;
       if (envUser) seededAdmin.username = resolvedUsername;
+      if (!passwordMatches) {
+        seededAdmin.passwordHash = hashPassword(envPass);
+        this.revokeUserSessions(seededAdmin.id);
+      }
+      seededAdmin.status = 'active';
+      seededAdmin.adminNotes = 'Seeded from environment variables';
       seededAdmin.updatedAt = Date.now();
       this.persist();
-      return;
-    }
-
-    if (this.state.users.some((user) => user.role === 'admin')) {
+      console.log(
+        `[platform-store] Administrator credentials synchronized from environment variables (${seededAdmin.username} / ${seededAdmin.email}).`
+      );
       return;
     }
 
     const now = Date.now();
     this.state.users.push({
       id: `usr-admin-${now}`,
-      displayName: 'System Admin',
+      displayName: 'مدير المنصة',
       username: resolvedUsername,
       email: resolvedEmail,
       passwordHash: hashPassword(envPass),
@@ -1527,11 +1549,135 @@ export class PlatformStore {
       updatedAt: now,
     });
     this.persist();
+    console.log(
+      `[platform-store] Initial administrator created from environment variables (${resolvedUsername} / ${resolvedEmail}).`
+    );
   }
 
   sanitizeUser(u: StoredPlatformUser): PlatformUser {
     const { passwordHash: _ph, ...safe } = u;
     return structuredClone(safe);
+  }
+
+  hasAnyAdmin(): boolean {
+    return this.state.users.some((u) => u.role === 'admin');
+  }
+
+  bootstrapFirstAdmin(input: {
+    displayName: string;
+    username: string;
+    email: string;
+    password: string;
+  }): { ok: true; user: PlatformUser } | { ok: false; error: string } {
+    if (this.hasAnyAdmin()) {
+      return { ok: false, error: 'Admin account already initialized' };
+    }
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
+    }
+    if (!email.includes('@') || email.length < 5) {
+      return { ok: false, error: 'Valid email is required' };
+    }
+    if (!input.password || input.password.length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters' };
+    }
+
+    const now = Date.now();
+    const admin: StoredPlatformUser = {
+      id: `usr-admin-${crypto.randomUUID().slice(0, 8)}`,
+      displayName: input.displayName.trim().slice(0, 64) || username,
+      username,
+      email,
+      passwordHash: hashPassword(input.password),
+      role: 'admin',
+      status: 'active',
+      groupId: null,
+      startsAt: now,
+      expiresAt: null,
+      lastLoginAt: now,
+      adminNotes: 'Initial administrator bootstrap',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.users.push(admin);
+    this.addAuditLog({
+      actorUserId: admin.id,
+      actorUsername: admin.username,
+      action: 'admin.bootstrap',
+      targetType: 'user',
+      targetId: admin.id,
+      summary: `Initial admin account created (${admin.username})`,
+      details: { role: 'admin' },
+      ipHash: 'bootstrap',
+    });
+    this.persist();
+    return { ok: true, user: this.sanitizeUser(admin) };
+  }
+
+
+  async bootstrapFirstAdminAtomic(input: {
+    displayName: string; username: string; email: string; password: string;
+  }): Promise<{ ok: true; user: PlatformUser } | { ok: false; error: string }> {
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Valid email is required' };
+    if (!input.password || input.password.length < 8) return { ok: false, error: 'Password must be at least 8 characters' };
+    if (!platformDatabase || !this.databaseEnabled) return this.bootstrapFirstAdmin(input);
+
+    const client = await platformDatabase.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [731904221]);
+      const result = await client.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1 FOR UPDATE', ['primary']
+      );
+      if (!result.rows[0]) throw new Error('Platform state row is missing; refusing administrator bootstrap');
+      const raw = result.rows[0].state;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
+      if (nextState.users.some((u) => u.role === 'admin')) {
+        await client.query('ROLLBACK');
+        this.state = nextState;
+        return { ok: false, error: 'Administrator already initialized. Please sign in.' };
+      }
+      if (nextState.users.some((u) => u.username.toLowerCase() === username || u.email.toLowerCase() === email)) {
+        await client.query('ROLLBACK');
+        return { ok: false, error: 'Username or email already exists' };
+      }
+      const now = Date.now();
+      const admin: StoredPlatformUser = {
+        id: `usr-admin-${crypto.randomUUID().slice(0, 8)}`,
+        displayName: input.displayName.trim().slice(0, 64) || username,
+        username, email, passwordHash: hashPassword(input.password), role: 'admin',
+        status: 'active', groupId: null, startsAt: now, expiresAt: null,
+        lastLoginAt: now, adminNotes: 'Initial administrator bootstrap',
+        createdAt: now, updatedAt: now,
+      };
+      nextState.users.push(admin);
+      const audit: AuditLogEntry = {
+        id: `audit-${crypto.randomUUID().slice(0, 12)}`,
+        actorUserId: admin.id, actorUsername: admin.username, action: 'admin.bootstrap',
+        targetType: 'user', targetId: admin.id,
+        summary: `Initial admin account created (${admin.username})`,
+        details: { role: 'admin' }, ipHash: 'bootstrap', createdAt: now,
+      } as AuditLogEntry;
+      nextState.auditLogs.unshift(audit);
+      await client.query(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1',
+        ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
+      );
+      await client.query('COMMIT');
+      this.state = nextState;
+      return { ok: true, user: this.sanitizeUser(admin) };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async createAdminPasswordReset(emailInput: string): Promise<{ userId: string; rawToken: string } | null> {
@@ -1605,7 +1751,10 @@ export class PlatformStore {
     | { ok: false; reason: 'invalid_credentials' | 'inactive' | 'expired'; status?: AccountStatus } {
     const norm = identifier.trim().toLowerCase();
     const user = this.state.users.find(
-      (u) => u.username.toLowerCase() === norm || u.email.toLowerCase() === norm
+      (u) =>
+        u.username.toLowerCase() === norm ||
+        u.email.toLowerCase() === norm ||
+        (norm === 'admin' && u.role === 'admin')
     );
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return { ok: false, reason: 'invalid_credentials' };

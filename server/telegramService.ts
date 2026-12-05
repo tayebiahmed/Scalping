@@ -134,7 +134,7 @@ export function resolveActiveChatTargets(
   const seen = new Set<string>();
   const targets: TelegramTargetChat[] = [];
 
-  const primaryId = String(tg.chatId || '').trim();
+  const primaryId = String(tg.chatId || process.env.TELEGRAM_DEFAULT_CHAT_ID || '').trim();
   if (primaryId && isValidChatId(primaryId) && isChatIdAuthorized(primaryId, allowedEnv)) {
     seen.add(primaryId);
     targets.push({ chatId: primaryId, label: 'Primary', isPrimary: true });

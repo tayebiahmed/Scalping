@@ -12,6 +12,17 @@ const REST_ENDPOINTS = [
   'https://api1.binance.com',
 ];
 
+function getRestEndpoints(): string[] {
+  const custom = (process.env.BINANCE_BASE_URL || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(custom) && !custom.toLowerCase().includes('testnet.binance.vision')) {
+    return [custom, ...REST_ENDPOINTS.filter((e) => e !== custom)];
+  }
+  return REST_ENDPOINTS;
+}
+
 const WS_ENDPOINTS = [
   'wss://stream.binance.com:9443/ws/!miniTicker@arr',
   'wss://data-stream.binance.vision/ws/!miniTicker@arr',
@@ -394,10 +405,11 @@ export class BinanceService {
   private async fetchWithFailover<T>(apiPath: string): Promise<T> {
     let lastErr: Error | null = null;
 
-    // Prioritize currently working endpoint first
+    // Prioritize configured BINANCE_BASE_URL or currently working endpoint first
+    const endpoints = getRestEndpoints();
     const ordered = [
-      this.activeEndpoint,
-      ...REST_ENDPOINTS.filter((e) => e !== this.activeEndpoint),
+      ...(endpoints.includes(this.activeEndpoint) ? [this.activeEndpoint] : []),
+      ...endpoints.filter((e) => e !== this.activeEndpoint),
     ];
 
     for (const base of ordered) {

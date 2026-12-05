@@ -137,7 +137,11 @@ class BinanceSpotTrader {
     }
     const apiKey = (process.env.BINANCE_API_KEY || '').trim();
     const apiSecret = (process.env.BINANCE_API_SECRET || '').trim();
-    const testnet = (process.env.BINANCE_USE_TESTNET || '').trim().toLowerCase() === 'true';
+    const configuredBase = (process.env.BINANCE_BASE_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+    const envTestnetFlag = (process.env.BINANCE_USE_TESTNET || '').trim().toLowerCase();
+    const testnet =
+      envTestnetFlag === 'true' ||
+      (envTestnetFlag !== 'false' && configuredBase.toLowerCase().includes('testnet.binance.vision'));
     if (apiKey && apiSecret) {
       return { apiKey, apiSecret, testnet, source: 'env' };
     }
@@ -206,7 +210,19 @@ class BinanceSpotTrader {
   }
 
   private getBaseUrls(testnet: boolean): string[] {
-    return testnet ? [TESTNET_BASE] : MAINNET_BASES;
+    const rawBase = (process.env.BINANCE_BASE_URL || '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/\/+$/, '');
+    const defaults = testnet ? [TESTNET_BASE] : MAINNET_BASES;
+    if (/^https?:\/\//i.test(rawBase)) {
+      const lower = rawBase.toLowerCase();
+      if (!testnet && lower.includes('testnet.binance.vision')) {
+        return defaults;
+      }
+      return [rawBase, ...defaults.filter((u) => u !== rawBase)];
+    }
+    return defaults;
   }
 
   private signQuery(queryString: string, apiSecret: string): string {

@@ -202,6 +202,10 @@ export class StateStorage {
             telegram: {
               ...defaults.settings.telegram,
               ...(parsed.settings?.telegram || {}),
+              chatId:
+                parsed.settings?.telegram?.chatId?.trim() ||
+                (process.env.TELEGRAM_DEFAULT_CHAT_ID || '').trim() ||
+                '',
               recipients: normalizeRecipientsList(
                 parsed.settings?.telegram?.recipients
               ),
@@ -233,6 +237,10 @@ export class StateStorage {
       }
     } catch {
       // Fall back to clean defaults if state file is corrupted
+    }
+    const envDefaultChatId = (process.env.TELEGRAM_DEFAULT_CHAT_ID || '').trim();
+    if (!defaults.settings.telegram.chatId && envDefaultChatId) {
+      defaults.settings.telegram.chatId = envDefaultChatId;
     }
     return defaults;
   }

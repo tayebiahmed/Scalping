@@ -1,8 +1,50 @@
 import { Pool, type PoolConfig } from 'pg';
 
-// Use the pooled application connection first; the unpooled URL is a safe fallback.
-const rawConnectionString =
-  process.env.DATABASE_URL?.trim() || process.env.DATABASE_URL_UNPOOLED?.trim() || '';
+function stripQuotes(val?: string | null): string {
+  if (!val) return '';
+  let s = val.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+export function resolveDatabaseConnectionString(): string {
+  const envKeys = [
+    'DATABASE_URL',
+    'DATABASE_URL_UNPOOLED',
+    'POSTGRES_URL',
+    'POSTGRES_PRISMA_URL',
+    'POSTGRES_URL_NON_POOLING',
+    'DATABASE_URI',
+    'PG_CONNECTION_STRING',
+    'DB_URL',
+    'PG_URL',
+    'SQL_DATABASE_URL',
+  ];
+
+  for (const k of envKeys) {
+    const val = stripQuotes(process.env[k]);
+    if (val) return val;
+  }
+
+  // Discrete parameters fallback
+  const host = stripQuotes(process.env.PGHOST || process.env.DB_HOST || process.env.POSTGRES_HOST);
+  const user = stripQuotes(process.env.PGUSER || process.env.DB_USER || process.env.DB_USERNAME || process.env.POSTGRES_USER);
+  const pass = stripQuotes(process.env.PGPASSWORD || process.env.DB_PASSWORD || process.env.DB_PASS || process.env.POSTGRES_PASSWORD);
+  const db = stripQuotes(process.env.PGDATABASE || process.env.DB_NAME || process.env.DB_DATABASE || process.env.POSTGRES_DB || process.env.POSTGRES_DATABASE);
+  const port = stripQuotes(process.env.PGPORT || process.env.DB_PORT || process.env.POSTGRES_PORT) || '5432';
+
+  if (host && user && db) {
+    const encodedUser = encodeURIComponent(user);
+    const encodedPass = pass ? `:${encodeURIComponent(pass)}` : '';
+    return `postgres://${encodedUser}${encodedPass}@${host}:${port}/${db}`;
+  }
+
+  return '';
+}
+
+const rawConnectionString = resolveDatabaseConnectionString();
 
 let configError: string | null = null;
 let parsedUrl: URL | null = null;

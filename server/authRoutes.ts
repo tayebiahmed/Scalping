@@ -19,7 +19,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
         ok: true,
         authenticated: false,
         user: null,
-        needsAdminSetup: false,
+        needsAdminSetup: !store.hasAnyAdmin(),
         demoEnabled: demoCfg.enabled,
         demoBannerTextAr: demoCfg.bannerTextAr,
         demoBannerTextEn: demoCfg.bannerTextEn,
@@ -39,6 +39,48 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     });
   });
 
+  // First-run initial admin claim is serialized with a PostgreSQL advisory transaction lock.
+  router.post('/bootstrap-admin', mw.rateLimitAuth, async (req: AuthenticatedRequest, res) => {
+    if (store.hasAnyAdmin()) {
+      res.status(403).json({
+        ok: false,
+        error: 'Administrator already initialized. Please sign in.',
+      });
+      return;
+    }
+
+    const displayName = String(req.body?.displayName || 'Administrator').trim();
+    const username = String(req.body?.username || '').trim();
+    const email = String(req.body?.email || '').trim();
+    const password = String(req.body?.password || '');
+
+    try {
+    const created = await store.bootstrapFirstAdminAtomic({
+      displayName,
+      username,
+      email,
+      password,
+    });
+    if (!created.ok) {
+      res.status(400).json({ ok: false, error: created.error });
+      return;
+    }
+
+    const { rawToken } = store.createSession(created.user.id, 'admin');
+    setSessionCookie(req, res, rawToken);
+
+    res.status(201).json({
+      ok: true,
+      user: created.user,
+      sessionToken: rawToken,
+    });
+    } catch (error) {
+      console.error('[auth] Initial administrator bootstrap failed:', error instanceof Error ? error.message : 'unknown error');
+      res.status(503).json({ ok: false, error: 'Administrator setup is temporarily unavailable.' });
+    }
+  });
+
+
   router.post('/forgot-password', mw.rateLimitAuth, async (req, res) => {
     const generic = { ok: true, message: 'If an administrator account matches that email, a recovery link will be sent.' };
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -47,9 +89,19 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
     try {
       const reset = await store.createAdminPasswordReset(email);
-      const apiKey = process.env.RESEND_API_KEY;
-      const from = process.env.AUTH_EMAIL_FROM;
-      const baseUrl = process.env.APP_BASE_URL;
+      const apiKey = process.env.RESEND_API_KEY?.trim();
+      const from = process.env.AUTH_EMAIL_FROM?.trim();
+      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() || 'https';
+      const inferredBaseUrl = rawHost ? `${rawProto}://${rawHost}` : '';
+      const baseUrl =
+        process.env.APP_BASE_URL?.trim() ||
+        process.env.APP_URL?.trim() ||
+        (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+          : '') ||
+        (process.env.VERCEL_URL?.trim() ? `https://${process.env.VERCEL_URL.trim()}` : '') ||
+        inferredBaseUrl;
       if (reset && apiKey && from && baseUrl) {
         const link = new URL('/reset-password', baseUrl);
         link.searchParams.set('token', reset.rawToken);
@@ -74,8 +126,8 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
   router.post('/reset-password', mw.rateLimitAuth, async (req, res) => {
     const token = String(req.body?.token || '');
     const password = String(req.body?.password || '');
-    if (password.length < 10 || password.length > 200) {
-      res.status(400).json({ ok: false, error: 'Password must be at least 10 characters.' }); return;
+    if (password.length < 8 || password.length > 200) {
+      res.status(400).json({ ok: false, error: 'Password must be at least 8 characters.' }); return;
     }
     try {
       const changed = await store.completeAdminPasswordReset(token, password);
@@ -105,6 +157,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
 
     const auth = store.authenticateUser(identifier, password);
     if (!auth.ok) {
+      console.warn(`[auth] Login failed for identifier "${identifier.trim().slice(0, 40)}" (reason: ${auth.reason})`);
       store.addAuditLog({
         actorUserId: null,
         actorUsername: identifier.trim().slice(0, 40) || 'unknown',
