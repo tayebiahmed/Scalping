@@ -1,6 +1,8 @@
 import { Pool, type PoolConfig } from 'pg';
 
-const rawConnectionString = process.env.DATABASE_URL?.trim() || '';
+// Use the pooled application connection first; the unpooled URL is a safe fallback.
+const rawConnectionString =
+  process.env.DATABASE_URL?.trim() || process.env.DATABASE_URL_UNPOOLED?.trim() || '';
 
 let configError: string | null = null;
 let parsedUrl: URL | null = null;
