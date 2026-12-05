@@ -54,6 +54,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     const email = String(req.body?.email || '').trim();
     const password = String(req.body?.password || '');
 
+    try {
     const created = await store.bootstrapFirstAdminAtomic({
       displayName,
       username,
@@ -73,6 +74,10 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
       user: created.user,
       sessionToken: rawToken,
     });
+    } catch (error) {
+      console.error('[auth] Initial administrator bootstrap failed:', error instanceof Error ? error.message : 'unknown error');
+      res.status(503).json({ ok: false, error: 'Administrator setup is temporarily unavailable.' });
+    }
   });
 
 
