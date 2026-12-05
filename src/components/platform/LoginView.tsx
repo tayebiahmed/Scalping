@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Globe, KeyRound, Lock, Mail, Play, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Globe, KeyRound, Lock, Mail, Play } from 'lucide-react';
 import { platformApi } from '../../engine/platformClient.ts';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
@@ -43,10 +43,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (adminPassword.length < 8) {
+    if (adminPassword.length < 10) {
       setError(
         isAr
-          ? 'يجب أن تكون كلمة مرور المدير 8 أحرف على الأقل'
+          ? 'يجب أن تكون كلمة مرور المدير 10 أحرف على الأقل'
           : 'Administrator password must be at least 8 characters'
       );
       return;
@@ -179,8 +179,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </h2>
                 <p className="text-xs text-slate-400 mt-1">
                   {isAr
-                    ? 'اختر اسم مستخدم وكلمة مرور قوية (8 أحرف فأكثر).'
-                    : 'Choose an administrator username and strong password (min 8 characters).'}
+                    ? 'اختر اسم مستخدم وكلمة مرور قوية (10 أحرف فأكثر).'
+                    : 'Choose an administrator username and strong password (min 10 characters).'}
                 </p>
               </div>
 
@@ -234,7 +234,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={8}
+                    minLength={10}
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
                     placeholder="••••••••••••"
