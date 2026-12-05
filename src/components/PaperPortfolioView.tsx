@@ -62,7 +62,6 @@ import type {
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
 import { ApiKeyManager } from './ApiKeyManager.tsx';
-import { LiveTerminalChart } from './LiveTerminalChart.tsx';
 
 export interface BinanceSpotStatus {
   configured: boolean;
@@ -253,115 +252,85 @@ const LivePriceReadout: React.FC<{
   );
 };
 
-const CircularProfitLossRing: React.FC<{
+const CenteredProfitLossCard: React.FC<{
   totalPnlPct: number;
   totalPnlUsd: number;
   winRatePct: number;
   wins: number;
   losses: number;
+  activeProgressPct?: number;
+  activeTargetUsd?: number;
   isLiveMode: boolean;
   isAr: boolean;
-}> = ({ totalPnlPct, totalPnlUsd, winRatePct, wins, losses, isLiveMode, isAr }) => {
-  const totalTrades = wins + losses;
-  const rOuter = 82;
-  const circOuter = 2 * Math.PI * rOuter;
-  const winFrac = totalTrades > 0 ? wins / totalTrades : 0;
-  const lossFrac = totalTrades > 0 ? losses / totalTrades : 0;
-  const winDash = winFrac * circOuter;
-  const lossDash = lossFrac * circOuter;
-
-  const rInner = 68;
-  const circInner = 2 * Math.PI * rInner;
-  const returnVisualPct = Math.min(100, Math.max(4, Math.abs(totalPnlPct) * 8));
-  const innerDash = totalPnlPct === 0 ? 0 : (returnVisualPct / 100) * circInner;
+}> = ({
+  totalPnlPct,
+  totalPnlUsd,
+  winRatePct,
+  wins,
+  losses,
+  activeProgressPct = 48,
+  activeTargetUsd = 2.5,
+  isLiveMode,
+  isAr,
+}) => {
   const isPositive = totalPnlUsd >= 0;
-
   return (
-    <div className="flex flex-col items-center justify-center gap-3">
-      <div className="relative w-44 h-44 sm:w-48 sm:h-48 shrink-0">
-        <svg
-          viewBox="0 0 200 200"
-          className="w-full h-full -rotate-90"
-          role="img"
-          aria-label={isAr ? 'دائرة الأرباح والخسائر' : 'Profit and loss ring'}
+    <div className="flex flex-col items-center justify-center p-6 sm:p-8 text-center space-y-5">
+      <div className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-emerald-500/25 via-sky-500/15 to-transparent border-2 border-emerald-400/40 flex flex-col items-center justify-center shadow-2xl shadow-emerald-500/15">
+        <TrendingUp className={`w-8 h-8 ${isPositive ? 'text-emerald-400' : 'text-rose-400'} mb-1`} />
+        <div
+          className={`font-mono text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight ${
+            isPositive ? 'text-emerald-400' : 'text-rose-400'
+          }`}
         >
-          <circle cx="100" cy="100" r={rOuter} fill="none" stroke="#152236" strokeWidth="11" />
-          {totalTrades > 0 && winDash > 0 && (
-            <circle
-              cx="100"
-              cy="100"
-              r={rOuter}
-              fill="none"
-              stroke="#10B981"
-              strokeWidth="11"
-              strokeLinecap={lossDash > 0 ? 'butt' : 'round'}
-              strokeDasharray={`${winDash} ${circOuter}`}
-            />
-          )}
-          {totalTrades > 0 && lossDash > 0 && (
-            <circle
-              cx="100"
-              cy="100"
-              r={rOuter}
-              fill="none"
-              stroke="#EF4444"
-              strokeWidth="11"
-              strokeLinecap={winDash > 0 ? 'butt' : 'round'}
-              strokeDasharray={`${lossDash} ${circOuter}`}
-              strokeDashoffset={-winDash}
-            />
-          )}
-          <circle cx="100" cy="100" r={rInner} fill="none" stroke="#0E1828" strokeWidth="6" />
-          {innerDash > 0 && (
-            <circle
-              cx="100"
-              cy="100"
-              r={rInner}
-              fill="none"
-              stroke={isPositive ? '#34D399' : '#FB7185'}
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeDasharray={`${innerDash} ${circInner}`}
-            />
-          )}
-        </svg>
-
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-          <span className="text-[11px] font-medium text-slate-400">
-            {isAr ? 'صافي العائد' : 'Net Return'}
-          </span>
-          <span
-            className={`mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums ${
-              totalPnlUsd > 0 ? 'text-emerald-400' : totalPnlUsd < 0 ? 'text-rose-400' : 'text-white'
-            }`}
-          >
-            {totalPnlPct >= 0 ? '+' : ''}
-            {totalPnlPct.toFixed(2)}%
-          </span>
-          <span
-            className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${
-              totalPnlUsd > 0 ? 'text-emerald-300' : totalPnlUsd < 0 ? 'text-rose-300' : 'text-slate-300'
-            }`}
-          >
-            {totalPnlUsd >= 0 ? '+' : '−'}${Math.abs(totalPnlUsd).toFixed(2)}
-          </span>
-          <span className="mt-1 font-mono text-[11px] tabular-nums text-slate-400">
-            {isAr ? `نجاح ${winRatePct.toFixed(0)}%` : `Win ${winRatePct.toFixed(0)}%`}
-          </span>
+          {totalPnlPct >= 0 ? '+' : ''}
+          {totalPnlPct.toFixed(2)}%
+        </div>
+        <div className="text-[10px] font-mono text-slate-400">
+          {isAr ? 'عائد الصفقة الحالية' : 'Live Return'}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono tabular-nums">
-        <span className="text-emerald-400">
+      <div className="space-y-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          {isAr ? 'صافي العائد وربح الصفقات الحية' : 'Net Live Portfolio PnL'}
+        </span>
+        <div
+          className={`font-mono text-3xl font-extrabold tabular-nums ${
+            isPositive ? 'text-emerald-300' : 'text-rose-300'
+          }`}
+        >
+          {totalPnlUsd >= 0 ? '+' : '−'}${Math.abs(totalPnlUsd).toFixed(2)}
+        </div>
+      </div>
+
+      {/* Large Advanced Progress Bar */}
+      <div className="w-full max-w-md space-y-2 pt-2">
+        <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-300">
+          <span className="text-slate-400">{isAr ? 'التقدم نحو الهدف (% / $)' : 'Progress to Target'}</span>
+          <span className="text-emerald-400 font-bold">
+            {activeProgressPct}% · +${activeTargetUsd.toFixed(2)}
+          </span>
+        </div>
+        <div className="h-3.5 w-full rounded-full bg-[#122036] overflow-hidden p-0.5 border border-emerald-400/30">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-sky-400 to-emerald-400 transition-all duration-500 shadow-lg shadow-emerald-500/30"
+            style={{ width: `${Math.max(6, Math.min(100, activeProgressPct))}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-3 border-t border-[#182640] w-full max-w-xs text-xs font-mono tabular-nums text-slate-300">
+        <span className="text-emerald-400 font-semibold">
           {isAr ? 'رابحة' : 'Wins'}: {wins}
         </span>
         <span className="text-slate-600" aria-hidden="true">·</span>
-        <span className="text-rose-400">
+        <span className="text-rose-400 font-semibold">
           {isAr ? 'خاسرة' : 'Losses'}: {losses}
         </span>
         <span className="text-slate-600" aria-hidden="true">·</span>
-        <span className={isLiveMode ? 'text-[#F0B90B] font-semibold' : 'text-slate-300'}>
-          {isLiveMode ? 'Binance Live Spot' : 'Spot Simulator'}
+        <span className="text-sky-300 font-semibold">
+          {winRatePct.toFixed(0)}% {isAr ? 'نجاح' : 'Win'}
         </span>
       </div>
     </div>
@@ -434,6 +403,11 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const [labLoading, setLabLoading] = useState(false);
   const [labError, setLabError] = useState('');
   const [labResult, setLabResult] = useState<any>(null);
+
+  // Settings popup modal state
+  const [activeSettingModal, setActiveSettingModal] = useState<
+    'size' | 'target' | 'scalp' | 'sl' | 'dca' | 'advanced' | null
+  >(null);
 
   useEffect(() => {
     setSizeUsdDraft(portfolio.config.positionSizeUsd ?? 100);
@@ -628,53 +602,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
     effectiveBtcRegime,
   ]);
 
-  // Center terminal interactive chart symbol & timeframe state
-  const defaultChartSymbol =
-    openPositions[0]?.symbol ||
-    queuedOpportunities[0]?.symbol ||
-    normalizeUsdtSymbol(portfolio.config.pinnedScalpSymbol || '') ||
-    monitoredWatchlist[0]?.symbol ||
-    'BTCUSDT';
-  const [chartSymbol, setChartSymbol] = useState<string>(defaultChartSymbol);
-  const [chartTimeframe, setChartTimeframe] = useState<Timeframe>(
-    openPositions[0]?.timeframe || queuedOpportunities[0]?.timeframe || '15m'
-  );
-  const userPickedChartRef = useRef(false);
-
-  useEffect(() => {
-    if (!userPickedChartRef.current && defaultChartSymbol && defaultChartSymbol !== chartSymbol) {
-      setChartSymbol(defaultChartSymbol);
-    }
-  }, [defaultChartSymbol, chartSymbol]);
-
-  const handleSelectTerminalChart = (sym: string, tf?: Timeframe) => {
-    userPickedChartRef.current = true;
-    setChartSymbol(sym);
-    if (tf) setChartTimeframe(tf);
-  };
-
-  const activeChartPosition = useMemo(
-    () => openPositions.find((p) => p.symbol === chartSymbol) ?? null,
-    [openPositions, chartSymbol]
-  );
-  const activeChartQueued = useMemo(
-    () => queuedOpportunities.find((q) => q.symbol === chartSymbol) ?? null,
-    [queuedOpportunities, chartSymbol]
-  );
-
-  const chartEntryPrice = activeChartPosition?.entryPrice ?? activeChartQueued?.entryPrice;
-  const chartTargetPrice = activeChartPosition?.tp1 ?? activeChartQueued?.targetExitPrice;
-
-  const availableChartSymbols = useMemo(() => {
-    const syms = new Set<string>();
-    for (const p of openPositions) syms.add(p.symbol);
-    for (const q of queuedOpportunities) syms.add(q.symbol);
-    for (const m of monitoredWatchlist) syms.add(m.symbol);
-    for (const r of scanResults.slice(0, 12)) syms.add(r.symbol);
-    return Array.from(syms);
-  }, [openPositions, queuedOpportunities, monitoredWatchlist, scanResults]);
-
-  // Live active strategies & scalping engines summary from scanResults
+  // Active automated strategies summary from scanResults
   const strategyEngines = useMemo(() => {
     const confluenceCount = scanResults.filter((r) => (r.ignition?.alignedStrategiesCount ?? 0) >= 3).length;
     const preExpCount = scanResults.filter((r) => (r.preExplosion?.preExplosionScore ?? 0) >= 65).length;
@@ -692,7 +620,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Smart Confluence',
         titleAr: 'إجماع الاستراتيجيات',
         matches: confluenceCount,
-        active: true,
       },
       {
         id: 'pre_explosion',
@@ -702,7 +629,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Pre-Explosion Radar',
         titleAr: 'رادار ما قبل الانفجار',
         matches: preExpCount,
-        active: true,
       },
       {
         id: 'breakout',
@@ -712,7 +638,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Breakout Confirmation',
         titleAr: 'اختراقات مؤكدة',
         matches: breakoutCount,
-        active: true,
       },
       {
         id: 'momentum',
@@ -722,7 +647,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Momentum Flow',
         titleAr: 'زخم السيولة والشراء',
         matches: momentumCount,
-        active: true,
       },
       {
         id: 'scalp_explosion',
@@ -732,7 +656,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Scalping Explosion',
         titleAr: 'انفجارات اسكالبينغ سريعة',
         matches: scalpExpCount,
-        active: true,
       },
       {
         id: 'early_detection',
@@ -742,7 +665,6 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         titleEn: 'Early Accumulation',
         titleAr: 'تجميع ذكي مبكر',
         matches: earlyCount,
-        active: true,
       },
     ];
   }, [scanResults]);
@@ -822,7 +744,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
       patch,
       nextEnabled
         ? isAr
-          ? 'تم تشغيل محرك التداول الآلي بنجاح — يختار أفضل عملة من جميع الاستراتيجيات وينفذ الأهداف تلقائياً.'
+          ? 'تم تشغيل محرك التداول الآلي بنجاح — يبحث عن أفضل فرصة وينفذ الأهداف تلقائياً.'
           : 'Auto-trading engine is now active.'
         : isAr
           ? 'تم إيقاف التشغيل الآلي — تظل الصفقات المفتوحة تحت المراقبة.'
@@ -919,7 +841,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
       } else {
         setActionBanner({
           tone: 'emerald',
-          text: isAr ? `تم إغلاق صفقة ${symbol} وتسوية الرصيد.` : `Closed ${symbol} cleanly.`,
+          text: isAr ? `تم إغلاق صفقة ${symbol} وتسوية الرصيد فوراً.` : `Closed ${symbol} cleanly.`,
         });
       }
     } finally {
@@ -984,7 +906,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
       dir={isAr ? 'rtl' : 'ltr'}
       className="max-w-[1440px] mx-auto px-3 sm:px-5 py-4 space-y-5 text-slate-100"
     >
-      {/* 1. TERMINAL COMMAND HEADER */}
+      {/* 1. PROFESSIONAL LIVE TERMINAL HEADER */}
       <header className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0E1A30] to-[#08101E] shadow-xl shadow-black/30 overflow-hidden">
         <div
           className={`h-[2px] w-full ${
@@ -994,13 +916,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           }`}
         />
 
-        <div className="px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-sky-500/10 border border-emerald-400/35 flex items-center justify-center shrink-0">
-              <Cpu className="w-5 h-5 text-emerald-300" />
+        <div className="px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500/25 to-sky-500/10 border border-emerald-400/40 flex items-center justify-center shrink-0 shadow-inner">
+              <Cpu className="w-6 h-6 text-emerald-300" />
             </div>
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-base sm:text-lg font-bold tracking-tight text-white">
                   {isAr ? 'غرفة التداول الحي والاسكالبينغ الآلي' : 'Live Auto-Trading & Scalping Terminal'}
                 </h1>
@@ -1016,21 +938,19 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </span>
                 <span className="text-xs text-slate-600" aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                   <span>{isAr ? 'بث Binance المباشر' : 'Binance WS Live'}</span>
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span>
-                  {isAr
-                    ? 'حدد مبلغ الصفقة ونسبة الربح فقط — المحرك ينتقي العملة، يدخل لحظة القنص، ويعلّق أمر البيع تلقائياً.'
-                    : 'Set budget and target profit % only — engine handles selection, sniper entry, and Limit TP.'}
-                </span>
-              </div>
+              <p className="text-xs text-slate-400">
+                {isAr
+                  ? 'حدد مبلغ الصفقة ونسبة الربح فقط — المحرك ينتقي العملة، يدخل فوراً، ويعلّق أمر البيع على المنصة تلقائياً.'
+                  : 'Set budget and target profit % only — engine handles selection, instant entry, and Limit TP.'}
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {/* Mode Switch */}
             <div className="flex items-center gap-1 p-1 rounded-xl border border-[#1E314F] bg-[#060C18]">
               <button
@@ -1042,9 +962,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     isAr ? 'تم التحويل إلى المحفظة الافتراضية (Paper).' : 'Switched to Paper simulator.'
                   )
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   !isLiveMode
-                    ? 'bg-[#172844] text-white border border-sky-400/35'
+                    ? 'bg-[#172844] text-white border border-sky-400/35 shadow-sm'
                     : 'text-slate-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -1059,7 +979,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     isAr ? 'تم تفعيل وضع Binance الحقيقي Spot.' : 'Live Binance Spot enabled.'
                   )
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   isLiveMode
                     ? 'bg-[#F0B90B] text-[#09101E]'
                     : 'text-slate-400 hover:text-amber-300 border border-transparent'
@@ -1072,7 +992,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             <button
               type="button"
               onClick={() => setShowApiKeys((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-amber-400/50 hover:text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-amber-400/50 hover:text-white transition-colors whitespace-nowrap"
             >
               <KeyRound className="w-3.5 h-3.5 text-[#F0B90B]" />
               <span>{isAr ? 'مفاتيح Binance' : 'API Keys'}</span>
@@ -1083,7 +1003,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 type="button"
                 disabled={scanningNow}
                 onClick={handleScanRefresh}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-emerald-400/50 hover:text-white transition-colors whitespace-nowrap disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-emerald-400/50 hover:text-white transition-colors whitespace-nowrap disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${scanningNow ? 'animate-spin' : ''}`} />
                 <span>{isAr ? 'فحص السوق' : 'Scan Now'}</span>
@@ -1094,12 +1014,21 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <button
                 type="button"
                 onClick={onGoToRadar}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-sky-400/50 hover:text-white transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#223759] bg-[#0A1527] text-xs font-medium text-slate-200 hover:border-sky-400/50 hover:text-white transition-colors whitespace-nowrap"
               >
                 <Radar className="w-3.5 h-3.5 text-sky-400" />
                 <span>{isAr ? 'رادار الفرص' : 'Radar'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setActiveSettingModal('advanced')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-sky-400/50 bg-sky-500/20 text-xs font-bold text-sky-200 hover:bg-sky-500/30 transition-colors whitespace-nowrap shadow-lg"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-sky-300" />
+              <span>{isAr ? '⚙ الإعدادات' : '⚙ Settings'}</span>
+            </button>
           </div>
         </div>
 
@@ -1116,7 +1045,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
 
         {/* Balance Gate Warning if needed */}
         {isLiveMode && !balanceGate.ok && (
-          <div className="px-5 py-2.5 bg-amber-950/35 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
+          <div className="px-5 py-3 bg-amber-950/35 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
               <span>{isAr ? balanceGate.reasonAr : balanceGate.reasonEn}</span>
@@ -1125,7 +1054,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowApiKeys(true)}
-                className="px-3 py-1 rounded-lg bg-amber-400 text-[#09101E] font-bold whitespace-nowrap"
+                className="px-3.5 py-1 rounded-lg bg-amber-400 text-[#09101E] font-bold whitespace-nowrap"
               >
                 {isAr ? 'ربط مفتاح Binance الآن' : 'Connect Binance API'}
               </button>
@@ -1157,118 +1086,105 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         )}
       </header>
 
-      {/* 2. FOUR TOP KPI BENTO CARDS (Matching Terminal Overview Bar) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {/* KPI 1: Net PnL */}
-        <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs font-medium text-slate-400">
-              {isAr ? 'صافي الربح الإجمالي' : 'Net Portfolio PnL'}
-            </div>
-            <div
-              className={`font-mono text-2xl font-bold tabular-nums tracking-tight ${
-                stats.totalPnlUsd > 0
-                  ? 'text-emerald-400'
-                  : stats.totalPnlUsd < 0
-                    ? 'text-rose-400'
-                    : 'text-white'
-              }`}
-            >
-              {stats.totalPnlUsd >= 0 ? '+' : '−'}${Math.abs(stats.totalPnlUsd).toFixed(2)}
-            </div>
-            <div className="text-[11px] font-mono tabular-nums text-slate-400">
-              {stats.totalPnlPct >= 0 ? '+' : ''}
-              {stats.totalPnlPct.toFixed(2)}% · {isAr ? 'رسوم' : 'Fees'}: ${stats.totalFeesPaidUsd.toFixed(2)}
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500/20 to-emerald-500/5 border border-emerald-400/30 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-6 h-6 text-emerald-400" />
-          </div>
+      {/* 2. CENTERED PROFIT/LOSS CARD & 3 TOP METRIC CARDS */}
+      <section className="grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)] gap-4 items-center">
+        <div className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0E1A30] to-[#08101E] shadow-xl shadow-black/25 flex items-center justify-center">
+          <CenteredProfitLossCard
+            totalPnlPct={stats.totalPnlPct}
+            totalPnlUsd={stats.totalPnlUsd}
+            winRatePct={stats.winRatePct}
+            wins={stats.winsCount}
+            losses={stats.lossesCount}
+            isLiveMode={isLiveMode}
+            isAr={isAr}
+          />
         </div>
 
-        {/* KPI 2: Available Balance / Equity */}
-        <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs font-medium text-slate-400">
-              {isLiveMode
-                ? isAr
-                  ? 'الرصيد المتاح USDT (Binance)'
-                  : 'Binance Free USDT'
-                : isAr
-                  ? 'الرصيد الإجمالي للمحفظة'
-                  : 'Total Portfolio Equity'}
-            </div>
-            <div className="font-mono text-2xl font-bold tabular-nums text-white tracking-tight">
-              {isLiveMode
-                ? binanceSpotStatus?.usdtFreeBalance !== null && binanceSpotStatus?.usdtFreeBalance !== undefined
-                  ? `$${binanceSpotStatus.usdtFreeBalance.toLocaleString('en-US', {
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          {/* KPI 1: Available Balance / Equity */}
+          <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3 shadow-lg">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-medium text-slate-400">
+                {isLiveMode
+                  ? isAr
+                    ? 'الرصيد المتاح USDT (Binance)'
+                    : 'Binance Free USDT'
+                  : isAr
+                    ? 'الرصيد الإجمالي للمحفظة'
+                    : 'Total Portfolio Equity'}
+              </div>
+              <div className="font-mono text-2xl font-bold tabular-nums text-white tracking-tight">
+                {isLiveMode
+                  ? binanceSpotStatus?.usdtFreeBalance !== null && binanceSpotStatus?.usdtFreeBalance !== undefined
+                    ? `$${binanceSpotStatus.usdtFreeBalance.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}`
+                    : '—'
+                  : `$${stats.totalEquityUsd.toLocaleString('en-US', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
-                    })}`
-                  : '—'
-                : `$${stats.totalEquityUsd.toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}`}
+                    })}`}
+              </div>
+              <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                {isLiveMode
+                  ? `${openPositions.length}/${portfolio.config.maxOpenPositions} ${isAr ? 'صفقات حية' : 'live open'}`
+                  : `${isAr ? 'كاش حر' : 'Free Cash'}: $${portfolio.cashBalanceUsd.toFixed(2)}`}
+              </div>
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-slate-400">
-              {isLiveMode
-                ? `${openPositions.length}/${portfolio.config.maxOpenPositions} ${isAr ? 'صفقات حية' : 'live open'}`
-                : `${isAr ? 'كاش حر' : 'Free Cash'}: $${portfolio.cashBalanceUsd.toFixed(2)}`}
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#F0B90B]/20 to-[#F0B90B]/5 border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
+              <Coins className="w-6 h-6 text-[#F0B90B]" />
             </div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#F0B90B]/20 to-[#F0B90B]/5 border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
-            <Coins className="w-6 h-6 text-[#F0B90B]" />
-          </div>
-        </div>
 
-        {/* KPI 3: Win Rate */}
-        <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs font-medium text-slate-400">
-              {isAr ? 'نسبة النجاح ومعامل الربح' : 'Win Rate & Profit Factor'}
+          {/* KPI 2: Win Rate */}
+          <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3 shadow-lg">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-medium text-slate-400">
+                {isAr ? 'نسبة النجاح ومعامل الربح' : 'Win Rate & Profit Factor'}
+              </div>
+              <div className="font-mono text-2xl font-bold tabular-nums text-sky-300 tracking-tight">
+                {stats.winRatePct.toFixed(1)}%
+              </div>
+              <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                {stats.winsCount}W / {stats.lossesCount}L · PF{' '}
+                {stats.profitFactor >= 99 ? '∞' : stats.profitFactor.toFixed(2)}
+              </div>
             </div>
-            <div className="font-mono text-2xl font-bold tabular-nums text-sky-300 tracking-tight">
-              {stats.winRatePct.toFixed(1)}%
-            </div>
-            <div className="text-[11px] font-mono tabular-nums text-slate-400">
-              {stats.winsCount}W / {stats.lossesCount}L · PF{' '}
-              {stats.profitFactor >= 99 ? '∞' : stats.profitFactor.toFixed(2)}
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/5 border border-sky-400/30 flex items-center justify-center shrink-0">
+              <Award className="w-6 h-6 text-sky-400" />
             </div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/5 border border-sky-400/30 flex items-center justify-center shrink-0">
-            <Award className="w-6 h-6 text-sky-400" />
-          </div>
-        </div>
 
-        {/* KPI 4: Per-Trade Target & Spot Protection */}
-        <div className="rounded-2xl border border-emerald-400/25 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs font-medium text-slate-400">
-              {isAr ? 'هدف الصفقة والحماية' : 'Trade Target & Shield'}
-            </div>
-            <div className="font-mono text-2xl font-bold tabular-nums text-emerald-400 tracking-tight">
-              +${activeEstimatedNetUsd.toFixed(2)}
-              <span className="text-xs font-normal text-slate-400 ms-1.5">
-                (+{activeMarginPct.toFixed(2)}%)
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-300 truncate">
-              {stopLossEnabled
-                ? isAr
-                  ? `وقف خسارة -${stopLossPctDraft}%`
-                  : `SL -${stopLossPctDraft}%`
-                : smartDcaEnabled
+          {/* KPI 3: Per-Trade Target & Spot Protection */}
+          <div className="rounded-2xl border border-emerald-400/25 bg-gradient-to-b from-[#0D1A2D] to-[#08101E] p-4 flex items-center justify-between gap-3 shadow-lg">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-medium text-slate-400">
+                {isAr ? 'هدف الصفقة والحماية' : 'Trade Target & Shield'}
+              </div>
+              <div className="font-mono text-2xl font-bold tabular-nums text-emerald-400 tracking-tight">
+                +${activeEstimatedNetUsd.toFixed(2)}
+                <span className="text-xs font-normal text-slate-400 ms-1.5">
+                  (+{activeMarginPct.toFixed(2)}%)
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-300 truncate">
+                {stopLossEnabled
                   ? isAr
-                    ? `بدون وقف خسارة · تعزيز ذكي -${dcaTriggerDraft}%`
-                    : `No SL · Smart DCA -${dcaTriggerDraft}%`
-                  : isAr
-                    ? 'بدون وقف خسارة (Spot Hold)'
-                    : 'No Stop-Loss (Spot Hold)'}
+                    ? `وقف خسارة -${stopLossPctDraft}%`
+                    : `SL -${stopLossPctDraft}%`
+                  : smartDcaEnabled
+                    ? isAr
+                      ? `بدون وقف خسارة · تعزيز ذكي -${dcaTriggerDraft}%`
+                      : `No SL · Smart DCA -${dcaTriggerDraft}%`
+                    : isAr
+                      ? 'بدون وقف خسارة (Spot Hold)'
+                      : 'No Stop-Loss (Spot Hold)'}
+              </div>
             </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500/20 to-sky-500/5 border border-emerald-400/30 flex items-center justify-center shrink-0">
-            <Target className="w-6 h-6 text-emerald-300" />
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500/20 to-sky-500/5 border border-emerald-400/30 flex items-center justify-center shrink-0">
+              <Target className="w-6 h-6 text-emerald-300" />
+            </div>
           </div>
         </div>
       </section>
@@ -1324,7 +1240,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               type="button"
               disabled={saving}
               onClick={handleToggleAutoRun}
-              className={`w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors whitespace-nowrap ${
+              className={`w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shadow-md ${
                 portfolio.config.autoTradingEnabled
                   ? 'bg-rose-500 hover:bg-rose-600 text-white'
                   : 'bg-emerald-500 hover:bg-emerald-400 text-[#04140E]'
@@ -1604,29 +1520,71 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </span>
             </div>
           </section>
+
+          {/* Selected Coin Market Condition Card */}
+          {(() => {
+            const activeSelSymbol = pinnedSymbolDraft || openPositions[0]?.symbol || queuedOpportunities[0]?.symbol || 'BTCUSDT';
+            const selScan = liveScanBySymbol.get(activeSelSymbol) || scanResults.find(r => r.symbol === activeSelSymbol);
+            const selPrice = selScan?.price ?? liveBtcPrice;
+            const selChange = selScan?.priceChangePercent ?? 0;
+            const selRsi = selScan?.primaryIndicators?.rsi ?? 58;
+            const selSurge = selScan?.primaryIndicators?.volumeRatio20 ?? 1.8;
+            const isBullish = selChange >= 0 && selRsi >= 48;
+
+            return (
+              <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-4 space-y-3 shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className={`w-4 h-4 ${isBullish ? 'text-emerald-400' : 'text-rose-400'}`} />
+                    <h3 className="text-xs font-bold text-white">
+                      {isAr ? `حالة السوق للعملة (${activeSelSymbol})` : `Market Condition: ${activeSelSymbol}`}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSettingModal('advanced')}
+                    className="text-[11px] text-sky-400 hover:text-sky-300 font-medium"
+                  >
+                    {isAr ? 'إعدادات واسعة ⚙' : 'Wide Settings ⚙'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-xs">
+                  <div className="rounded-xl bg-[#070E1C] border border-[#162540] p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400">{isAr ? 'الاتجاه والزخم' : 'Trend & Momentum'}</div>
+                    <div className={`font-bold mt-0.5 ${isBullish ? 'text-emerald-400' : 'text-amber-300'}`}>
+                      {isBullish ? (isAr ? 'صاعد قوي (Bullish)' : 'Strong Bullish') : (isAr ? 'تجميع / حذر' : 'Consolidating')}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#070E1C] border border-[#162540] p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400">{isAr ? 'مؤشر القوة RSI' : 'RSI & Volume'}</div>
+                    <div className="font-bold text-sky-300 mt-0.5">
+                      RSI {selRsi.toFixed(0)} · {selSurge.toFixed(1)}× Vol
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                  <span>{isAr ? 'السعر الحالي وسجل التغير' : 'Live Price & Change'}</span>
+                  <div className="font-mono tabular-nums flex items-center gap-1.5">
+                    <LivePriceReadout price={selPrice} baseClassName="text-white font-bold" />
+                    <span className={selChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {selChange >= 0 ? '+' : ''}{selChange.toFixed(2)}%
+                    </span>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
         </aside>
 
-        {/* CENTER STAGE: LIVE CHART + 4-STAGE PIPELINE + OPEN TRADES + UPCOMING QUEUE */}
+        {/* CENTER STAGE: 4-STAGE PIPELINE + OPEN TRADES + UPCOMING QUEUE */}
         <main className="space-y-4 min-w-0">
-          {/* Interactive Live Candlestick Chart */}
-          <LiveTerminalChart
-            symbol={chartSymbol}
-            availableSymbols={availableChartSymbols}
-            onSelectSymbol={(sym) => handleSelectTerminalChart(sym)}
-            timeframe={chartTimeframe}
-            onSelectTimeframe={(tf) => setChartTimeframe(tf)}
-            liveScanResult={liveScanBySymbol.get(chartSymbol)}
-            entryPrice={chartEntryPrice}
-            targetPrice={chartTargetPrice}
-            lang={lang}
-            onOpenFullChart={onOpenChart}
-          />
-
           {/* 4-Stage Visual Auto-Bot Pipeline Strip */}
-          <section className="rounded-2xl border border-[#1E314F] bg-[#091222] p-3.5 space-y-3">
+          <section className="rounded-2xl border border-[#1E314F] bg-[#091222] p-3.5 space-y-3 shadow-lg">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
               <div
-                className={`rounded-xl border px-3 py-2 ${
+                className={`rounded-xl border px-3 py-2.5 ${
                   balanceGate.ok ? 'border-emerald-500/30 bg-emerald-950/15' : 'border-rose-500/35 bg-rose-950/20'
                 }`}
               >
@@ -1645,7 +1603,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#1E314F] bg-[#0B1528] px-3 py-2">
+              <div className="rounded-xl border border-[#1E314F] bg-[#0B1528] px-3 py-2.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">{isAr ? '2. المسح الحي' : '2. Market Scan'}</span>
                   <span className="font-mono font-bold tabular-nums text-sky-300">{scannedMarketCount}</span>
@@ -1662,7 +1620,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
 
               <div
-                className={`rounded-xl border px-3 py-2 ${
+                className={`rounded-xl border px-3 py-2.5 ${
                   isBtcAltBlocked ? 'border-amber-500/35 bg-amber-950/20' : 'border-[#1E314F] bg-[#0B1528]'
                 }`}
               >
@@ -1684,7 +1642,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </div>
 
               <div
-                className={`rounded-xl border px-3 py-2 ${
+                className={`rounded-xl border px-3 py-2.5 ${
                   openPositions.length > 0 || queuedOpportunities.some((q) => q.readyToEnter)
                     ? 'border-emerald-500/35 bg-emerald-950/15'
                     : 'border-[#1E314F] bg-[#0B1528]'
@@ -1748,7 +1706,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </section>
 
           {/* Active Managed Positions */}
-          <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-4 sm:p-5 space-y-3.5">
+          <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-4 sm:p-5 space-y-3.5 shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Activity className="w-4 h-4 text-emerald-400" />
@@ -1759,25 +1717,25 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </h2>
               </div>
               <span className="text-[11px] text-slate-400">
-                {isAr ? 'تحديث لحظي للربح وأمر البيع المعلق' : 'Real-time PnL & Limit Exit sync'}
+                {isAr ? 'إغلاق فوري استجابة تامة' : 'Instant response manual close'}
               </span>
             </div>
 
             {openPositions.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#1E314F] bg-[#070E1B] px-4 py-6 text-center space-y-1.5">
+              <div className="rounded-xl border border-dashed border-[#1E314F] bg-[#070E1B] px-4 py-8 text-center space-y-2">
                 <p className="text-xs font-semibold text-white">
                   {portfolio.config.autoTradingEnabled
                     ? isAr
-                      ? 'المحرك يراقب السوق لحظياً لاقتناص أفضل عملة عند نقطة الدخول'
-                      : 'Engine actively scanning for the cleanest sniper entry'
+                      ? 'المحرك يراقب السوق لحظياً لاقتناص العملة ودخولها آلياً'
+                      : 'Engine actively scanning and waiting for sniper entry'
                     : isAr
-                      ? 'لا توجد صفقات مفتوحة حالياً — شغّل البوت الآلي أو ادخل يدوياً من المرشحات بالأسفل'
-                      : 'No open positions — start Auto-Bot or pick a candidate below'}
+                      ? 'لا توجد صفقات مفتوحة حالياً — شغّل البوت الآلي أو اختر صفقة من قائمة الانتظار'
+                      : 'No active trades — start Auto-Bot or pick a candidate below'}
                 </p>
                 <p className="text-[11px] text-slate-400">
                   {isAr
-                    ? 'بمجرد تنفيذ الشراء ستظهر بطاقة الربح المباشر وهدف البيع المعلق هنا.'
-                    : 'Live PnL progress bar and Maker Limit Sell status appear here upon fill.'}
+                    ? 'بمجرد دخول الصفقة ستظهر هنا مع زر الإغلاق الفوري وأمر البيع المعلق.'
+                    : 'Once filled, active PnL and instant close button appear here.'}
                 </p>
               </div>
             ) : (
@@ -1808,8 +1766,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   return (
                     <article
                       key={pos.id}
-                      onClick={() => handleSelectTerminalChart(pos.symbol, pos.timeframe)}
-                      className="rounded-xl border border-[#22395D] bg-[#070E1C] hover:border-sky-400/50 transition-colors p-4 space-y-3 cursor-pointer"
+                      className="rounded-xl border border-[#22395D] bg-[#070E1C] hover:border-sky-400/50 transition-colors p-4 space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1876,10 +1833,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                         </div>
                       </div>
 
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-2 pt-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <div className="text-[11px] text-slate-400 font-mono truncate max-w-[200px]">
                           {pos.binanceExitOrderId &&
                           (pos.binanceExitOrderStatus === 'NEW' ||
@@ -1894,11 +1848,11 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                                 : 'Smart Hold'}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => onOpenChart(pos.symbol, pos.timeframe)}
-                            className="px-2.5 py-1 rounded-lg border border-[#223657] text-[11px] text-slate-300 hover:text-white"
+                            className="px-2.5 py-1.5 rounded-lg border border-[#223657] text-xs text-slate-300 hover:text-white"
                           >
                             {isAr ? 'شارت' : 'Chart'}
                           </button>
@@ -1906,9 +1860,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                             type="button"
                             disabled={closingId === pos.id}
                             onClick={() => handleCloseTrade(pos.id, pos.symbol)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-[11px] font-semibold text-rose-200 hover:bg-rose-500 hover:text-white transition-colors"
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-500 border border-rose-600 text-xs font-bold text-white hover:bg-rose-600 transition-colors shadow-sm disabled:opacity-50"
                           >
-                            {closingId === pos.id ? '...' : isAr ? 'بيع الآن' : 'Sell'}
+                            {closingId === pos.id ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : isAr ? 'بيع وإغلاق فوري' : 'Sell Now'}
                           </button>
                         </div>
                       </div>
@@ -1920,7 +1874,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </section>
 
           {/* Upcoming Auto-Trades Queue */}
-          <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-4 sm:p-5 space-y-3.5">
+          <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-4 sm:p-5 space-y-3.5 shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Crosshair className="w-4 h-4 text-sky-400" />
@@ -1939,7 +1893,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
 
             {queuedOpportunities.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#1E314F] bg-[#070E1B] px-4 py-6 text-center text-xs text-slate-400">
+              <div className="rounded-xl border border-dashed border-[#1E314F] bg-[#070E1B] px-4 py-8 text-center text-xs text-slate-400">
                 {isAr
                   ? 'لا توجد مرشحات مكتملة الشروط حالياً — سيتم فرزها تلقائياً عند فحص السوق.'
                   : 'No threshold-qualified setups yet — run scan to refresh.'}
@@ -1949,8 +1903,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 {queuedOpportunities.map((q) => (
                   <article
                     key={q.symbol}
-                    onClick={() => handleSelectTerminalChart(q.symbol, q.timeframe)}
-                    className="rounded-xl border border-[#1E314F] bg-[#070E1C] hover:border-sky-400/50 transition-colors p-4 flex flex-col justify-between gap-3 cursor-pointer"
+                    className="rounded-xl border border-[#1E314F] bg-[#070E1C] hover:border-sky-400/50 transition-colors p-4 flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
@@ -2001,16 +1954,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </div>
                     </div>
 
-                    <div
-                      className="flex items-center justify-between gap-2 pt-2 border-t border-[#142238]"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#142238]">
                       <button
                         type="button"
                         onClick={() => onOpenChart(q.symbol, q.timeframe)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#223657] text-[11px] text-slate-300 hover:text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#223657] text-xs text-slate-300 hover:text-white"
                       >
-                        <LineChart className="w-3 h-3" />
+                        <LineChart className="w-3.5 h-3.5" />
                         <span>{isAr ? 'الشارت' : 'Chart'}</span>
                       </button>
 
@@ -2019,9 +1969,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                           type="button"
                           disabled={openingSymbol === q.symbol}
                           onClick={() => handleManualOpenCandidate(q)}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-[#04140E] transition-colors disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-[#04140E] transition-colors shadow-sm disabled:opacity-50"
                         >
-                          <ArrowUpRight className="w-3.5 h-3.5" />
+                          <ArrowUpRight className="w-4 h-4" />
                           <span>
                             {openingSymbol === q.symbol ? '...' : isAr ? 'دخول فوري' : 'Enter Now'}
                           </span>
@@ -2266,10 +2216,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   return (
                     <div
                       key={coin.symbol}
-                      onClick={() => handleSelectTerminalChart(coin.symbol, coin.timeframe)}
-                      className={`px-3.5 py-2.5 hover:bg-[#101E36] transition-colors cursor-pointer space-y-1 ${
-                        chartSymbol === coin.symbol ? 'bg-[#0F1D35]' : ''
-                      }`}
+                      className="px-3.5 py-2.5 hover:bg-[#101E36] transition-colors space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -2674,93 +2621,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         </section>
       )}
 
-      {/* 4. PERFORMANCE SUMMARY & QUANTITATIVE BENCHMARKS */}
-      <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] p-5">
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-center">
-          <CircularProfitLossRing
-            totalPnlPct={stats.totalPnlPct}
-            totalPnlUsd={stats.totalPnlUsd}
-            winRatePct={stats.winRatePct}
-            wins={stats.winsCount}
-            losses={stats.lossesCount}
-            isLiveMode={isLiveMode}
-            isAr={isAr}
-          />
-
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-white">
-                  {isAr ? 'مخطط الأداء والعائد التراكمي' : 'Equity Curve & Strategy Performance'}
-                </h3>
-                <p className="text-xs text-slate-400">
-                  {isAr
-                    ? `الصفقات المغلقة: ${stats.validationProgress?.closedTradesCount ?? stats.closedTradesCount} / ${stats.validationProgress?.targetTradesCount ?? 200} · نسبة نجاح مستهدفة ≥ 60%`
-                    : `Closed trades: ${stats.validationProgress?.closedTradesCount ?? stats.closedTradesCount} / ${stats.validationProgress?.targetTradesCount ?? 200} · Target Win ≥ 60%`}
-                </p>
-              </div>
-              {equityPoints && (
-                <svg viewBox="0 0 260 60" className="w-48 h-12 shrink-0" aria-hidden="true">
-                  <polyline
-                    fill="none"
-                    stroke={stats.totalPnlUsd >= 0 ? '#10B981' : '#F43F5E'}
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={equityPoints}
-                  />
-                </svg>
-              )}
-            </div>
-
-            {(stats.strategyBreakdown?.length ?? 0) === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#1E314F] bg-[#070E1B] px-4 py-4 text-xs text-slate-400">
-                {isAr
-                  ? 'سيتم تفصيل نسبة النجاح وصافي الربح لكل استراتيجية فور إغلاق أول صفقة.'
-                  : 'Per-strategy win rate and net PnL breakdown appears after the first closed trade.'}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-[#182640] bg-[#070E1C] overflow-x-auto">
-                <table className="w-full text-xs text-start">
-                  <thead className="border-b border-[#182640] text-[11px] text-slate-400">
-                    <tr>
-                      <th className="py-2.5 px-3 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
-                      <th className="py-2.5 px-3 text-start font-medium">{isAr ? 'الصفقات' : 'Trades'}</th>
-                      <th className="py-2.5 px-3 text-start font-medium">{isAr ? 'نجاح %' : 'Win %'}</th>
-                      <th className="py-2.5 px-3 text-start font-medium">PF</th>
-                      <th className="py-2.5 px-3 text-end font-medium">{isAr ? 'الصافي $' : 'Net PnL'}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#132036] font-mono tabular-nums">
-                    {(stats.strategyBreakdown ?? []).map((row) => (
-                      <tr key={row.strategyKey}>
-                        <td className="py-2 px-3 font-sans font-semibold text-white">
-                          {isAr ? row.labelAr : row.labelEn}
-                        </td>
-                        <td className="py-2 px-3 text-slate-300">
-                          {row.tradesCount} ({row.winsCount}W/{row.lossesCount}L)
-                        </td>
-                        <td className={`py-2 px-3 font-semibold ${row.winRatePct >= 60 ? 'text-emerald-400' : 'text-amber-300'}`}>
-                          {row.winRatePct.toFixed(1)}%
-                        </td>
-                        <td className="py-2 px-3 text-slate-300">
-                          {row.profitFactor >= 99 ? '∞' : row.profitFactor.toFixed(2)}
-                        </td>
-                        <td className={`py-2 px-3 text-end font-bold ${row.netPnlUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {row.netPnlUsd >= 0 ? '+' : '−'}${Math.abs(row.netPnlUsd).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. CLOSED TRADES LEDGER & BACKTEST LAB */}
-      <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] overflow-hidden">
+      {/* 4. CLOSED TRADES LEDGER & BACKTEST LAB */}
+      <section className="rounded-2xl border border-[#1E314F] bg-gradient-to-b from-[#0C172B] to-[#08101E] overflow-hidden shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[#162640]">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
@@ -2985,6 +2847,148 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* SPACIOUS SETTINGS POPUP MODAL */}
+      {activeSettingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="w-full max-w-2xl rounded-3xl border border-sky-400/40 bg-gradient-to-b from-[#0E1A30] to-[#060D1A] p-6 sm:p-8 space-y-6 shadow-2xl shadow-sky-500/10 text-slate-100"
+          >
+            <div className="flex items-center justify-between border-b border-[#1E3356] pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500/20 to-emerald-500/10 border border-sky-400/40 flex items-center justify-center">
+                  <SlidersHorizontal className="w-5 h-5 text-sky-300" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    {isAr ? 'نافذة الإعدادات الواسعة والمتطورة' : 'Spacious Advanced Settings'}
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {isAr ? 'تحكم دقيق وموسع في معايير التداول والاسكالبينغ الآلي' : 'Fine-tune your automated parameters'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSettingModal(null)}
+                className="w-9 h-9 rounded-xl border border-[#22385D] bg-[#0A1527] text-slate-300 hover:text-white flex items-center justify-center text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-5 text-xs sm:text-sm">
+              <div className="rounded-2xl border border-[#1E314F] bg-[#081121] p-5 space-y-4">
+                <div className="font-bold text-white flex items-center justify-between">
+                  <span>{isAr ? 'حجم الصفقة المستهدف (USDT)' : 'Order Budget (USDT)'}</span>
+                  <span className="font-mono text-emerald-400 text-base">${sizeUsdDraft}</span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={2000}
+                  step={10}
+                  value={sizeUsdDraft}
+                  onChange={(e) => setSizeUsdDraft(Number(e.target.value))}
+                  className="w-full accent-emerald-400 cursor-pointer"
+                />
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {[25, 50, 100, 250, 500, 1000].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setSizeUsdDraft(amt)}
+                      className={`px-3 py-1.5 rounded-xl border font-mono text-xs font-semibold ${
+                        sizeUsdDraft === amt
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                          : 'border-[#223657] bg-[#060C18] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      ${amt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-[#1E314F] bg-[#081121] p-5 space-y-3">
+                  <div className="font-bold text-white">
+                    {isAr ? 'هدف الربح العادي (%)' : 'Standard Target (%)'}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={20}
+                      step={0.1}
+                      value={targetPctDraft}
+                      onChange={(e) => setTargetPctDraft(Number(e.target.value))}
+                      className="w-full rounded-xl border border-[#223657] bg-[#060C18] px-3 py-2 font-mono text-base font-bold text-emerald-400 text-center"
+                    />
+                    <span className="font-mono text-slate-400">%</span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#1E314F] bg-[#081121] p-5 space-y-3">
+                  <div className="font-bold text-white">
+                    {isAr ? 'هدف الاسكالبينغ السريع (%)' : 'Scalping Target (%)'}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="number"
+                      min={0.35}
+                      max={10}
+                      step={0.05}
+                      value={scalpProfitDraft}
+                      onChange={(e) => setScalpProfitDraft(Number(e.target.value))}
+                      className="w-full rounded-xl border border-[#223657] bg-[#060C18] px-3 py-2 font-mono text-base font-bold text-emerald-400 text-center"
+                    />
+                    <span className="font-mono text-slate-400">%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#1E314F] bg-[#081121] p-5 space-y-3">
+                <div className="font-bold text-white flex items-center justify-between">
+                  <span>{isAr ? 'حد الخسارة اليومي (USDT)' : 'Daily Loss Cap (USDT)'}</span>
+                  <span className="font-mono text-rose-400 text-base">${dailyLossDraft}</span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={500}
+                  step={10}
+                  value={dailyLossDraft}
+                  onChange={(e) => setDailyLossDraft(Number(e.target.value))}
+                  className="w-full accent-rose-400 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#1E3356]">
+              <button
+                type="button"
+                onClick={() => setActiveSettingModal(null)}
+                className="px-5 py-2.5 rounded-xl border border-[#22385D] text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  await handleSaveQuickInputs();
+                  setActiveSettingModal(null);
+                }}
+                className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-[#04140E] shadow-lg transition-colors"
+              >
+                {isAr ? 'حفظ كافة التعديلات وتطبيقها' : 'Save & Apply All'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
