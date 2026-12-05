@@ -78,6 +78,11 @@ export class BinanceService {
   private wsEndpointIndex = 0;
   private wsConnected = false;
   private wsReconnectTimer: NodeJS.Timeout | null = null;
+  private priorityWs: WebSocket | null = null;
+  private priorityWsReconnectTimer: NodeJS.Timeout | null = null;
+  private priorityWsEndpointIndex = 0;
+  private prioritySymbols: string[] = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'];
+  private priorityStreamKey = '';
   private restFallbackTimer: NodeJS.Timeout | null = null;
   private restFallbackBusy = false;
   private tickerListeners = new Set<() => void>();
@@ -98,7 +103,7 @@ export class BinanceService {
 
   private emitTickerPulse(): void {
     const now = Date.now();
-    if (now - this.lastEmitAt < 1000) return;
+    if (now - this.lastEmitAt < 200) return;
     this.lastEmitAt = now;
     for (const fn of this.tickerListeners) {
       try {
@@ -106,6 +111,22 @@ export class BinanceService {
       } catch {
         // Ignore listener errors
       }
+    }
+  }
+
+  setPrioritySymbols(symbols: string[]): void {
+    const normalized = Array.from(
+      new Set(
+        ['BTCUSDT', ...symbols]
+          .map((s) => (s || '').trim().toUpperCase())
+          .filter((s) => /^[A-Z0-9]{2,20}USDT$/.test(s))
+      )
+    ).slice(0, 12);
+    const nextKey = normalized.slice().sort().join(',');
+    if (nextKey === this.priorityStreamKey) return;
+    this.prioritySymbols = normalized;
+    if (this.ws || this.priorityWs) {
+      this.reconnectPriorityWs(nextKey);
     }
   }
 
@@ -119,8 +140,12 @@ export class BinanceService {
         }
       }, 8_000);
     }
-    if (this.ws) return;
-    this.connectWs();
+    if (!this.ws) {
+      this.connectWs();
+    }
+    if (!this.priorityWs && this.prioritySymbols.length > 0) {
+      this.reconnectPriorityWs(this.prioritySymbols.slice().sort().join(','));
+    }
   }
 
   stopWebSocket(): void {
@@ -132,10 +157,19 @@ export class BinanceService {
       clearTimeout(this.wsReconnectTimer);
       this.wsReconnectTimer = null;
     }
+    if (this.priorityWsReconnectTimer) {
+      clearTimeout(this.priorityWsReconnectTimer);
+      this.priorityWsReconnectTimer = null;
+    }
     if (this.ws) {
       this.ws.removeAllListeners();
       this.ws.terminate();
       this.ws = null;
+    }
+    if (this.priorityWs) {
+      this.priorityWs.removeAllListeners();
+      this.priorityWs.terminate();
+      this.priorityWs = null;
     }
     this.wsConnected = false;
   }
@@ -246,6 +280,114 @@ export class BinanceService {
       this.ws = null;
       this.wsEndpointIndex++;
       this.wsReconnectTimer = setTimeout(() => this.connectWs(), 12_000);
+    }
+  }
+
+  private reconnectPriorityWs(streamKey: string): void {
+    this.priorityStreamKey = streamKey;
+    if (this.priorityWsReconnectTimer) {
+      clearTimeout(this.priorityWsReconnectTimer);
+      this.priorityWsReconnectTimer = null;
+    }
+    if (this.priorityWs) {
+      this.priorityWs.removeAllListeners();
+      this.priorityWs.terminate();
+      this.priorityWs = null;
+    }
+    if (this.prioritySymbols.length === 0) return;
+
+    const streams = this.prioritySymbols
+      .flatMap((s) => {
+        const lower = s.toLowerCase();
+        return [`${lower}@aggTrade`, `${lower}@bookTicker`];
+      })
+      .join('/');
+    const baseHosts = [
+      'wss://stream.binance.com:9443/stream?streams=',
+      'wss://data-stream.binance.vision/stream?streams=',
+    ];
+    const url = `${baseHosts[this.priorityWsEndpointIndex % baseHosts.length]}${streams}`;
+
+    try {
+      const pws = new WebSocket(url, { handshakeTimeout: 8000 });
+      this.priorityWs = pws;
+
+      pws.on('message', (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString()) as {
+            stream?: string;
+            data?: Record<string, unknown>;
+          };
+          const d = msg?.data;
+          if (!d || typeof d.s !== 'string') return;
+          const symbol = d.s.toUpperCase();
+          const now = Date.now();
+
+          if (d.e === 'aggTrade' && d.p !== undefined) {
+            const lastPrice = Number(d.p);
+            if (!Number.isFinite(lastPrice) || lastPrice <= 0) return;
+            const existing = this.liveTickers.get(symbol);
+            if (existing) {
+              this.liveTickers.set(symbol, {
+                ...existing,
+                lastPrice,
+                updatedAt: now,
+              });
+              this.lastTickerUpdateAt = now;
+              this.emitTickerPulse();
+            }
+          } else if (d.b !== undefined && d.a !== undefined) {
+            const bestBid = Number(d.b);
+            const bestAsk = Number(d.a);
+            const bidQty = Number(d.B) || 0;
+            const askQty = Number(d.A) || 0;
+            if (Number.isFinite(bestBid) && bestBid > 0 && Number.isFinite(bestAsk) && bestAsk > 0) {
+              const spreadPct = ((bestAsk - bestBid) / bestBid) * 100;
+              const totalQty = bidQty + askQty;
+              const orderbookBuyPct = totalQty > 0 ? (bidQty / totalQty) * 100 : 50;
+              const currentMap = this.bookTickerCache?.value ?? new Map<string, BookTickerSnapshot>();
+              currentMap.set(symbol, {
+                symbol,
+                bestBid,
+                bidQty,
+                bestAsk,
+                askQty,
+                spreadPct,
+                orderbookBuyPct,
+              });
+              this.bookTickerCache = {
+                value: currentMap,
+                expiresAt: now + 15_000,
+              };
+            }
+          }
+        } catch {
+          // Ignore malformed priority WS message
+        }
+      });
+
+      pws.on('error', () => {
+        // Handled by close reconnect
+      });
+
+      pws.on('close', () => {
+        if (this.priorityWs !== pws) return;
+        this.priorityWs = null;
+        this.priorityWsEndpointIndex++;
+        if (this.priorityStreamKey) {
+          this.priorityWsReconnectTimer = setTimeout(
+            () => this.reconnectPriorityWs(this.priorityStreamKey),
+            8_000
+          );
+        }
+      });
+    } catch {
+      this.priorityWs = null;
+      this.priorityWsEndpointIndex++;
+      this.priorityWsReconnectTimer = setTimeout(
+        () => this.reconnectPriorityWs(this.priorityStreamKey),
+        10_000
+      );
     }
   }
 

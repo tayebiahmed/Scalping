@@ -1,5 +1,6 @@
 import {
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Flame,
@@ -9,8 +10,12 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
-import { getSetupGlowTier } from '../engine/scoring.ts';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  compareByEntryProximity,
+  getEntryProximityInfo,
+  getSetupGlowTier,
+} from '../engine/scoring.ts';
 import type {
   Language,
   ScalpingExplosionPhase,
@@ -18,7 +23,14 @@ import type {
   Timeframe,
   UnifiedScanResult,
 } from '../engine/types.ts';
-import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
+import {
+  formatCompactUsd,
+  formatPct,
+  formatPrice,
+  formatTime,
+  getCandleRemainingInfo,
+  getSignalElapsedInfo,
+} from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
 import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 import { SignalLadderBar } from './SignalLadderBar.tsx';
@@ -34,6 +46,7 @@ interface ExplodingScalpsViewProps {
   onOpenChart: (symbol: string, tf: Timeframe) => void;
   onInspectSignal: (symbol: string) => void;
   onOpenAnalyst?: (symbol: string, tf?: Timeframe) => void;
+  readOnly?: boolean;
 }
 
 const SCALP_TFS: Timeframe[] = ['1m', '3m', '5m', '15m'];
@@ -82,6 +95,7 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
   onOpenChart,
   onInspectSignal,
   onOpenAnalyst,
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const currentTf = settings.timeframes.scalping;
@@ -89,7 +103,14 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
   const [minVolSurge, setMinVolSurge] = useState<number>(0);
   const [minScore, setMinScore] = useState<number>(0);
   const [dependableOnly, setDependableOnly] = useState<boolean>(false);
+  const [sortMode, setSortMode] = useState<'proximity' | 'score'>('proximity');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const handleCopy = async (id: string, value: string) => {
     try {
@@ -169,7 +190,10 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
         return se.phase === phaseFilter;
       })
       .sort((a, b) => {
-        // Always sort strictly descending: Elite/Verified glow tier first, then reliability, then strongest setup
+        if (sortMode === 'proximity') {
+          return compareByEntryProximity(a, b);
+        }
+        // Sort strictly descending: Elite/Verified glow tier first, then reliability, then strongest setup
         const glowRank = (t: ReturnType<typeof getSetupGlowTier>) =>
           t === 'elite' ? 2 : t === 'verified' ? 1 : 0;
         const glowDiff = glowRank(getSetupGlowTier(b)) - glowRank(getSetupGlowTier(a));
@@ -182,7 +206,7 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
         if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
         return (b.ignition?.takerBuyPct ?? 50) - (a.ignition?.takerBuyPct ?? 50);
       });
-  }, [results, phaseFilter, minVolSurge, minScore, dependableOnly]);
+  }, [results, phaseFilter, minVolSurge, minScore, dependableOnly, sortMode]);
 
   return (
     <div className="space-y-4">
@@ -209,23 +233,29 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
             <span className="text-xs text-slate-400">
               {isAr ? 'إطار السكالبينغ:' : 'Scalp TF:'}
             </span>
-            <div className="flex items-center gap-1">
-              {SCALP_TFS.map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  disabled={scanning}
-                  onClick={() => onUpdateScalpTimeframe(tf)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors border ${
-                    currentTf === tf
-                      ? 'bg-[#F0B90B] text-[#060A13] border-[#F0B90B] font-bold'
-                      : 'bg-[#060A13] text-slate-300 border-[#1E2D47] hover:border-[#2F466E]'
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
+            {readOnly ? (
+              <span className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-[#162238] text-[#F0B90B] border border-[#283B5E]">
+                {currentTf}
+              </span>
+            ) : (
+              <div className="flex items-center gap-1">
+                {SCALP_TFS.map((tf) => (
+                  <button
+                    key={tf}
+                    type="button"
+                    disabled={scanning}
+                    onClick={() => onUpdateScalpTimeframe(tf)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors border ${
+                      currentTf === tf
+                        ? 'bg-[#F0B90B] text-[#060A13] border-[#F0B90B] font-bold'
+                        : 'bg-[#060A13] text-slate-300 border-[#1E2D47] hover:border-[#2F466E]'
+                    }`}
+                  >
+                    {tf}
+                  </button>
+                ))}
+              </div>
+            )}
             {scanning && <RefreshCw className="w-4 h-4 text-[#F0B90B] animate-spin" />}
           </div>
         </div>
@@ -302,6 +332,31 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#060A13] border border-[#1E2D47]">
+              <button
+                type="button"
+                onClick={() => setSortMode('proximity')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  sortMode === 'proximity'
+                    ? 'bg-[#121D33] text-[#F0B90B]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {isAr ? 'الأقرب للدخول' : 'Closest Entry'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('score')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  sortMode === 'score'
+                    ? 'bg-[#121D33] text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {isAr ? 'الأقوى تقييماً' : 'Top Score'}
+              </button>
+            </div>
+
             <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#060A13] border border-[#10B981]/40 text-[#10B981] font-semibold cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -395,6 +450,9 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                     : 'text-[#F0B90B]';
 
             const glowTier = getSetupGlowTier(coin);
+            const prox = getEntryProximityInfo(coin);
+            const candleRem = getCandleRemainingInfo(se.timeframe, nowMs, lang);
+            const elapsed = getSignalElapsedInfo(coin.updatedAt, nowMs, lang);
 
             return (
               <article
@@ -447,6 +505,20 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
                           <span className="truncate">{coin.symbol}</span>
                           <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         </a>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums mt-1">
+                        <span className="inline-flex items-center gap-1 text-[#F0B90B] font-semibold">
+                          <Clock className="w-3 h-3" />
+                          {candleRem.text} ({se.timeframe})
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className={prox.isInEntryZone ? 'text-[#10B981] font-semibold' : 'text-sky-300'}>
+                          {isAr ? 'قرب الدخول' : 'Entry'} {prox.signedPct >= 0 ? '+' : ''}{prox.signedPct}%
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400">
+                          {formatTime(coin.updatedAt, lang)} ({elapsed.text})
+                        </span>
                       </div>
                     </div>
 

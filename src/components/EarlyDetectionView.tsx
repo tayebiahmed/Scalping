@@ -1,12 +1,22 @@
-import { ExternalLink, LineChart, SlidersHorizontal } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
-import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
+import { Clock, ExternalLink, LineChart, SlidersHorizontal } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  compareByEntryProximity,
+  compareSignalsDescending,
+  getEntryProximityInfo,
+  getSetupGlowTier,
+} from '../engine/scoring.ts';
 import type {
   EarlyDetectionClass,
   Language,
   UnifiedScanResult,
 } from '../engine/types.ts';
-import { formatPrice } from '../utils/format.ts';
+import {
+  formatPrice,
+  formatTime,
+  getCandleRemainingInfo,
+  getSignalElapsedInfo,
+} from '../utils/format.ts';
 import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
 interface EarlyDetectionViewProps {
@@ -38,6 +48,13 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const [selectedClass, setSelectedClass] = useState<EarlyDetectionClass | 'all'>('all');
+  const [sortMode, setSortMode] = useState<'proximity' | 'score'>('proximity');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { all: results.length };
@@ -56,6 +73,9 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
           : r.earlyDetection.classification === selectedClass
       )
       .sort((a, b) => {
+        if (sortMode === 'proximity') {
+          return compareByEntryProximity(a, b);
+        }
         const tierOrder = { elite: 2, verified: 1, none: 0 };
         const td = tierOrder[getSetupGlowTier(b)] - tierOrder[getSetupGlowTier(a)];
         if (td !== 0) return td;
@@ -64,7 +84,7 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
           compareSignalsDescending(a, b)
         );
       });
-  }, [results, selectedClass]);
+  }, [results, selectedClass, sortMode]);
 
   return (
     <div className="space-y-4">
@@ -80,22 +100,49 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
             : 'Monitors volatility compression percentiles, 20/50-bar volume accumulation, momentum shifts, converging structure, multi-timeframe alignment, and closed-candle breakout confirmation or failure — without claiming predictive certainty.'}
         </p>
 
-        {/* Segmented class filter */}
-        <div className="flex flex-wrap gap-1.5 mt-4">
-          {CLASSES.map((cls) => (
+        {/* Segmented class filter + Sort selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
+          <div className="flex flex-wrap gap-1.5">
+            {CLASSES.map((cls) => (
+              <button
+                key={cls.id}
+                type="button"
+                onClick={() => setSelectedClass(cls.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+                  selectedClass === cls.id
+                    ? 'bg-[#F0B90B] text-[#060A13] border-[#F0B90B]'
+                    : 'bg-[#060A13] text-slate-300 border-[#1E2D47] hover:border-[#2F466E]'
+                }`}
+              >
+                {isAr ? cls.labelAr : cls.labelEn} ({counts[cls.id] || 0})
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#060A13] border border-[#1E2D47] text-xs">
             <button
-              key={cls.id}
               type="button"
-              onClick={() => setSelectedClass(cls.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
-                selectedClass === cls.id
-                  ? 'bg-[#F0B90B] text-[#060A13] border-[#F0B90B]'
-                  : 'bg-[#060A13] text-slate-300 border-[#1E2D47] hover:border-[#2F466E]'
+              onClick={() => setSortMode('proximity')}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                sortMode === 'proximity'
+                  ? 'bg-[#121D33] text-[#F0B90B]'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
-              {isAr ? cls.labelAr : cls.labelEn} ({counts[cls.id] || 0})
+              {isAr ? 'الأقرب للدخول' : 'Closest Entry'}
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setSortMode('score')}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                sortMode === 'score'
+                  ? 'bg-[#121D33] text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {isAr ? 'الأعلى تقييماً' : 'Top Score'}
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 pt-3 border-t border-[#152036]">
@@ -124,6 +171,9 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
         {items.map((r) => {
           const ed = r.earlyDetection;
           const glowTier = getSetupGlowTier(r);
+          const prox = getEntryProximityInfo(r);
+          const candleRem = getCandleRemainingInfo(ed.timeframe, nowMs, lang);
+          const elapsed = getSignalElapsedInfo(r.updatedAt, nowMs, lang);
           const statusColor =
             ed.classification === 'Breakout Confirmed'
               ? 'text-[#10B981]'
@@ -169,13 +219,27 @@ export const EarlyDetectionView: React.FC<EarlyDetectionViewProps> = ({
                       {ed.timeframe} / {ed.confirmTimeframe}
                     </span>
                   </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums mt-1 text-slate-300">
+                    <span className="inline-flex items-center gap-1 text-[#F0B90B] font-semibold">
+                      <Clock className="w-3 h-3" />
+                      {candleRem.text} ({ed.timeframe})
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className={prox.isInEntryZone ? 'text-[#10B981] font-semibold' : 'text-sky-300'}>
+                      {isAr ? 'قرب الدخول' : 'Entry'} {prox.signedPct >= 0 ? '+' : ''}{prox.signedPct}%
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-slate-400">
+                      {formatTime(r.updatedAt, lang)} ({elapsed.text})
+                    </span>
+                  </div>
                 </div>
-                <div className="text-end">
+                <div className="text-end shrink-0">
                   <div className="text-lg font-bold font-mono tabular-nums text-white">
                     {ed.score}
                     <span className="text-xs text-slate-500 font-normal">/100</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
                     ${formatPrice(r.price)}
                   </div>
                 </div>

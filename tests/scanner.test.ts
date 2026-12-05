@@ -47,7 +47,13 @@ import { StateStorage } from '../server/storage.ts';
 import {
   renderTelegramSignalCardPng,
   renderTelegramSignalCardSvg,
+  resolveTelegramImportanceMeta,
 } from '../server/telegramCardRenderer.ts';
+import {
+  estimatePumpRemainingWindow,
+  getCandleRemainingInfo,
+  getSignalElapsedInfo,
+} from '../src/utils/format.ts';
 import {
   formatTelegramAlertText,
   formatTelegramCaptionHtml,
@@ -592,6 +598,27 @@ describe('Strategy Engines & Unified Scoring', () => {
         riskLevel: 'high',
       })
     ).toBe('none');
+
+    // Importance-first ranking keeps 'elite' ahead of 'verified' even on tight score edges
+    const edgeRanked = [
+      {
+        symbol: 'VERIFIED_HIGH_RAW',
+        reliabilityTier: 'strong_verified',
+        reliabilityScore: 76,
+        totalScore: 95,
+        quoteVolume: 80_000_000,
+        riskLevel: 'low' as const,
+      },
+      {
+        symbol: 'ELITE_TOP',
+        reliabilityTier: 'elite_dependable',
+        reliabilityScore: 78,
+        totalScore: 82,
+        quoteVolume: 15_000_000,
+        riskLevel: 'low' as const,
+      },
+    ].sort(compareSignalsDescending);
+    expect(edgeRanked[0]?.symbol).toBe('ELITE_TOP');
   });
 });
 
@@ -872,6 +899,110 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     expect(reqInit.body?.get('chat_id')).toBe('6269605884');
     expect(reqInit.body?.get('parse_mode')).toBe('HTML');
     expect(String(reqInit.body?.get('reply_markup'))).toContain('SOL_USDT');
+  });
+
+  it('color-codes Telegram cards by 8-strategy importance tiers, includes Opportunity Intel, and computes entry timing countdowns', () => {
+    const basePayload = {
+      symbol: 'AVAXUSDT',
+      strategy: 'scalpingExplosion' as const,
+      alertType: 'IGNITION ENTRY (ALL STRATEGIES)',
+      alertTypeAr: 'بداية انفجار وتوافق جميع الاستراتيجيات',
+      score: 90,
+      price: 38.4,
+      priceChangePercent: 5.8,
+      closedCandlePrice: 38.2,
+      entryPrice: 38.1,
+      stopLoss: 36.9,
+      tp1: 39.2,
+      tp2: 40.5,
+      tp3: 42.0,
+      riskRewardRatio: 2.1,
+      rsi: 60.4,
+      bbWidthPercentile: 14,
+      volumeRatio: 2.4,
+      takerBuyPct: 65,
+      tradesSurgeRatio: 2.7,
+      alignedStrategiesCount: 6,
+      totalStrategies: 8,
+      reliabilityScore: 86,
+      quoteVolumeUsd: 65_000_000,
+      timeframe: '5m' as const,
+      status: 'Ignition Entry Ready',
+      indicatorsSummary: 'RSI 60.4 | Vol 2.40x',
+      reason: '6/8 engines aligned',
+      riskFactors: 'Normal volatility',
+      binanceUrl: 'https://www.binance.com/en/trade/AVAX_USDT?type=spot',
+      adviceAr: 'ادخل الآن — فرصة جاهزة ومؤكدة للقنص',
+      adviceEn: 'Enter Now — Sniper Ready',
+      entryWindowTextAr: 'متبقي 2د 15ث (5m) · ضمن الدخول',
+    };
+
+    const eliteMeta = resolveTelegramImportanceMeta(basePayload);
+    expect(eliteMeta.tier).toBe('elite');
+    expect(eliteMeta.accent).toBe('#10B981');
+    const eliteSvg = renderTelegramSignalCardSvg(basePayload);
+    expect(eliteSvg).toContain('#10B981');
+    expect(eliteSvg).toContain('ادخل الآن');
+
+    const verifiedPayload = {
+      ...basePayload,
+      alertType: 'PRE-BREAKOUT RADAR',
+      alertTypeAr: 'رادار ما قبل الاختراق',
+      score: 76,
+      reliabilityScore: 69,
+      alignedStrategiesCount: 3,
+      takerBuyPct: 54,
+      volumeRatio: 1.4,
+      adviceAr: 'راقب نقطة الدخول بدقة',
+    };
+    const verifiedMeta = resolveTelegramImportanceMeta(verifiedPayload);
+    expect(verifiedMeta.tier).toBe('verified');
+    expect(verifiedMeta.accent).toBe('#38BDF8');
+    const verifiedSvg = renderTelegramSignalCardSvg(verifiedPayload);
+    expect(verifiedSvg).toContain('#38BDF8');
+
+    const warningPayload = {
+      ...basePayload,
+      alertType: 'FAILED BREAKOUT',
+      alertTypeAr: 'تحذير: فشل اختراق',
+      importanceTier: 'warning' as const,
+      score: 52,
+      reliabilityScore: 41,
+      alignedStrategiesCount: 1,
+      adviceAr: 'تجنب الدخول حالياً',
+    };
+    const warningMeta = resolveTelegramImportanceMeta(warningPayload);
+    expect(warningMeta.tier).toBe('warning');
+    expect(warningMeta.accent).toBe('#EF4444');
+    const warningSvg = renderTelegramSignalCardSvg(warningPayload);
+    expect(warningSvg).toContain('#EF4444');
+
+    const htmlBody = formatTelegramAlertText(basePayload, { messageLanguage: 'ar' });
+    expect(htmlBody).toContain('درجة الأهمية');
+    expect(htmlBody).toContain('مركز الفرص');
+    expect(htmlBody).toContain('متبقي 2د 15ث');
+
+    const cap = formatTelegramCaptionHtml(basePayload, { messageLanguage: 'ar' });
+    expect(cap.length).toBeLessThanOrEqual(1024);
+
+    // Timing countdown & Pre-Pump remaining window checks
+    const fixedNow = 1_700_000_120_000;
+    const candleRem = getCandleRemainingInfo('15m', fixedNow, 'ar');
+    expect(candleRem.remainingMs).toBeGreaterThan(0);
+    expect(candleRem.remainingMs).toBeLessThanOrEqual(900_000);
+    expect(candleRem.text).toContain('متبقي');
+
+    const elapsed = getSignalElapsedInfo(fixedNow - 180_000, fixedNow, 'ar');
+    expect(elapsed.isFresh).toBe(true);
+    expect(elapsed.text).toContain('منذ 3 د');
+
+    const pumpWin = estimatePumpRemainingWindow(
+      { stage: 'imminent_pump_setup', distanceToBreakoutPct: 0.65, timeframe: '15m' },
+      fixedNow,
+      'ar'
+    );
+    expect(pumpWin.urgencyTone).toBe('emerald');
+    expect(pumpWin.remainingCandleText).toContain('متبقي');
   });
 
   it('safeFetchJson safely intercepts HTML 404 responses without throwing Unexpected token error', async () => {

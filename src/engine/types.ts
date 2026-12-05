@@ -1213,12 +1213,74 @@ export interface PaperTradePosition {
   feesPaidUsd: number;
   status: PaperPositionStatus;
   executionMode?: PaperExecutionMode;
-  orderType?: 'MARKET';
+  orderType?: 'MARKET' | 'LIMIT';
   binanceOrderId?: string;
   binanceSellOrderId?: string;
+  binanceExitOrderId?: string;
+  binanceExitOrderPrice?: number;
+  binanceExitOrderStatus?: 'NEW' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELED' | 'EXPIRED' | 'FAILED';
+  clientOrderId?: string;
+  dcaCount?: number;
+  dcaHistory?: Array<{
+    ts: number;
+    price: number;
+    qty: number;
+    notionalUsd: number;
+    commissionUsd: number;
+    binanceOrderId?: string;
+  }>;
+  trailingTpArmed?: boolean;
+  peakProfitPrice?: number;
   openedAt: number;
   updatedAt: number;
   closedAt?: number;
+}
+
+export interface QueuedAutoOpportunity {
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  strategyLabelAr: string;
+  strategyLabelEn: string;
+  compositeScore: number;
+  pillarsPassed: number;
+  pillarsTotal: number;
+  livePrice: number;
+  entryPrice: number;
+  distancePct: number;
+  targetExitPrice: number;
+  expectedGrossPct: number;
+  expectedNetPct: number;
+  expectedNetUsd: number;
+  orderUsd: number;
+  readyToEnter: boolean;
+  blockerAr: string;
+  blockerEn: string;
+}
+
+export type MonitoredAutoCoinState =
+  | 'ready'
+  | 'waiting_pullback'
+  | 'btc_guard'
+  | 'orderflow_guard'
+  | 'below_score';
+
+export interface MonitoredAutoCoin {
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  price: number;
+  priceChangePercent: number;
+  score: number;
+  reliabilityScore: number;
+  quoteVolume: number;
+  state: MonitoredAutoCoinState;
+  statusLabelAr: string;
+  statusLabelEn: string;
+  reasonAr: string;
+  reasonEn: string;
+  expectedNetPct: number;
+  entryPrice: number;
 }
 
 export type PaperExecutionMode = 'paper' | 'live_binance';
@@ -1335,6 +1397,13 @@ export interface PaperPortfolioConfig {
   pinnedScalpAutoRotate?: boolean;
   intelligentRotationEnabled?: boolean;
   targetMode?: 'technical' | 'percentage';
+  useMakerLimitExit?: boolean;
+  trailingTakeProfitEnabled?: boolean;
+  trailingTakeProfitPullbackPct?: number;
+  smartDcaEnabled?: boolean;
+  smartDcaTriggerPct?: number;
+  smartDcaMaxAdds?: number;
+  preExecOrderbookGuardEnabled?: boolean;
 }
 
 export interface IntelligentRotationLog {
@@ -1406,4 +1475,319 @@ export interface PaperPortfolioStats {
   strategyBreakdown?: PaperStrategyBreakdownItem[];
   validationProgress?: PaperValidationProgress;
 }
+
+// ============================================================
+// SCALPINGDZ — QUANT INTELLIGENCE (The Intelligence Behind Every Trade)
+// ============================================================
+
+export interface QuantLedgerEntry {
+  id: string;
+  symbol: string;
+  strategyKey: string;
+  strategyLabelAr: string;
+  strategyLabelEn: string;
+  source: 'tracked_signal' | 'paper_spot' | 'live_spot';
+  timeframe: Timeframe;
+  status: 'win' | 'loss' | 'active';
+  pnlPct: number;
+  maxGainPct: number;
+  scoreAtEntry: number;
+  reliabilityAtEntry: number;
+  entryPrice: number;
+  stopLoss: number;
+  tp1: number;
+  holdDurationMs: number;
+  failureReasonAr?: string;
+  failureReasonEn?: string;
+  createdAt: number;
+  closedAt?: number;
+}
+
+export interface QuantStrategyMetrics {
+  strategyKey: string;
+  labelAr: string;
+  labelEn: string;
+  totalSignals: number;
+  resolvedCount: number;
+  winsCount: number;
+  lossesCount: number;
+  activeCount: number;
+  winRatePct: number;
+  ciLow95Pct: number;
+  ciHigh95Pct: number;
+  profitFactor: number;
+  expectancyPct: number;
+  avgMaxGainPct: number;
+  avgHoldMinutes: number;
+  netPnlPct: number;
+  bestTimeframe: Timeframe | 'mixed';
+  healthStatus: 'strong' | 'balanced' | 'underperforming' | 'insufficient_data';
+  lessonAr: string;
+  lessonEn: string;
+}
+
+export interface QuantFailurePattern {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+  count: number;
+  sharePct: number;
+  mitigationAr: string;
+  mitigationEn: string;
+}
+
+export interface QuantPerformanceLedger {
+  generatedAt: number;
+  totalRecords: number;
+  resolvedRecords: number;
+  activeRecords: number;
+  overallWinRatePct: number;
+  overallProfitFactor: number;
+  overallExpectancyPct: number;
+  overallNetPnlPct: number;
+  strategies: QuantStrategyMetrics[];
+  failurePatterns: QuantFailurePattern[];
+  recentEntries: QuantLedgerEntry[];
+  dataCoverageNoteAr: string;
+  dataCoverageNoteEn: string;
+}
+
+export interface QuantFiveQuestionsAnswer {
+  symbol: string;
+  timeframe: Timeframe;
+  price: number;
+  score: number;
+  reliabilityScore: number;
+  importanceTier: 'elite' | 'verified' | 'standard' | 'warning';
+  verdictAction: 'enter_now' | 'wait_pullback' | 'watch_early' | 'avoid';
+  q1WhyCoin: {
+    headlineAr: string;
+    headlineEn: string;
+    pointsAr: string[];
+    pointsEn: string[];
+    alignedStrategiesCount: number;
+    totalStrategies: number;
+    topDrivers: string[];
+  };
+  q2WhyTiming: {
+    headlineAr: string;
+    headlineEn: string;
+    pointsAr: string[];
+    pointsEn: string[];
+    remainingCandleTextAr: string;
+    remainingCandleTextEn: string;
+    entryProximityAr: string;
+    entryProximityEn: string;
+    btcRegimeLabelAr: string;
+    btcRegimeLabelEn: string;
+  };
+  q3FailureRisks: {
+    headlineAr: string;
+    headlineEn: string;
+    invalidationPrice: number;
+    invalidationDistPct: number;
+    riskLevel: RiskLevel;
+    risksAr: string[];
+    risksEn: string[];
+  };
+  q4BetterAlternative: {
+    hasBetter: boolean;
+    betterSymbol?: string;
+    betterScore?: number;
+    betterReliability?: number;
+    currentRank: number;
+    totalCandidates: number;
+    headlineAr: string;
+    headlineEn: string;
+    comparisonPointsAr: string[];
+    comparisonPointsEn: string[];
+  };
+  q5LearnedFromPast: {
+    strategyKey: string;
+    strategySampleCount: number;
+    strategyWinRatePct: number;
+    headlineAr: string;
+    headlineEn: string;
+    lessonsAr: string[];
+    lessonsEn: string[];
+    adaptiveAdjustmentAr: string;
+    adaptiveAdjustmentEn: string;
+  };
+}
+
+export type QuantStrategyArchetypeId =
+  | 'pre_explosion_squeeze'
+  | 'instant_ignition'
+  | 'smart_pullback'
+  | 'momentum_breakout';
+
+export interface QuantEntryPlan {
+  optimalEntry: number;
+  entryZoneLow: number;
+  entryZoneHigh: number;
+  invalidation: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  tp1Pct: number;
+  tp2Pct: number;
+  tp3Pct: number;
+  riskPct: number;
+  riskRewardRatio: number;
+  distanceToEntryPct: number;
+}
+
+export interface QuantStrategyPlaybook {
+  id: QuantStrategyArchetypeId;
+  nameAr: string;
+  nameEn: string;
+  taglineAr: string;
+  taglineEn: string;
+  whyItWorksAr: string;
+  whyItWorksEn: string;
+  idealTimeframe: Timeframe;
+  entryRuleAr: string;
+  entryRuleEn: string;
+  avoidRuleAr: string;
+  avoidRuleEn: string;
+  matchingCount: number;
+  winRatePct: number;
+  profitFactor: number;
+  expectancyPct: number;
+  resolvedCount: number;
+}
+
+export interface EarlyOpportunityCandidate {
+  symbol: string;
+  baseAsset: string;
+  price: number;
+  priceChangePercent: number;
+  timeframe: Timeframe;
+  earlyScore: number;
+  preExplosionScore: number;
+  totalScore: number;
+  reliabilityScore: number;
+  alignedStrategiesCount: number;
+  totalStrategies: number;
+  compressionPct: number;
+  distanceToBreakoutPct: number;
+  takerBuyPct: number;
+  volumeRatio20: number;
+  quoteVolume: number;
+  strategyArchetype: QuantStrategyArchetypeId;
+  strategyNameAr: string;
+  strategyNameEn: string;
+  stageAr: string;
+  stageEn: string;
+  estimatedSecondsRemaining: number;
+  triggerDeadlineMs: number;
+  candleCloseAtMs: number;
+  readinessPct: number;
+  remainingWindowAr: string;
+  remainingWindowEn: string;
+  triggerReasonAr: string;
+  triggerReasonEn: string;
+  convincingProofAr: string[];
+  convincingProofEn: string[];
+  verdictAction: QuantFiveQuestionsAnswer['verdictAction'];
+  entryPlan: QuantEntryPlan;
+  fiveQuestions: QuantFiveQuestionsAnswer;
+}
+
+export interface StrategyLabMetricSnapshot {
+  signalCount: number;
+  winRateAfterFeesPct: number;
+  netProfitPct: number;
+  profitFactor: number;
+  expectancyPct: number;
+  maxDrawdownPct: number;
+  inSampleWinRatePct: number;
+  outOfSampleWinRatePct: number;
+}
+
+export interface StrategyLabExperiment {
+  id: string;
+  createdAt: number;
+  symbol: string;
+  timeframe: Timeframe;
+  strategy: BacktestStrategyId;
+  hypothesisName: string;
+  lookbackBars: number;
+  baselineMinScore: number;
+  candidateMinScore: number;
+  candidateHoldingBars: number;
+  candidateSlPct?: number;
+  candidateTpPct?: number;
+  baselineSummary: StrategyLabMetricSnapshot;
+  candidateSummary: StrategyLabMetricSnapshot;
+  winRateDeltaPct: number;
+  profitFactorDelta: number;
+  expectancyDeltaPct: number;
+  maxDrawdownDeltaPct: number;
+  approvedForDeploy: boolean;
+  gateReasonAr: string;
+  gateReasonEn: string;
+}
+
+export type AdaptiveParamKey =
+  | 'accumulation'
+  | 'squeeze'
+  | 'orderFlow'
+  | 'structure'
+  | 'momentum'
+  | 'mtf'
+  | 'liquidity'
+  | 'minEntryScore';
+
+export interface AdaptivePolicyAdjustment {
+  id: string;
+  paramKey: AdaptiveParamKey;
+  labelAr: string;
+  labelEn: string;
+  baselineValue: number;
+  recommendedValue: number;
+  appliedValue: number;
+  delta: number;
+  minBound: number;
+  maxBound: number;
+  evidenceCount: number;
+  reasonAr: string;
+  reasonEn: string;
+  status: 'recommended' | 'applied' | 'locked_insufficient_data';
+}
+
+export interface AdaptiveLessonItem {
+  id: string;
+  severity: 'positive' | 'caution' | 'guard';
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  sampleCount: number;
+}
+
+export interface AdaptiveAuditEntry {
+  id: string;
+  timestamp: number;
+  action: 'evaluate' | 'apply' | 'reset';
+  summaryAr: string;
+  summaryEn: string;
+  actor: string;
+}
+
+export interface AdaptiveIntelligenceState {
+  version: number;
+  lastEvaluatedAt: number;
+  lastAppliedAt: number | null;
+  mode: 'bounded_supervised' | 'baseline_locked';
+  adjustments: AdaptivePolicyAdjustment[];
+  learnedLessons: AdaptiveLessonItem[];
+  auditTrail: AdaptiveAuditEntry[];
+}
+
+export interface QuantIntelligencePersistedState {
+  experiments: StrategyLabExperiment[];
+  adaptiveState: AdaptiveIntelligenceState;
+}
+
 

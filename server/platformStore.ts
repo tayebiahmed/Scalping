@@ -957,6 +957,10 @@ export class PlatformStore {
     tp2: number;
     tp3: number;
     binanceOrderId: string;
+    clientOrderId?: string;
+    binanceExitOrderId?: string;
+    binanceExitOrderPrice?: number;
+    binanceExitOrderStatus?: PaperTradePosition['binanceExitOrderStatus'];
   }): { portfolio: PaperPortfolioState; position: PaperTradePosition } {
     const nowMs = Date.now();
     const sym = input.symbol.trim().toUpperCase();
@@ -992,6 +996,12 @@ export class PlatformStore {
       executionMode: 'live_binance',
       orderType: 'MARKET',
       binanceOrderId: input.binanceOrderId,
+      clientOrderId: input.clientOrderId,
+      binanceExitOrderId: input.binanceExitOrderId,
+      binanceExitOrderPrice: input.binanceExitOrderPrice,
+      binanceExitOrderStatus: input.binanceExitOrderStatus,
+      dcaCount: 0,
+      dcaHistory: [],
       openedAt: nowMs,
       updatedAt: nowMs,
     };
@@ -1006,6 +1016,117 @@ export class PlatformStore {
     };
     this.persist();
     return { portfolio: this.getPaperPortfolio(), position };
+  }
+
+  setLiveBinanceExitOrder(
+    positionId: string,
+    exitOrder: {
+      orderId?: string;
+      price?: number;
+      status: NonNullable<PaperTradePosition['binanceExitOrderStatus']>;
+    }
+  ): { ok: boolean; position?: PaperTradePosition; portfolio: PaperPortfolioState } {
+    const prev = this.state.paperPortfolio;
+    const idx = prev.positions.findIndex((p) => p.id === positionId);
+    if (idx < 0) return { ok: false, portfolio: this.getPaperPortfolio() };
+
+    const nowMs = Date.now();
+    const target = prev.positions[idx];
+    const updated: PaperTradePosition = {
+      ...target,
+      binanceExitOrderId:
+        exitOrder.orderId ??
+        (exitOrder.status === 'CANCELED' || exitOrder.status === 'FAILED'
+          ? undefined
+          : target.binanceExitOrderId),
+      binanceExitOrderPrice:
+        exitOrder.price ??
+        (exitOrder.status === 'CANCELED' || exitOrder.status === 'FAILED'
+          ? undefined
+          : target.binanceExitOrderPrice),
+      binanceExitOrderStatus: exitOrder.status,
+      updatedAt: nowMs,
+    };
+    const positions = [...prev.positions];
+    positions[idx] = updated;
+    this.state.paperPortfolio = {
+      ...prev,
+      positions,
+      updatedAt: nowMs,
+    };
+    this.persist();
+    return { ok: true, position: updated, portfolio: this.getPaperPortfolio() };
+  }
+
+  applyLiveBinanceDcaBuy(input: {
+    positionId: string;
+    addPrice: number;
+    addQty: number;
+    addNotionalUsd: number;
+    addCommissionUsd: number;
+    binanceOrderId: string;
+    nextTp1: number;
+    nextTp2: number;
+    nextTp3: number;
+  }): { ok: boolean; position?: PaperTradePosition; portfolio: PaperPortfolioState } {
+    const prev = this.state.paperPortfolio;
+    const idx = prev.positions.findIndex((p) => p.id === input.positionId);
+    if (idx < 0) return { ok: false, portfolio: this.getPaperPortfolio() };
+
+    const nowMs = Date.now();
+    const target = prev.positions[idx];
+    const totalNotional = Number((target.initialNotionalUsd + input.addNotionalUsd).toFixed(2));
+    const totalQty = target.remainingQty + input.addQty;
+    const avgEntryPrice = totalQty > 0 ? totalNotional / totalQty : input.addPrice;
+    const totalFees = Number((target.feesPaidUsd + input.addCommissionUsd).toFixed(4));
+    const realizedPnlUsd = Number((target.realizedPnlUsd - input.addCommissionUsd).toFixed(4));
+    const unrealizedPnlUsd = Number(((input.addPrice - avgEntryPrice) * totalQty).toFixed(4));
+    const netPnlUsd = Number((realizedPnlUsd + unrealizedPnlUsd).toFixed(4));
+
+    const updated: PaperTradePosition = {
+      ...target,
+      entryPrice: Number(avgEntryPrice.toFixed(8)),
+      initialQty: Number((target.initialQty + input.addQty).toFixed(8)),
+      remainingQty: Number(totalQty.toFixed(8)),
+      initialNotionalUsd: totalNotional,
+      tp1: input.nextTp1,
+      tp2: input.nextTp2,
+      tp3: input.nextTp3,
+      currentPrice: input.addPrice,
+      feesPaidUsd: totalFees,
+      realizedPnlUsd,
+      unrealizedPnlUsd,
+      netPnlUsd,
+      netPnlPct: totalNotional > 0 ? Number(((netPnlUsd / totalNotional) * 100).toFixed(2)) : 0,
+      binanceExitOrderId: undefined,
+      binanceExitOrderPrice: undefined,
+      binanceExitOrderStatus: undefined,
+      dcaCount: (target.dcaCount ?? 0) + 1,
+      dcaHistory: [
+        ...(target.dcaHistory || []),
+        {
+          ts: nowMs,
+          price: input.addPrice,
+          qty: input.addQty,
+          notionalUsd: input.addNotionalUsd,
+          commissionUsd: input.addCommissionUsd,
+          binanceOrderId: input.binanceOrderId,
+        },
+      ],
+      updatedAt: nowMs,
+    };
+
+    const positions = [...prev.positions];
+    positions[idx] = updated;
+    const nextCash = Number(Math.max(0, prev.cashBalanceUsd - input.addNotionalUsd - input.addCommissionUsd).toFixed(2));
+    this.state.paperPortfolio = {
+      ...prev,
+      cashBalanceUsd: nextCash,
+      positions,
+      updatedAt: nowMs,
+    };
+    this.persist();
+    return { ok: true, position: updated, portfolio: this.getPaperPortfolio() };
   }
 
   closeLiveBinanceTrade(input: {

@@ -1,9 +1,9 @@
-import { ArrowUpDown, ExternalLink, LineChart, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import { ArrowUpDown, Clock, ExternalLink, LineChart, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, RiskLevel, UnifiedScanResult } from '../engine/types.ts';
 import { t } from '../i18n.ts';
-import { formatCompactUsd, formatPct, formatPrice } from '../utils/format.ts';
+import { formatCompactUsd, formatPct, formatPrice, getCandleRemainingInfo, getSignalElapsedInfo } from '../utils/format.ts';
 import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
 export type SortPreset =
@@ -49,6 +49,12 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
   const [minScore, setMinScore] = useState<number>(0);
   const [dependableOnly, setDependableOnly] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -241,6 +247,9 @@ export const RankingTable: React.FC<RankingTableProps> = ({
               <tr className="bg-[#090F1C] border-b border-[#1E2D47] text-slate-400">
                 <th className="py-3 px-2.5 text-start font-medium">{dict.rank}</th>
                 <th className="py-3 px-2.5 text-start font-medium">{dict.pair}</th>
+                <th className="py-3 px-2.5 text-start font-medium">
+                  {isAr ? 'وقت الصفقة' : 'Trade Time'}
+                </th>
                 <th className="py-3 px-2.5 text-end font-medium">{dict.price}</th>
                 <th className="py-3 px-2.5 text-end font-medium">
                   {isAr ? 'الإغلاق' : 'Close'}
@@ -284,31 +293,53 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                 const ind = r.primaryIndicators;
                 const refs = r.referenceLevels;
                 const glowTier = getSetupGlowTier(r);
+                const rowTf = r.scalpingExplosion?.timeframe || r.earlyDetection.timeframe;
+                const elapsed = getSignalElapsedInfo(r.updatedAt, nowMs, lang);
+                const candleRem = getCandleRemainingInfo(rowTf, nowMs, lang);
+                const isBestRow = idx === 0 && sortPreset === 'reliability';
                 return (
                   <tr
                     key={r.symbol}
                     className={`hover:bg-[#131E34] transition-colors h-10 ${
-                      glowTier === 'elite'
-                        ? 'row-glow-elite'
-                        : glowTier === 'verified'
-                          ? 'row-glow-verified'
-                          : ''
+                      isBestRow
+                        ? 'bg-[#09211B]/80'
+                        : glowTier === 'elite'
+                          ? 'row-glow-elite'
+                          : glowTier === 'verified'
+                            ? 'row-glow-verified'
+                            : ''
                     }`}
                   >
                     <td className="px-2.5 py-2 font-mono tabular-nums text-slate-400">
                       {idx + 1}
                     </td>
                     <td className="px-2.5 py-2 font-semibold text-white">
-                      <a
-                        href={r.binanceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 hover:text-[#F0B90B]"
-                      >
-                        <SetupImportanceIcon item={r} lang={lang} size="sm" />
-                        <span>{r.symbol}</span>
-                        <ExternalLink className="w-3 h-3 text-slate-500" />
-                      </a>
+                      <div className="inline-flex items-center gap-1.5 flex-wrap">
+                        <a
+                          href={r.binanceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 hover:text-[#F0B90B]"
+                        >
+                          <SetupImportanceIcon item={r} lang={lang} size="sm" />
+                          <span>{r.symbol}</span>
+                          <ExternalLink className="w-3 h-3 text-slate-500" />
+                        </a>
+                        {isBestRow && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/50 text-[#10B981] text-[10px] font-bold whitespace-nowrap">
+                            {isAr ? 'أفضل فرصة حالية' : 'Best Current Opportunity'}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2 font-mono tabular-nums whitespace-nowrap">
+                      <div className="flex items-center gap-1 text-[11px] text-slate-200">
+                        <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                        <span>{elapsed.text}</span>
+                      </div>
+                      <div className={`text-[10px] ${candleRem.closingSoon ? 'text-[#F0B90B]' : 'text-[#10B981]'}`}>
+                        {rowTf} · {candleRem.text}
+                      </div>
                     </td>
                     <td className="px-2.5 py-2 text-end font-mono tabular-nums text-slate-100">
                       ${formatPrice(r.price)}
@@ -461,7 +492,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
               {filtered.length === 0 && (
                 <tr>
                   <td
-                    colSpan={26}
+                    colSpan={27}
                     className="py-10 text-center text-slate-400 text-sm"
                   >
                     {results.length === 0 ? dict.runFirstScan : dict.noResults}

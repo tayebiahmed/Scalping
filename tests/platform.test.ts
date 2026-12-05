@@ -35,6 +35,13 @@ function buildTestPlatformApp(store: PlatformStore) {
   app.get('/api/protected-scanner-sample', mw.requireAuth, mw.requireActiveAccount, mw.requireAdmin, mw.requireNonDemo, (_req, res) => {
     res.json({ ok: true, secretScanner: true });
   });
+  app.get('/api/scanner-reader-sample', mw.requireAuth, mw.requireActiveAccount, mw.requireNonDemo, (req, res) => {
+    const authUser = (req as express.Request & { authUser?: { role?: string } }).authUser;
+    res.json({ ok: true, role: authUser?.role });
+  });
+  app.get('/api/stream', mw.requireAuth, mw.requireActiveAccount, mw.requireNonDemo, (_req, res) => {
+    res.json({ ok: true, stream: true });
+  });
   return app;
 }
 
@@ -514,5 +521,32 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
       fs.rmSync(tmpEnvDir, { recursive: true, force: true });
     }
   });
-});
 
+  it('grants active members read-only scanner access while isolating demo users and scoping ?token= exclusively to GET /api/stream', async () => {
+    // Active member can read non-demo scanner endpoints, demo user is blocked (403)
+    const memberRead = await reqJson('/api/scanner-reader-sample', { cookie: memberCookie });
+    expect(memberRead.status).toBe(200);
+    expect(memberRead.data.role).toBe('member');
+
+    const demoRead = await reqJson('/api/scanner-reader-sample', { cookie: demoCookie });
+    expect(demoRead.status).toBe(403);
+
+    // Log in member to obtain a Bearer/session token
+    const mLogin = await reqJson('/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'trader1', password: 'MemberPass!2026' },
+    });
+    expect(mLogin.status).toBe(200);
+    const token = mLogin.data.sessionToken as string;
+    expect(token).toBeTruthy();
+
+    // ?token= works for GET /api/stream (EventSource)
+    const streamOk = await reqJson(`/api/stream?token=${encodeURIComponent(token)}`);
+    expect(streamOk.status).toBe(200);
+    expect(streamOk.data.stream).toBe(true);
+
+    // ?token= is ignored on non-stream API endpoints (401 without Cookie/Bearer header)
+    const queryBlocked = await reqJson(`/api/scanner-reader-sample?token=${encodeURIComponent(token)}`);
+    expect(queryBlocked.status).toBe(401);
+  });
+});

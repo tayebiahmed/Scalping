@@ -1,10 +1,10 @@
-import { Camera, Check, Copy, ExternalLink, LineChart, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react';
+import { Camera, Check, Clock, Copy, ExternalLink, LineChart, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { getMemorySessionToken } from '../engine/platformClient.ts';
-import { getSetupGlowTier } from '../engine/scoring.ts';
+import { getEntryProximityInfo, getSetupGlowTier } from '../engine/scoring.ts';
 import type { Language, StrategyId, UnifiedScanResult } from '../engine/types.ts';
 import { t } from '../i18n.ts';
-import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
+import { formatCompactUsd, formatPct, formatPrice, formatTime, getCandleRemainingInfo, getSignalElapsedInfo } from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
 import { SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 import { SignalLadderBar } from './SignalLadderBar.tsx';
@@ -38,6 +38,12 @@ export const CoinCard: React.FC<CoinCardProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [tickFlash, setTickFlash] = useState<'up' | 'down' | null>(null);
   const prevPriceRef = useRef<number>(coin.price);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const prev = prevPriceRef.current;
@@ -61,6 +67,53 @@ export const CoinCard: React.FC<CoinCardProps> = ({
   };
 
   const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotBlobUrl, setSnapshotBlobUrl] = useState<string | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const [snapshotError, setSnapshotError] = useState(false);
+
+  useEffect(() => {
+    if (!snapshotOpen) {
+      setSnapshotBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setSnapshotError(false);
+      return;
+    }
+
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setSnapshotLoading(true);
+    setSnapshotError(false);
+
+    const token = getMemorySessionToken();
+    const url = `/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`;
+
+    fetch(url, {
+      credentials: 'same-origin',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Snapshot unavailable');
+        return res.blob();
+      })
+      .then((blob) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setSnapshotBlobUrl(createdUrl);
+        setSnapshotLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSnapshotError(true);
+        setSnapshotLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [snapshotOpen, coin.symbol, lang]);
 
   const handleDownloadSnapshot = () => {
     setSnapshotOpen(true);
@@ -203,18 +256,18 @@ export const CoinCard: React.FC<CoinCardProps> = ({
 
   return (
     <article
-      className={`bg-[#0B1220] border rounded-xl flex flex-col divide-y divide-[#162238] transition-all duration-200 ${
+      className={`bg-gradient-to-b from-[#0D1628] to-[#080E1A] border rounded-2xl flex flex-col divide-y divide-[#182640]/80 shadow-lg shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 ${
         glowTier === 'elite' && relScore >= 80
-          ? 'pulse-winning-glow'
+          ? 'pulse-winning-glow border-[#10B981]/50'
           : glowTier === 'elite'
-            ? 'setup-glow-elite'
+            ? 'setup-glow-elite border-[#10B981]/40'
             : glowTier === 'verified'
-              ? 'setup-glow-verified'
+              ? 'setup-glow-verified border-[#3B82F6]/35'
               : 'border-[#1B2942] hover:border-[#324B75]'
       }`}
     >
       {/* 1. Identity & Live Price Header */}
-      <div className="p-4 space-y-3">
+      <div className="p-4 sm:p-5 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
@@ -258,6 +311,25 @@ export const CoinCard: React.FC<CoinCardProps> = ({
                 <ExternalLink className="w-4 h-4 text-slate-400 shrink-0" />
               </a>
             </div>
+            {(() => {
+              const candleRem = getCandleRemainingInfo(activeTf, nowMs, lang);
+              const prox = getEntryProximityInfo(coin);
+              const elapsed = getSignalElapsedInfo(coin.updatedAt, nowMs, lang);
+              return (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums mt-1.5">
+                  <span className="inline-flex items-center gap-1 text-[#F0B90B] font-semibold">
+                    <Clock className="w-3 h-3" />
+                    {candleRem.text} ({activeTf})
+                  </span>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className={prox.isInEntryZone ? 'text-[#10B981] font-semibold' : 'text-sky-300'}>
+                    {isAr ? 'دخول' : 'Entry'} {prox.signedPct >= 0 ? '+' : ''}{prox.signedPct}%
+                  </span>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-400">{elapsed.text}</span>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -353,7 +425,7 @@ export const CoinCard: React.FC<CoinCardProps> = ({
       </div>
 
       {/* 2. Live Entry / Stop Loss / TP1-TP3 Precision Matrix & Ladder Track */}
-      <div className="px-4 py-3 space-y-3 bg-[#080E1A]">
+      <div className="px-4 sm:px-5 py-3.5 space-y-3 bg-[#070D19]/90">
         <SignalLadderBar
           progressPct={ig?.ladderProgressPct ?? 25}
           phase={ig?.ladderPhase}
@@ -363,7 +435,7 @@ export const CoinCard: React.FC<CoinCardProps> = ({
           compact
         />
 
-        <div className="grid grid-cols-2 divide-x divide-[#162238] border border-[#162238] rounded-lg overflow-hidden text-xs">
+        <div className="grid grid-cols-2 divide-x divide-[#182640] border border-[#182640] rounded-xl overflow-hidden bg-[#0A1120] text-xs">
           <button
             type="button"
             onClick={() => handleCopy('entry', formatPrice(refs.entryPrice))}
@@ -399,7 +471,7 @@ export const CoinCard: React.FC<CoinCardProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 divide-x divide-[#162238] border border-[#162238] rounded-lg overflow-hidden text-[11px] font-mono tabular-nums">
+        <div className="grid grid-cols-3 divide-x divide-[#182640] border border-[#182640] rounded-xl overflow-hidden bg-[#0A1120] text-[11px] font-mono tabular-nums">
           {(
             [
               ['tp1', 'TP1', refs.tp1, 'text-[#10B981]'],
@@ -555,9 +627,22 @@ export const CoinCard: React.FC<CoinCardProps> = ({
 
       {/* 6. Footer Actions */}
       <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
-        <span className="text-[10px] text-slate-500 font-mono tabular-nums truncate">
-          {formatTime(coin.updatedAt, lang)}
-        </span>
+        {(() => {
+          const elapsed = getSignalElapsedInfo(coin.updatedAt, nowMs, lang);
+          const candleRem = getCandleRemainingInfo(activeTf, nowMs, lang);
+          return (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
+              <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+              <span className="text-slate-300">
+                {formatTime(coin.updatedAt, lang)} ({elapsed.text})
+              </span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className={candleRem.closingSoon ? 'text-[#F0B90B] font-semibold' : 'text-[#10B981] font-semibold'}>
+                {candleRem.text}
+              </span>
+            </div>
+          );
+        })()}
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {onOpenAnalyst && (
             <button
@@ -612,47 +697,38 @@ export const CoinCard: React.FC<CoinCardProps> = ({
               </button>
             </div>
 
-            <div className="rounded-xl overflow-hidden border border-[#1E2D47] bg-[#060A13]">
-              <img
-                src={`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`}
-                alt={`${coin.symbol} Signal Card`}
-                className="w-full h-auto block"
-              />
+            <div className="rounded-xl overflow-hidden border border-[#1E2D47] bg-[#060A13] min-h-[180px] flex items-center justify-center">
+              {snapshotLoading ? (
+                <div className="p-8 text-xs text-slate-400">
+                  {isAr ? 'جاري تجهيز بطاقة الإشارة...' : 'Rendering HD Signal Card...'}
+                </div>
+              ) : snapshotError || !snapshotBlobUrl ? (
+                <div className="p-8 text-xs text-slate-400">
+                  {isAr ? 'تعذر تحميل معاينة البطاقة حالياً.' : 'Signal card preview unavailable right now.'}
+                </div>
+              ) : (
+                <img
+                  src={snapshotBlobUrl}
+                  alt={`${coin.symbol} Signal Card`}
+                  className="w-full h-auto block"
+                />
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1E2D47]">
-              <a
-                href={`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-white text-xs font-semibold border border-[#283B5E] inline-flex items-center gap-1.5"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>{isAr ? 'فتح في تبويب جديد' : 'Open in New Tab'}</span>
-              </a>
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    const token = getMemorySessionToken();
-                    const res = await fetch(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, {
-                      credentials: 'same-origin',
-                      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-                    });
-                    const blob = await res.blob();
-                    const blobUrl = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = blobUrl;
-                    a.download = `${coin.symbol}_Signal_Card.png`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(blobUrl);
-                  } catch {
-                    window.open(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, '_blank');
-                  }
+                disabled={!snapshotBlobUrl}
+                onClick={() => {
+                  if (!snapshotBlobUrl) return;
+                  const a = document.createElement('a');
+                  a.href = snapshotBlobUrl;
+                  a.download = `${coin.symbol}_Signal_Card.png`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] text-xs font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] disabled:opacity-50 text-[#060A13] text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <Camera className="w-3.5 h-3.5" />
                 <span>{isAr ? 'تحميل الصورة كـ PNG' : 'Download PNG'}</span>

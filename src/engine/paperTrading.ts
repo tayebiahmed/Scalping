@@ -37,6 +37,13 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   pinnedScalpAutoRotate: true,
   intelligentRotationEnabled: false,
   targetMode: 'technical',
+  useMakerLimitExit: true,
+  trailingTakeProfitEnabled: false,
+  trailingTakeProfitPullbackPct: 0.45,
+  smartDcaEnabled: true,
+  smartDcaTriggerPct: 5,
+  smartDcaMaxAdds: 1,
+  preExecOrderbookGuardEnabled: true,
 };
 
 export function createInitialPaperPortfolio(
@@ -248,12 +255,22 @@ export function evaluatePaperPortfolioTick(
     let next = { ...pos, currentPrice: live };
     let localChanged = Math.abs(live - pos.currentPrice) / pos.currentPrice >= 0.0005;
 
-    // Live Binance Spot positions are only closed via an actual signed Binance MARKET SELL order.
+    // Live Binance Spot positions are only closed via signed Binance execution or reconciliation.
     if (pos.executionMode === 'live_binance') {
       if (trailingEnabled && next.currentStopLoss > 0) {
         const ratchet = computeTrailingStopRatchet(next, live, portfolio.config.feePct);
         if (ratchet.stepped) {
           next.currentStopLoss = ratchet.nextStopLoss;
+          localChanged = true;
+        }
+      }
+      if (portfolio.config.trailingTakeProfitEnabled) {
+        if (live >= next.tp1 && !next.trailingTpArmed) {
+          next.trailingTpArmed = true;
+          next.peakProfitPrice = Math.max(next.peakProfitPrice || 0, live);
+          localChanged = true;
+        } else if (next.trailingTpArmed && live > (next.peakProfitPrice || 0)) {
+          next.peakProfitPrice = live;
           localChanged = true;
         }
       }
@@ -296,12 +313,55 @@ export function evaluatePaperPortfolioTick(
       }
     }
 
-    // Auto-managed positions or Intelligent Rotation positions close fully at the configured profit target.
+    // Optional Trailing Take-Profit for auto-managed paper trades: let winners run above TP1 until pullback
     const isFullTargetClose =
       next.stageAtEntry.startsWith('AUTO:') ||
       next.stageAtEntry.startsWith('INTEL_ROTATION') ||
       Boolean(portfolio.config.intelligentRotationEnabled);
-    if (isFullTargetClose && live >= next.tp1 && next.remainingQty > 0) {
+    if (isFullTargetClose && portfolio.config.trailingTakeProfitEnabled && next.remainingQty > 0) {
+      const pullbackPct = Math.max(0.2, Math.min(3, Number(portfolio.config.trailingTakeProfitPullbackPct) || 0.45));
+      if (live >= next.tp1 && !next.trailingTpArmed) {
+        next.trailingTpArmed = true;
+        next.peakProfitPrice = live;
+        localChanged = true;
+      } else if (next.trailingTpArmed) {
+        if (live > (next.peakProfitPrice || live)) {
+          next.peakProfitPrice = live;
+          localChanged = true;
+        }
+        const peak = next.peakProfitPrice || live;
+        const dropFromPeakPct = peak > 0 ? ((peak - live) / peak) * 100 : 0;
+        if (dropFromPeakPct >= pullbackPct && live >= next.tp1 * 0.996) {
+          const targetFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+          const proceeds = next.remainingQty * targetFillPrice;
+          const exitFee = proceeds * feeRate;
+          const realizedDelta = (targetFillPrice - next.entryPrice) * next.remainingQty - exitFee;
+          cash += proceeds - exitFee;
+          next.realizedPnlUsd = Number((next.realizedPnlUsd + realizedDelta).toFixed(4));
+          next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+          next.remainingQty = 0;
+          next.unrealizedPnlUsd = 0;
+          next.netPnlUsd = next.realizedPnlUsd;
+          next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+          next.tp1Hit = true;
+          next.tp2Hit = true;
+          next.tp3Hit = true;
+          next.status = 'closed_tp3';
+          next.closedAt = nowMs;
+          next.updatedAt = nowMs;
+          changed = true;
+          return next;
+        }
+      }
+      if (next.trailingTpArmed || live >= next.tp1) {
+        next.unrealizedPnlUsd = Number(((live - next.entryPrice) * next.remainingQty).toFixed(4));
+        next.netPnlUsd = Number((next.realizedPnlUsd + next.unrealizedPnlUsd).toFixed(4));
+        next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+        next.updatedAt = nowMs;
+        if (localChanged) changed = true;
+        return next;
+      }
+    } else if (isFullTargetClose && live >= next.tp1 && next.remainingQty > 0) {
       const targetFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
       const proceeds = next.remainingQty * targetFillPrice;
       const exitFee = proceeds * feeRate;

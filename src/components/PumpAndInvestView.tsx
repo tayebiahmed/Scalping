@@ -1,6 +1,7 @@
 import {
   CalendarClock,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Layers,
@@ -13,7 +14,7 @@ import {
   Star,
   TrendingUp,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { compareSignalsDescending, getSetupGlowTier } from '../engine/scoring.ts';
 import type {
   InvestmentHorizonId,
@@ -21,7 +22,15 @@ import type {
   Timeframe,
   UnifiedScanResult,
 } from '../engine/types.ts';
-import { formatCompactUsd, formatPct, formatPrice, formatTime } from '../utils/format.ts';
+import {
+  estimatePumpRemainingWindow,
+  formatCompactUsd,
+  formatPct,
+  formatPrice,
+  formatTime,
+  getCandleRemainingInfo,
+  getSignalElapsedInfo,
+} from '../utils/format.ts';
 import { buildCopyableSignalText, pctDiffLabel } from '../utils/signalCopy.ts';
 import { ImportanceLegend, SetupImportanceIcon } from './SetupImportanceIcon.tsx';
 
@@ -54,6 +63,12 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
   const [minScore, setMinScore] = useState<number>(0);
   const [hideExtended, setHideExtended] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -392,6 +407,24 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                     : 'text-[#3B82F6]';
 
             const glowTier = getSetupGlowTier(coin);
+            const winInfo = estimatePumpRemainingWindow(pc, nowMs, lang);
+            const elapsed = getSignalElapsedInfo(coin.updatedAt, nowMs, lang);
+            const winColor =
+              winInfo.urgencyTone === 'emerald'
+                ? 'text-[#10B981]'
+                : winInfo.urgencyTone === 'amber'
+                  ? 'text-[#F0B90B]'
+                  : winInfo.urgencyTone === 'rose'
+                    ? 'text-[#EF4444]'
+                    : 'text-[#38BDF8]';
+            const barColor =
+              winInfo.urgencyTone === 'emerald'
+                ? 'bg-[#10B981]'
+                : winInfo.urgencyTone === 'amber'
+                  ? 'bg-[#F0B90B]'
+                  : winInfo.urgencyTone === 'rose'
+                    ? 'bg-[#EF4444]'
+                    : 'bg-[#38BDF8]';
 
             return (
               <article
@@ -498,6 +531,28 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Remaining Time / Pre-Pump Entry Window */}
+                  <div className="rounded-lg bg-[#060A13] border border-[#162238] px-3 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400 inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-[#F0B90B] shrink-0" />
+                        <span>{isAr ? 'كم بقي من الوقت:' : 'Time Remaining:'}</span>
+                      </span>
+                      <span className={`font-mono tabular-nums font-bold ${winColor}`}>
+                        {winInfo.remainingCandleText}
+                      </span>
+                    </div>
+                    <div className="h-1 bg-[#121D32] overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-500 ${barColor}`}
+                        style={{ width: `${winInfo.remainingPct}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      {winInfo.windowLabel}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Telemetry Strip */}
@@ -585,8 +640,8 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                 </div>
 
                 <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
-                  <span className="text-[10px] font-mono tabular-nums text-slate-500">
-                    {formatTime(coin.updatedAt, lang)}
+                  <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                    {isAr ? 'وقت الصفقة:' : 'Signal:'} {formatTime(coin.updatedAt, lang)} · {elapsed.text}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {onOpenAnalyst && (
@@ -923,13 +978,17 @@ export const PumpAndInvestView: React.FC<PumpAndInvestViewProps> = ({
                 </div>
 
                 {/* Other Horizons Quick Comparison Footer */}
-                <div className="px-4 py-3 flex items-center justify-between gap-2 mt-auto">
-                  <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 mt-auto">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums text-slate-400">
                     <span>1M:{inv.horizons['1m'].score}</span>
                     <span>·</span>
                     <span>2M:{inv.horizons['2m'].score}</span>
                     <span>·</span>
                     <span>1Y:{inv.horizons['1y'].score}</span>
+                    <span>·</span>
+                    <span className="text-[#10B981]">
+                      {getCandleRemainingInfo('1d', nowMs, lang).text}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {onOpenAnalyst && (

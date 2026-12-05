@@ -1,11 +1,14 @@
 import type {
   BtcRegimeSnapshot,
+  MonitoredAutoCoin,
   PaperAutoStrategyMode,
   PaperExecutionMode,
   PaperPortfolioConfig,
   PaperScalpingTimeframe,
   PaperStrategyOpportunity,
   PaperStrategyPillar,
+  PaperTradePosition,
+  QueuedAutoOpportunity,
   ScalpingExplosionResult,
   StrategyEvaluation,
   SuggestedScalpCoin,
@@ -869,22 +872,43 @@ export function extractTopStrategyOpportunities(
 export function computeAdaptiveSpotExitLevels(
   execEntryPrice: number,
   opp: Pick<PaperStrategyOpportunity, 'riskPct' | 'expectedTp1Pct' | 'expectedTp3Pct'> | null,
-  config: Pick<PaperPortfolioConfig, 'stopLossPct' | 'targetProfitPct' | 'useAdaptiveTargets' | 'stopLossEnabled'>
-): { stopLoss: number; tp1: number; tp2: number; tp3: number; adaptiveApplied: boolean } {
+  config: Pick<
+    PaperPortfolioConfig,
+    'stopLossPct' | 'targetProfitPct' | 'useAdaptiveTargets' | 'stopLossEnabled' | 'targetMode'
+  >,
+  options?: {
+    feePct?: number;
+    askWallPrice?: number | null;
+  }
+): {
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  adaptiveApplied: boolean;
+  wallAdjusted?: boolean;
+} {
   const slEnabled = config.stopLossEnabled !== false;
   const baseSlPct = Math.max(0.3, Math.min(15, Number(config.stopLossPct) || 1.5));
   const baseTpPct = Math.max(0.5, Math.min(20, Number(config.targetProfitPct) || 2.0));
-  const useAdaptive = config.useAdaptiveTargets !== false;
+  const targetMode = config.targetMode ?? (config.useAdaptiveTargets === false ? 'percentage' : 'technical');
+  const useAdaptive = config.useAdaptiveTargets !== false && targetMode !== 'percentage';
+  const feePct = options?.feePct !== undefined && Number.isFinite(options.feePct) ? Math.max(0, options.feePct) : 0;
+  // When explicit feePct is provided in percentage mode, pad TP1 to cover round-trip entry+exit fees cleanly
+  const roundTripFeeBufferPct = feePct > 0 ? Number((feePct * 2).toFixed(3)) : 0;
 
   if (!useAdaptive || !opp || !Number.isFinite(opp.riskPct) || opp.riskPct <= 0) {
+    const grossTpPct =
+      targetMode === 'percentage' ? baseTpPct + roundTripFeeBufferPct : baseTpPct;
     const sl = slEnabled ? Number((execEntryPrice * (1 - baseSlPct / 100)).toFixed(8)) : 0;
-    const tp1 = Number((execEntryPrice * (1 + baseTpPct / 100)).toFixed(8));
+    const tp1 = Number((execEntryPrice * (1 + grossTpPct / 100)).toFixed(8));
     return {
       stopLoss: sl,
       tp1,
       tp2: Number((tp1 * 1.012).toFixed(8)),
       tp3: Number((tp1 * 1.025).toFixed(8)),
       adaptiveApplied: false,
+      wallAdjusted: false,
     };
   }
 
@@ -895,15 +919,33 @@ export function computeAdaptiveSpotExitLevels(
         Math.min(Math.min(6.0, baseSlPct * 1.65), opp.riskPct)
       )
     : 0;
-  // Ensure TP1 is at least baseTpPct (and >= 1.25x SL when SL is active)
+  // Ensure TP1 is at least baseTpPct (plus fees if supplied) and >= 1.25x SL when SL is active
   const minTp1Pct = slEnabled
-    ? Math.max(baseTpPct, Number((slPct * 1.25).toFixed(2)))
-    : baseTpPct;
+    ? Math.max(baseTpPct + roundTripFeeBufferPct, Number((slPct * 1.25).toFixed(2)))
+    : baseTpPct + roundTripFeeBufferPct;
   const maxTp1Pct = Math.max(minTp1Pct, Math.min(12.0, baseTpPct * 2.4));
-  const tp1Pct = Math.max(
+  let tp1Pct = Math.max(
     minTp1Pct,
     Math.min(maxTp1Pct, opp.expectedTp1Pct || baseTpPct)
   );
+  let wallAdjusted = false;
+  const askWall = options?.askWallPrice;
+  if (
+    targetMode === 'technical' &&
+    askWall !== null &&
+    askWall !== undefined &&
+    Number.isFinite(askWall) &&
+    askWall > execEntryPrice
+  ) {
+    const frontRunPrice = askWall * (1 - 0.0015); // Front-run ask wall by -0.15%
+    const frontRunPct = ((frontRunPrice - execEntryPrice) / execEntryPrice) * 100;
+    const minNetFloorPct = Math.max(baseTpPct * 0.85, roundTripFeeBufferPct + 0.35);
+    if (frontRunPct >= minNetFloorPct && frontRunPct < tp1Pct) {
+      tp1Pct = Number(frontRunPct.toFixed(3));
+      wallAdjusted = true;
+    }
+  }
+
   const tp2Pct = Math.max(tp1Pct + 0.8, Math.min(18.0, (opp.expectedTp3Pct || tp1Pct * 1.6) * 0.72));
   const tp3Pct = Math.max(tp2Pct + 0.9, Math.min(24.0, opp.expectedTp3Pct || tp2Pct * 1.3));
 
@@ -913,6 +955,7 @@ export function computeAdaptiveSpotExitLevels(
     tp2: Number((execEntryPrice * (1 + tp2Pct / 100)).toFixed(8)),
     tp3: Number((execEntryPrice * (1 + tp3Pct / 100)).toFixed(8)),
     adaptiveApplied: true,
+    wallAdjusted,
   };
 }
 
@@ -996,10 +1039,32 @@ export function computePinnedScalpExitLevels(
   execEntryPrice: number,
   profitMarginPct: number,
   stopLossPct = 1.5,
-  stopLossEnabled = true
-): { stopLoss: number; tp1: number; tp2: number; tp3: number } {
-  const safeTpPct = Math.max(0.25, Math.min(20, Number(profitMarginPct) || 1.2));
+  stopLossEnabled = true,
+  options?: {
+    feePct?: number;
+    targetMode?: 'technical' | 'percentage';
+    askWallPrice?: number | null;
+  }
+): { stopLoss: number; tp1: number; tp2: number; tp3: number; wallAdjusted?: boolean } {
+  const baseTpPct = Math.max(0.25, Math.min(20, Number(profitMarginPct) || 1.2));
   const safeSlPct = Math.max(0.25, Math.min(15, Number(stopLossPct) || 1.5));
+  const feePct = options?.feePct !== undefined && Number.isFinite(options.feePct) ? Math.max(0, options.feePct) : 0;
+  // In net fee mode (when feePct is supplied), add buy+sell fee so actual realized net matches margin
+  let safeTpPct = feePct > 0 ? Number((baseTpPct + feePct * 2).toFixed(3)) : baseTpPct;
+  let wallAdjusted = false;
+  if (
+    options?.targetMode === 'technical' &&
+    options.askWallPrice &&
+    Number.isFinite(options.askWallPrice) &&
+    options.askWallPrice > execEntryPrice
+  ) {
+    const frontRunPct = ((options.askWallPrice * 0.9985 - execEntryPrice) / execEntryPrice) * 100;
+    const floorPct = Math.max(baseTpPct * 0.85, feePct * 2 + 0.35);
+    if (frontRunPct >= floorPct && frontRunPct < safeTpPct * 1.15) {
+      safeTpPct = Number(frontRunPct.toFixed(3));
+      wallAdjusted = true;
+    }
+  }
   const tp1 = Number((execEntryPrice * (1 + safeTpPct / 100)).toFixed(8));
   const tp2Pct = Math.max(safeTpPct * 1.4, safeTpPct + 0.5);
   const tp3Pct = Math.max(safeTpPct * 1.9, tp2Pct + 0.6);
@@ -1010,6 +1075,7 @@ export function computePinnedScalpExitLevels(
     tp1,
     tp2: Number((execEntryPrice * (1 + tp2Pct / 100)).toFixed(8)),
     tp3: Number((execEntryPrice * (1 + tp3Pct / 100)).toFixed(8)),
+    wallAdjusted,
   };
 }
 
@@ -2315,6 +2381,10 @@ export function evaluateConditionBasedAutoScanner(
           (input.btcRegime.blockNewAltcoinAlerts || input.btcRegime.regime === 'risk_off')
       );
 
+    const btcBlockedCount = btcAltBlocked
+      ? input.results.filter((r) => r.symbol !== 'BTCUSDT' && !isLeveragedTokenSymbol(r.symbol)).length
+      : 0;
+
     return {
       stage: 'scanning_for_threshold',
       shouldExecute: false,
@@ -2331,14 +2401,14 @@ export function evaluateConditionBasedAutoScanner(
       distancePct: null,
       candidateScore: closest ? closest.smartScore : null,
       reasonAr: btcAltBlocked
-        ? `درع البيتكوين (Risk-Off): تم تأكيد الرصيد ($${balanceGate.availableBalanceUsd?.toFixed(2)}) — بانتظار استقرار BTC أو تقييم ≥${safeThreshold}`
+        ? `درع البيتكوين (Risk-Off) حجب ${btcBlockedCount} عملة بديلة مؤقتاً — الرصيد جاهز ($${balanceGate.availableBalanceUsd?.toFixed(2)}) وبانتظار استقرار BTC أو إيقاف الدرع يدوياً`
         : closest
-          ? `تم تأكيد الرصيد ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · مراقبة ${input.results.length} عملة — أقوى مرشح ${closest.symbol} (${closest.smartScore}/${safeThreshold}) دون حد الاستراتيجية المطلوب`
-          : `تم تأكيد الرصيد ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · مسح ${input.results.length} عملة — بانتظار عملة تتجاوز حد الاستراتيجية (${safeThreshold}+) وتحقق +${safeTargetPct}%`,
+          ? `تم تأكيد الرصيد ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · مسح ${input.results.length} عملة — المتصدرة ${closest.symbol} (${closest.smartScore}/${safeThreshold}) بانتظار اكتمال الشروط`
+          : `تم تأكيد الرصيد ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · مسح ${input.results.length} عملة — بانتظار عملة تتجاوز العتبة (${safeThreshold}+) وتحقق +${safeTargetPct}%`,
       reasonEn: btcAltBlocked
-        ? `USDT confirmed ($${balanceGate.availableBalanceUsd?.toFixed(2)}) — BTC Risk-Off paused altcoins until threshold ≥${safeThreshold}`
+        ? `BTC Risk-Off guard paused ${btcBlockedCount} altcoins — USDT confirmed ($${balanceGate.availableBalanceUsd?.toFixed(2)})`
         : closest
-          ? `USDT confirmed ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · Best candidate ${closest.symbol} (${closest.smartScore}/${safeThreshold}) below strategy threshold`
+          ? `USDT confirmed ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · Best candidate ${closest.symbol} (${closest.smartScore}/${safeThreshold}) awaiting setup`
           : `USDT confirmed ($${balanceGate.availableBalanceUsd?.toFixed(2)}) · Scanning ${input.results.length} coins for score ≥${safeThreshold} with +${safeTargetPct}% room`,
     };
   }
@@ -2485,6 +2555,540 @@ export function evaluateAnalysisAdvice(
     actionKey: 'caution',
   };
 }
+
+export interface PreExecutionLiquidityResult {
+  ok: boolean;
+  bestBid: number;
+  bestAsk: number;
+  spreadPct: number;
+  estimatedAvgFillPrice: number;
+  slippageImpactPct: number;
+  availableAskUsdWithinSlip: number;
+  askWallPrice: number | null;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+/**
+ * Simulates a real Spot market buy of `orderUsd` against live Binance orderbook `asks`
+ * and rejects thin/wide-spread books before risking slippage on real capital.
+ */
+export function evaluatePreExecutionLiquidity(params: {
+  bids: Array<[number, number]>;
+  asks: Array<[number, number]>;
+  orderUsd: number;
+  targetProfitPct?: number;
+  maxImpactPct?: number;
+}): PreExecutionLiquidityResult {
+  const { bids, asks, orderUsd } = params;
+  const maxImpactPct = params.maxImpactPct ?? 0.18;
+  const safeOrderUsd = Math.max(10, Number(orderUsd) || 100);
+  const targetProfit = Math.max(0.4, Number(params.targetProfitPct) || 1.2);
+
+  if (!Array.isArray(bids) || bids.length === 0 || !Array.isArray(asks) || asks.length === 0) {
+    return {
+      ok: false,
+      bestBid: 0,
+      bestAsk: 0,
+      spreadPct: 99,
+      estimatedAvgFillPrice: 0,
+      slippageImpactPct: 99,
+      availableAskUsdWithinSlip: 0,
+      askWallPrice: null,
+      reasonAr: 'دفتر الأوامر فارغ أو غير متاح مؤقتاً',
+      reasonEn: 'Order book unavailable or empty',
+    };
+  }
+
+  const bestBid = bids[0][0];
+  const bestAsk = asks[0][0];
+  if (bestBid <= 0 || bestAsk <= 0 || bestAsk < bestBid) {
+    return {
+      ok: false,
+      bestBid,
+      bestAsk,
+      spreadPct: 99,
+      estimatedAvgFillPrice: bestAsk,
+      slippageImpactPct: 99,
+      availableAskUsdWithinSlip: 0,
+      askWallPrice: null,
+      reasonAr: 'بيانات أفضل عرض وطلب غير صالحة',
+      reasonEn: 'Invalid top-of-book bid/ask levels',
+    };
+  }
+
+  const spreadPct = Number((((bestAsk - bestBid) / bestBid) * 100).toFixed(4));
+  const maxAllowedSpreadPct = Number(Math.min(0.32, Math.max(0.14, targetProfit * 0.25)).toFixed(3));
+  if (spreadPct > maxAllowedSpreadPct) {
+    return {
+      ok: false,
+      bestBid,
+      bestAsk,
+      spreadPct,
+      estimatedAvgFillPrice: bestAsk,
+      slippageImpactPct: spreadPct,
+      availableAskUsdWithinSlip: 0,
+      askWallPrice: null,
+      reasonAr: `السبريد اللحظي مرتفع (${spreadPct.toFixed(3)}% > ${maxAllowedSpreadPct.toFixed(2)}%) — تم منع الشراء لتفادي انزلاق السعر`,
+      reasonEn: `Live spread too wide (${spreadPct.toFixed(3)}% > ${maxAllowedSpreadPct.toFixed(2)}%)`,
+    };
+  }
+
+  let remainingUsd = safeOrderUsd;
+  let totalQty = 0;
+  let totalSpentUsd = 0;
+  let availableAskUsdWithinSlip = 0;
+  let askWallPrice: number | null = null;
+  let maxWallUsd = 0;
+
+  const avgLevelUsd =
+    asks.slice(0, Math.min(12, asks.length)).reduce((s, [p, q]) => s + p * q, 0) /
+    Math.max(1, Math.min(12, asks.length));
+
+  for (const [price, qty] of asks) {
+    if (price <= 0 || qty <= 0) continue;
+    const levelUsd = price * qty;
+    if ((price - bestAsk) / bestAsk <= 0.0035) {
+      availableAskUsdWithinSlip += levelUsd;
+    }
+    const distFromBestPct = ((price - bestAsk) / bestAsk) * 100;
+    if (distFromBestPct >= 0.35 && distFromBestPct <= Math.max(3.5, targetProfit * 2)) {
+      if (levelUsd > Math.max(avgLevelUsd * 2.4, safeOrderUsd * 2.5) && levelUsd > maxWallUsd) {
+        maxWallUsd = levelUsd;
+        askWallPrice = price;
+      }
+    }
+    if (remainingUsd > 0) {
+      const takeUsd = Math.min(remainingUsd, levelUsd);
+      totalQty += takeUsd / price;
+      totalSpentUsd += takeUsd;
+      remainingUsd -= takeUsd;
+    }
+  }
+
+  if (remainingUsd > safeOrderUsd * 0.05 || totalQty <= 0) {
+    return {
+      ok: false,
+      bestBid,
+      bestAsk,
+      spreadPct,
+      estimatedAvgFillPrice: bestAsk,
+      slippageImpactPct: 99,
+      availableAskUsdWithinSlip: Number(availableAskUsdWithinSlip.toFixed(2)),
+      askWallPrice,
+      reasonAr: `عمق سيولة الطلبات غير كافٍ لتغطية مبلغ $${safeOrderUsd.toFixed(0)}`,
+      reasonEn: `Insufficient ask book depth for $${safeOrderUsd.toFixed(0)} buy order`,
+    };
+  }
+
+  const estimatedAvgFillPrice = totalSpentUsd / totalQty;
+  const slippageImpactPct = Number((((estimatedAvgFillPrice - bestAsk) / bestAsk) * 100).toFixed(4));
+  if (slippageImpactPct > maxImpactPct) {
+    return {
+      ok: false,
+      bestBid,
+      bestAsk,
+      spreadPct,
+      estimatedAvgFillPrice,
+      slippageImpactPct,
+      availableAskUsdWithinSlip: Number(availableAskUsdWithinSlip.toFixed(2)),
+      askWallPrice,
+      reasonAr: `الانزلاق السعري المتوقع في دفتر الأوامر (${slippageImpactPct.toFixed(3)}%) يتجاوز الحد الآمن (${maxImpactPct}%)`,
+      reasonEn: `Estimated book slippage (${slippageImpactPct.toFixed(3)}%) exceeds ${maxImpactPct}% cap`,
+    };
+  }
+
+  return {
+    ok: true,
+    bestBid,
+    bestAsk,
+    spreadPct,
+    estimatedAvgFillPrice,
+    slippageImpactPct,
+    availableAskUsdWithinSlip: Number(availableAskUsdWithinSlip.toFixed(2)),
+    askWallPrice,
+    reasonAr: `دفتر الأوامر عميق وآمن (سبريد ${spreadPct.toFixed(3)}% · انزلاق ${slippageImpactPct.toFixed(3)}%)`,
+    reasonEn: `Order book healthy (spread ${spreadPct.toFixed(3)}%, impact ${slippageImpactPct.toFixed(3)}%)`,
+  };
+}
+
+export interface SmartDcaDecision {
+  shouldDca: boolean;
+  drawdownPct: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+/**
+ * Evaluates Smart Conditional Recovery DCA for an open Spot position running without Stop-Loss.
+ * Strictly requires significant drawdown AND confirmed buyer absorption / reversal clues.
+ */
+export function evaluateSmartConditionalDca(params: {
+  position: Pick<PaperTradePosition, 'symbol' | 'entryPrice' | 'stopLoss' | 'currentStopLoss' | 'dcaCount'>;
+  livePrice: number;
+  scanResult?: UnifiedScanResult | null;
+  config: Pick<PaperPortfolioConfig, 'smartDcaEnabled' | 'smartDcaTriggerPct' | 'smartDcaMaxAdds' | 'respectBtcGuard'>;
+  btcRegime?: BtcRegimeSnapshot | null;
+}): SmartDcaDecision {
+  const { position, livePrice, scanResult, config, btcRegime } = params;
+  if (config.smartDcaEnabled === false) {
+    return { shouldDca: false, drawdownPct: 0, reasonAr: 'تعزيز DCA الذكي معطّل', reasonEn: 'Smart DCA disabled' };
+  }
+  if (position.stopLoss > 0 || position.currentStopLoss > 0) {
+    return { shouldDca: false, drawdownPct: 0, reasonAr: 'وقف الخسارة مفعّل على الصفقة', reasonEn: 'Stop-loss is active on position' };
+  }
+  const maxAdds = Math.max(0, Math.min(3, Number(config.smartDcaMaxAdds ?? 1)));
+  if ((position.dcaCount ?? 0) >= maxAdds) {
+    return { shouldDca: false, drawdownPct: 0, reasonAr: 'تم بلوغ الحد الأقصى للتعزيز الذكي', reasonEn: 'Max Smart DCA adds reached' };
+  }
+  if (!Number.isFinite(livePrice) || livePrice <= 0 || position.entryPrice <= 0) {
+    return { shouldDca: false, drawdownPct: 0, reasonAr: 'السعر غير متاح', reasonEn: 'Price unavailable' };
+  }
+
+  const drawdownPct = Number((((livePrice - position.entryPrice) / position.entryPrice) * 100).toFixed(2));
+  const triggerDrop = -Math.max(2.5, Math.min(25, Number(config.smartDcaTriggerPct ?? 5)));
+  if (drawdownPct > triggerDrop) {
+    return {
+      shouldDca: false,
+      drawdownPct,
+      reasonAr: `التراجع الحالي (${drawdownPct.toFixed(2)}%) لم يبلغ شرط التعزيز (${triggerDrop.toFixed(1)}%)`,
+      reasonEn: `Drawdown ${drawdownPct.toFixed(2)}% above trigger ${triggerDrop.toFixed(1)}%`,
+    };
+  }
+
+  if (
+    config.respectBtcGuard !== false &&
+    btcRegime &&
+    btcRegime.regime === 'risk_off' &&
+    position.symbol !== 'BTCUSDT'
+  ) {
+    return {
+      shouldDca: false,
+      drawdownPct,
+      reasonAr: 'تجميد DCA بسبب حالة BTC Risk-Off',
+      reasonEn: 'DCA paused during BTC Risk-Off',
+    };
+  }
+
+  if (!scanResult) {
+    return {
+      shouldDca: false,
+      drawdownPct,
+      reasonAr: 'بانتظار تحليل السيولة قبل التعزيز',
+      reasonEn: 'Waiting for scanner reversal confirmation before DCA',
+    };
+  }
+
+  const trap = evaluateOrderFlowTrapGuard(scanResult);
+  if (!trap.ok) {
+    return {
+      shouldDca: false,
+      drawdownPct,
+      reasonAr: trap.reasonAr || 'ما زال هناك ضغط تصريف',
+      reasonEn: trap.reasonEn || 'Distribution / selling pressure still active',
+    };
+  }
+
+  const ind = scanResult.primaryIndicators;
+  const rsi = ind?.rsi ?? 50;
+  const takerBuy = scanResult.ignition?.takerBuyPct ?? 50;
+  const volRatio = ind?.volumeRatio20 ?? 1;
+  const bullishSweep = scanResult.preExplosion?.liquiditySweep?.sweepType === 'bullish_low_sweep_reclaim';
+  const macdImproving = Boolean(ind?.macd?.improving);
+
+  const buyerAbsorptionOk =
+    rsi <= 38 ||
+    (takerBuy >= 53 && volRatio >= 1.15) ||
+    bullishSweep ||
+    (rsi <= 44 && macdImproving && takerBuy >= 51);
+
+  if (!buyerAbsorptionOk) {
+    return {
+      shouldDca: false,
+      drawdownPct,
+      reasonAr: `تراجع ${drawdownPct.toFixed(2)}% — بانتظار ارتداد شرائي حقيقي قبل التعزيز (RSI ${rsi.toFixed(0)} · شراء ${takerBuy.toFixed(0)}%)`,
+      reasonEn: `At ${drawdownPct.toFixed(2)}% drawdown — awaiting buyer absorption reversal confirmation`,
+    };
+  }
+
+  return {
+    shouldDca: true,
+    drawdownPct,
+    reasonAr: `تفعيل تعزيز ذكي (${drawdownPct.toFixed(2)}%) مع امتصاص شرائي مؤكد (شراء ${takerBuy.toFixed(0)}% · RSI ${rsi.toFixed(0)})`,
+    reasonEn: `Smart DCA confirmed at ${drawdownPct.toFixed(2)}% with buyer reversal flow`,
+  };
+}
+
+/**
+ * Builds the transparent "Upcoming Auto-Trades Queue" showing which coins the engine
+ * intends to enter next, entry distance, blockers, and expected net profit in USD and %.
+ */
+export function evaluateQueuedAutoOpportunities(params: {
+  results: UnifiedScanResult[];
+  liveTickers?: Map<string, { lastPrice: number; updatedAt: number; spreadPct?: number | null }>;
+  config: Pick<
+    PaperPortfolioConfig,
+    | 'autoStrategyMode'
+    | 'minEntryScore'
+    | 'feePct'
+    | 'respectBtcGuard'
+    | 'pinnedScalpEnabled'
+    | 'pinnedScalpProfitPct'
+    | 'targetProfitPct'
+    | 'positionSizeUsd'
+    | 'maxSingleOrderUsd'
+    | 'useAdaptiveTargets'
+    | 'targetMode'
+  >;
+  openSymbols: Set<string>;
+  btcRegime?: BtcRegimeSnapshot | null;
+  limit?: number;
+  nowMs?: number;
+}): QueuedAutoOpportunity[] {
+  const { results, liveTickers, config, openSymbols, btcRegime } = params;
+  if (!Array.isArray(results) || results.length === 0) return [];
+
+  const limit = params.limit ?? 5;
+  const nowMs = params.nowMs ?? Date.now();
+  const feePct = Number.isFinite(config.feePct) ? Math.max(0, Number(config.feePct)) : 0.1;
+  const roundTripFeePct = Number((feePct * 2).toFixed(2));
+  const orderUsd = Number(
+    Math.max(10, Math.min(config.positionSizeUsd ?? 100, config.maxSingleOrderUsd ?? 250)).toFixed(2)
+  );
+  const desiredPct = config.pinnedScalpEnabled
+    ? Math.max(0.25, Math.min(20, Number(config.pinnedScalpProfitPct) || 1.2))
+    : Math.max(0.5, Math.min(20, Number(config.targetProfitPct) || 2.0));
+  const minScore = typeof config.minEntryScore === 'number' && Number.isFinite(config.minEntryScore) ? config.minEntryScore : 72;
+  const respectBtcGuard = config.respectBtcGuard !== false;
+
+  const ranked = rankSmartAutoScalpCandidates(results, {
+    feePct,
+    minScore,
+    targetProfitPct: desiredPct,
+    openSymbols,
+    btcRegime,
+    respectBtcGuard,
+    nowMs,
+    limit: 14,
+  });
+
+  const queue: QueuedAutoOpportunity[] = [];
+  for (const cand of ranked) {
+    if (openSymbols.has(cand.symbol)) continue;
+    const ticker = liveTickers?.get(cand.symbol);
+    const livePrice = ticker && ticker.lastPrice > 0 ? ticker.lastPrice : cand.price;
+    const sniper = evaluateSmartScalpSniperEntry({
+      result: cand.scanResult,
+      livePrice,
+      liveSpreadPct: ticker?.spreadPct ?? cand.scanResult.ignition?.spreadPct ?? null,
+      btcRegime,
+      respectBtcGuard,
+      opportunity: cand.opportunity,
+      targetProfitPct: desiredPct,
+      feePct,
+    });
+
+    const entryAnchor = sniper.targetEntryPrice > 0 ? sniper.targetEntryPrice : cand.entryPrice || livePrice;
+    const useTechnicalRoom =
+      !config.pinnedScalpEnabled &&
+      config.useAdaptiveTargets !== false &&
+      config.targetMode !== 'percentage' &&
+      (cand.opportunity?.expectedTp1Pct ?? 0) > desiredPct;
+    const grossPct = Number(
+      (useTechnicalRoom
+        ? Math.min(desiredPct * 2.2, cand.opportunity!.expectedTp1Pct)
+        : config.targetMode === 'percentage'
+          ? desiredPct + roundTripFeePct
+          : desiredPct
+      ).toFixed(2)
+    );
+    const netPct = Number(Math.max(0.1, grossPct - roundTripFeePct).toFixed(2));
+    const expectedNetUsd = Number(((orderUsd * netPct) / 100).toFixed(2));
+    const targetExitPrice = Number((livePrice * (1 + grossPct / 100)).toFixed(8));
+
+    queue.push({
+      symbol: cand.symbol,
+      baseAsset: cand.baseAsset,
+      timeframe: cand.timeframe,
+      strategyLabelAr: cand.strategyLabelAr,
+      strategyLabelEn: cand.strategyLabelEn,
+      compositeScore: cand.smartScore,
+      pillarsPassed: cand.pillarsPassed,
+      pillarsTotal: cand.pillarsTotal,
+      livePrice,
+      entryPrice: entryAnchor,
+      distancePct: sniper.distancePct,
+      targetExitPrice,
+      expectedGrossPct: grossPct,
+      expectedNetPct: netPct,
+      expectedNetUsd,
+      orderUsd,
+      readyToEnter: sniper.ready && cand.smartScore >= minScore,
+      blockerAr:
+        cand.smartScore < minScore
+          ? `التقييم ${cand.smartScore} أقل من العتبة (${minScore})`
+          : sniper.reasonAr,
+      blockerEn:
+        cand.smartScore < minScore
+          ? `Score ${cand.smartScore} below threshold (${minScore})`
+          : sniper.reasonEn,
+    });
+    if (queue.length >= limit) break;
+  }
+
+  return queue;
+}
+
+/**
+ * Extracts a transparent, compact side-watchlist of the strongest coins currently
+ * scanned by the engine — showing why each coin is ready, waiting for pullback,
+ * paused by BTC Risk-Off, or filtered by order-flow traps.
+ */
+export function extractMonitoredAutoWatchlist(params: {
+  results: UnifiedScanResult[];
+  liveTickers?: Map<string, { lastPrice: number; updatedAt: number; spreadPct?: number | null }>;
+  config: Pick<
+    PaperPortfolioConfig,
+    | 'minEntryScore'
+    | 'feePct'
+    | 'respectBtcGuard'
+    | 'pinnedScalpEnabled'
+    | 'pinnedScalpProfitPct'
+    | 'targetProfitPct'
+  >;
+  openSymbols?: Set<string>;
+  btcRegime?: Pick<BtcRegimeSnapshot, 'regime' | 'blockNewAltcoinAlerts'> | null;
+  limit?: number;
+}): MonitoredAutoCoin[] {
+  const { results, liveTickers, config, btcRegime } = params;
+  if (!Array.isArray(results) || results.length === 0) return [];
+
+  const limit = params.limit ?? 10;
+  const openSymbols = params.openSymbols ?? new Set<string>();
+  const minScore =
+    typeof config.minEntryScore === 'number' && Number.isFinite(config.minEntryScore)
+      ? config.minEntryScore
+      : 72;
+  const feePct = Number.isFinite(config.feePct) ? Math.max(0, Number(config.feePct)) : 0.1;
+  const desiredPct = config.pinnedScalpEnabled
+    ? Math.max(0.35, Number(config.pinnedScalpProfitPct) || 1.2)
+    : Math.max(0.5, Number(config.targetProfitPct) || 2.0);
+  const respectBtcGuard = config.respectBtcGuard !== false;
+  const btcAltBlocked =
+    respectBtcGuard &&
+    Boolean(btcRegime && (btcRegime.blockNewAltcoinAlerts || btcRegime.regime === 'risk_off'));
+
+  const sorted = [...results]
+    .filter(
+      (r) =>
+        r &&
+        r.symbol?.endsWith('USDT') &&
+        !isLeveragedTokenSymbol(r.symbol) &&
+        !openSymbols.has(r.symbol) &&
+        Number.isFinite(r.price) &&
+        r.price > 0 &&
+        Number.isFinite(r.quoteVolume) &&
+        r.quoteVolume >= 1_000_000
+    )
+    .sort((a, b) => {
+      const scoreA = Math.max(a.totalScore ?? 0, a.scalping?.score ?? 0, a.preExplosion?.preExplosionScore ?? 0);
+      const scoreB = Math.max(b.totalScore ?? 0, b.scalping?.score ?? 0, b.preExplosion?.preExplosionScore ?? 0);
+      return scoreB - scoreA || (b.reliabilityScore ?? 0) - (a.reliabilityScore ?? 0) || b.quoteVolume - a.quoteVolume;
+    })
+    .slice(0, Math.max(limit * 2, 16));
+
+  const out: MonitoredAutoCoin[] = [];
+  for (const r of sorted) {
+    const ticker = liveTickers?.get(r.symbol);
+    const livePrice = ticker && ticker.lastPrice > 0 ? ticker.lastPrice : r.price;
+    const score = Math.round(
+      Math.max(
+        r.totalScore ?? 0,
+        r.scalping?.score ?? 0,
+        r.scalpingExplosion?.score ?? 0,
+        r.preExplosion?.preExplosionScore ?? 0
+      )
+    );
+    const reliabilityScore = Math.round(r.reliabilityScore ?? r.totalScore ?? 0);
+    const timeframe: Timeframe =
+      r.scalping?.timeframe || r.scalpingExplosion?.timeframe || r.breakout?.timeframe || '5m';
+    const entryPrice =
+      r.referenceLevels?.entryPrice && r.referenceLevels.entryPrice > 0
+        ? r.referenceLevels.entryPrice
+        : livePrice;
+
+    const trapCheck = evaluateOrderFlowTrapGuard(r);
+    const timingCheck = evaluateEntryTimingPullback(r);
+    const feas = evaluateTargetProfitFeasibility(r, desiredPct, feePct);
+
+    let state: MonitoredAutoCoin['state'] = 'below_score';
+    let statusLabelAr = 'مراقبة';
+    let statusLabelEn = 'Watching';
+    let reasonAr = `التقييم ${score}/${minScore}`;
+    let reasonEn = `Score ${score}/${minScore}`;
+
+    if (btcAltBlocked && r.symbol !== 'BTCUSDT') {
+      state = 'btc_guard';
+      statusLabelAr = 'درع BTC';
+      statusLabelEn = 'BTC Guard';
+      reasonAr = 'محجوبة مؤقتاً بسبب هبوط BTC (Risk-Off)';
+      reasonEn = 'Paused by BTC Risk-Off guard';
+    } else if (!trapCheck.ok) {
+      state = 'orderflow_guard';
+      statusLabelAr = 'ضغط بيع';
+      statusLabelEn = 'Order Flow';
+      reasonAr = trapCheck.reasonAr || 'تحذير تدفق أوامر / مصيدة سيولة';
+      reasonEn = trapCheck.reasonEn || 'Order-flow ask pressure';
+    } else if (!timingCheck.ok) {
+      state = 'waiting_pullback';
+      statusLabelAr = 'انتظار تصحيح';
+      statusLabelEn = 'Pullback';
+      reasonAr = timingCheck.reasonAr || 'بانتظار تهدئة السعر للقنص';
+      reasonEn = timingCheck.reasonEn || 'Waiting for pullback';
+    } else if (score < minScore) {
+      state = 'below_score';
+      statusLabelAr = `دون ${minScore}`;
+      statusLabelEn = `< ${minScore}`;
+      reasonAr = `التقييم ${score} دون عتبة الدخول (${minScore})`;
+      reasonEn = `Score ${score} below threshold (${minScore})`;
+    } else if (!feas.feasible) {
+      state = 'below_score';
+      statusLabelAr = 'مدى ضيق';
+      statusLabelEn = 'Low Room';
+      reasonAr = feas.reasonAr;
+      reasonEn = feas.reasonEn;
+    } else {
+      state = 'ready';
+      statusLabelAr = 'مرشحة قوية';
+      statusLabelEn = 'Strong Fit';
+      reasonAr = 'مؤهلة للمراقبة والدخول عند منطقة القنص';
+      reasonEn = 'Qualified for sniper entry watch';
+    }
+
+    out.push({
+      symbol: r.symbol,
+      baseAsset: r.baseAsset,
+      timeframe,
+      price: livePrice,
+      priceChangePercent: Number((r.priceChangePercent ?? 0).toFixed(2)),
+      score,
+      reliabilityScore,
+      quoteVolume: r.quoteVolume,
+      state,
+      statusLabelAr,
+      statusLabelEn,
+      reasonAr,
+      reasonEn,
+      expectedNetPct: desiredPct,
+      entryPrice,
+    });
+    if (out.length >= limit) break;
+  }
+
+  return out;
+}
+
+
 
 
 

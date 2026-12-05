@@ -1,4 +1,5 @@
 import {
+  BrainCircuit,
   Camera,
   Check,
   Copy,
@@ -24,6 +25,7 @@ interface SignalDetailDrawerProps {
   onToggleWatchlist: (symbol: string) => void;
   onOpenChart: (symbol: string) => void;
   onOpenAnalyst?: (symbol: string) => void;
+  onOpenQuantIntel?: (symbol: string) => void;
 }
 
 export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
@@ -34,6 +36,7 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
   onToggleWatchlist,
   onOpenChart,
   onOpenAnalyst,
+  onOpenQuantIntel,
 }) => {
   const isAr = lang === 'ar';
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -78,7 +81,7 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
     } catch {
-      window.open(`/api/telegram/preview-card?symbol=${encodeURIComponent(coin.symbol)}&theme=emerald_gold&lang=${lang}`, '_blank');
+      // Ignore snapshot fetch/download error in restricted frame
     }
   };
 
@@ -675,7 +678,20 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-slate-500">
             {isAr ? 'تحديث:' : 'Updated:'} {formatTime(coin.updatedAt, lang)}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenQuantIntel && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQuantIntel(coin.symbol);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#121D33] hover:bg-[#192844] text-emerald-300 border border-[#10B981]/40 text-xs font-semibold"
+              >
+                <BrainCircuit className="w-3.5 h-3.5 text-[#10B981]" />
+                <span>{isAr ? 'الأسئلة الخمسة Quant' : '5Q Quant Intel'}</span>
+              </button>
+            )}
             {onOpenAnalyst && (
               <button
                 type="button"

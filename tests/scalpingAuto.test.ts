@@ -4,9 +4,13 @@ import {
   computePinnedScalpExitLevels,
   evaluateConditionBasedAutoScanner,
   evaluatePinnedCoinScalpSetup,
+  evaluatePreExecutionLiquidity,
+  evaluateQueuedAutoOpportunities,
   evaluateScalpEntryPriceTrigger,
+  evaluateSmartConditionalDca,
   evaluateSmartScalpSniperEntry,
   evaluateTargetProfitFeasibility,
+  extractMonitoredAutoWatchlist,
   extractSuggestedScalpingCoins,
   extractTopStrategyOpportunities,
   normalizeUsdtSymbol,
@@ -1013,5 +1017,238 @@ describe('extractTopStrategyOpportunities', () => {
     expect(readyExec.targetSymbol).toBe('SOLUSDT');
     expect(readyExec.shouldExecute).toBe(true);
   });
+
+  it('guards live execution against wide spread/thin L2 book, detects ask walls, and supports percentage vs technical target modes', () => {
+    const healthyBook = evaluatePreExecutionLiquidity({
+      bids: [[100.0, 25]],
+      asks: [
+        [100.04, 10],
+        [100.08, 12],
+        [100.12, 10],
+        [100.18, 10],
+        [101.5, 90], // Major ask wall (~$9,135 vs ~$1,050 avg)
+      ],
+      orderUsd: 150,
+      maxImpactPct: 0.18,
+    });
+    expect(healthyBook.ok).toBe(true);
+    expect(healthyBook.spreadPct).toBeCloseTo(0.04, 2);
+    expect(healthyBook.slippageImpactPct).toBeLessThan(0.05);
+    expect(healthyBook.askWallPrice).toBe(101.5);
+
+    const wideSpread = evaluatePreExecutionLiquidity({
+      bids: [[100.0, 20]],
+      asks: [[100.55, 20]],
+      orderUsd: 100,
+    });
+    expect(wideSpread.ok).toBe(false);
+
+    // Percentage targetMode pads TP1 cleanly by round-trip feePct * 2
+    const strictPctExits = computeAdaptiveSpotExitLevels(
+      100,
+      null,
+      {
+        stopLossPct: 2,
+        targetProfitPct: 1.5,
+        useAdaptiveTargets: false,
+        stopLossEnabled: false,
+        targetMode: 'percentage',
+      },
+      { feePct: 0.1 }
+    );
+    expect(strictPctExits.stopLoss).toBe(0);
+    expect(strictPctExits.tp1).toBeCloseTo(101.7, 3);
+
+    // Technical targetMode front-runs detected ask wall (-0.15%) when wall sits below raw TP1
+    const wallFrontRunExits = computeAdaptiveSpotExitLevels(
+      100,
+      { expectedTp1Pct: 2.2, expectedTp3Pct: 5, riskPct: 2 },
+      {
+        stopLossPct: 2,
+        targetProfitPct: 1.4,
+        useAdaptiveTargets: true,
+        stopLossEnabled: false,
+        targetMode: 'technical',
+      },
+      {
+        feePct: 0.1,
+        askWallPrice: 101.5,
+      }
+    );
+    expect(wallFrontRunExits.tp1).toBeCloseTo(101.5 * 0.9985, 3);
+  });
+
+  it('evaluates Smart Conditional DCA recovery and builds Upcoming Auto-Trades Queue with expected net profit', () => {
+    const pos = {
+      symbol: 'SOLUSDT',
+      entryPrice: 100,
+      stopLoss: 0,
+      currentStopLoss: 0,
+      dcaCount: 0,
+    };
+    const reversalScan = makeFullScanResult('SOLUSDT', {
+      primaryIndicators: { rsi: 34, volumeRatio20: 1.6, atrPct: 1.1 },
+      ignition: {
+        stage: 'ignition_entry',
+        alignedStrategiesCount: 3,
+        takerBuyPct: 56,
+        spreadPct: 0.04,
+        orderbookBuyPct: 57,
+      },
+    });
+
+    // Drawdown -5.5% + oversold reversal buyer absorption -> triggers Smart DCA
+    const dcaYes = evaluateSmartConditionalDca({
+      position: pos,
+      livePrice: 94.5,
+      scanResult: reversalScan,
+      config: {
+        smartDcaEnabled: true,
+        smartDcaTriggerPct: 5,
+        smartDcaMaxAdds: 1,
+        respectBtcGuard: true,
+      },
+      btcRegime: null,
+    });
+    expect(dcaYes.shouldDca).toBe(true);
+    expect(dcaYes.drawdownPct).toBe(-5.5);
+
+    // Shallow drawdown (-2%) -> does NOT trigger DCA
+    const dcaShallow = evaluateSmartConditionalDca({
+      position: pos,
+      livePrice: 98,
+      scanResult: reversalScan,
+      config: {
+        smartDcaEnabled: true,
+        smartDcaTriggerPct: 5,
+        smartDcaMaxAdds: 1,
+        respectBtcGuard: true,
+      },
+    });
+    expect(dcaShallow.shouldDca).toBe(false);
+
+    // Upcoming queue computes expected net USD & % for top setups
+    const sol = makeFullScanResult('SOLUSDT', {
+      price: 100.05,
+      quoteVolume: 120_000_000,
+      primaryIndicators: {
+        volumeRatio20: 2.2,
+        atrPct: 1.1,
+        ema21SlopePct: 0.25,
+        rsi: 54,
+        ema9: 99.9,
+        vwap: 99.7,
+        ema21: 99.0,
+      },
+    });
+    const queue = evaluateQueuedAutoOpportunities({
+      results: [sol],
+      config: {
+        autoStrategyMode: 'smart_confluence',
+        minEntryScore: 70,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.4,
+        targetProfitPct: 2.0,
+        positionSizeUsd: 100,
+        maxSingleOrderUsd: 250,
+        useAdaptiveTargets: true,
+        targetMode: 'percentage',
+      },
+      openSymbols: new Set(),
+    });
+    expect(queue.length).toBe(1);
+    expect(queue[0].symbol).toBe('SOLUSDT');
+    expect(queue[0].expectedNetPct).toBeCloseTo(1.4, 2);
+    expect(queue[0].expectedNetUsd).toBeCloseTo(1.4, 2);
+    expect(queue[0].readyToEnter).toBe(true);
+  });
+
+  it('extracts compact monitored auto watchlist showing btc_guard, orderflow_guard, waiting_pullback, below_score, and ready coins', () => {
+    const readySol = makeFullScanResult('SOLUSDT', {
+      totalScore: 88,
+      quoteVolume: 85_000_000,
+      primaryIndicators: { volumeRatio20: 2.0, atrPct: 1.0, ema21SlopePct: 0.2, rsi: 54 },
+    });
+    const chasingAvax = makeFullScanResult('AVAXUSDT', {
+      totalScore: 84,
+      quoteVolume: 40_000_000,
+      ignition: {
+        stage: 'late_chasing',
+        alignedStrategiesCount: 3,
+        takerBuyPct: 58,
+        spreadPct: 0.04,
+        orderbookBuyPct: 56,
+      },
+    });
+    const trappedAda = makeFullScanResult('ADAUSDT', {
+      totalScore: 82,
+      quoteVolume: 30_000_000,
+      preExplosion: {
+        preExplosionScore: 76,
+        dataQuality: 'complete',
+        closedCandlesOnly: true,
+        mtfMatrix: { hasConflict: false, alignmentScore: 75 },
+        accumulation: { regime: 'distribution' },
+      },
+    });
+    const lowScoreDot = makeFullScanResult('DOTUSDT', {
+      totalScore: 55,
+      reliabilityScore: 58,
+      quoteVolume: 22_000_000,
+      scalping: { timeframe: '5m', score: 54, metConditions: [], reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 50, phase: 'consolidating', phaseAr: '', phaseEn: '' },
+      preExplosion: { preExplosionScore: 52, dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 60 } },
+    });
+
+    const baseConfig = {
+      minEntryScore: 72,
+      feePct: 0.1,
+      respectBtcGuard: true,
+      pinnedScalpEnabled: true,
+      pinnedScalpProfitPct: 1.2,
+      targetProfitPct: 2.0,
+    };
+
+    const normalWatch = extractMonitoredAutoWatchlist({
+      results: [readySol, chasingAvax, trappedAda, lowScoreDot],
+      config: baseConfig,
+      limit: 6,
+    });
+    expect(normalWatch.find((c) => c.symbol === 'SOLUSDT')?.state).toBe('ready');
+    expect(normalWatch.find((c) => c.symbol === 'AVAXUSDT')?.state).toBe('waiting_pullback');
+    expect(normalWatch.find((c) => c.symbol === 'ADAUSDT')?.state).toBe('orderflow_guard');
+    expect(normalWatch.find((c) => c.symbol === 'DOTUSDT')?.state).toBe('below_score');
+
+    const riskOffRegime: BtcRegimeSnapshot = {
+      regime: 'risk_off',
+      labelAr: 'بيتكوين هابط',
+      labelEn: 'Risk-Off',
+      reasonAr: 'هبوط',
+      reasonEn: 'Drop',
+      btcPrice: 60000,
+      change1hPct: -1.6,
+      change4hPct: -2.8,
+      change24hPct: -3.5,
+      atrPct: 1.4,
+      rsi: 35,
+      aboveEma21: false,
+      aboveEma50: false,
+      altcoinScoreAdjustment: -10,
+      blockNewAltcoinAlerts: true,
+      updatedAt: Date.now(),
+    };
+
+    const guardedWatch = extractMonitoredAutoWatchlist({
+      results: [readySol, chasingAvax],
+      config: baseConfig,
+      btcRegime: riskOffRegime,
+      limit: 6,
+    });
+    expect(guardedWatch.every((c) => c.state === 'btc_guard')).toBe(true);
+  });
 });
+
+
 

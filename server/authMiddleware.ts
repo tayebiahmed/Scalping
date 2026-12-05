@@ -156,7 +156,12 @@ export function createAuthMiddlewares(store: PlatformStore = platformStore) {
       ? authHeader.slice(7).trim()
       : '';
     const cookies = parseCookies(req.headers.cookie);
-    const token = bearerToken || cookies[SESSION_COOKIE_NAME];
+    const isSseStream =
+      req.method === 'GET' &&
+      (req.path === '/stream' || req.path === '/api/stream') &&
+      typeof req.query?.token === 'string';
+    const streamToken = isSseStream ? String(req.query.token).trim() : '';
+    const token = bearerToken || cookies[SESSION_COOKIE_NAME] || streamToken;
     if (token) {
       const found = store.getActiveSessionAndUser(token);
       if (found) {

@@ -36,6 +36,7 @@ interface AnalystModeViewProps {
   settings: ScannerSettings;
   lang: Language;
   onOpenChart: (symbol: string, tf?: Timeframe) => void;
+  readOnly?: boolean;
 }
 
 export const AnalystModeView: React.FC<AnalystModeViewProps> = ({
@@ -44,6 +45,7 @@ export const AnalystModeView: React.FC<AnalystModeViewProps> = ({
   settings,
   lang,
   onOpenChart,
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [symbolInput, setSymbolInput] = useState(initialSymbol);
@@ -65,7 +67,7 @@ export const AnalystModeView: React.FC<AnalystModeViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [sendingTg, setSendingTg] = useState(false);
   const [tgResult, setTgResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [customChatId, setCustomChatId] = useState(settings.telegram.chatId || '');
+  const [customChatId, setCustomChatId] = useState(readOnly ? '' : settings.telegram.chatId || '');
 
   const runAnalysis = useCallback(async (sym: string, tf: Timeframe) => {
     const cleanSym = sym.trim().toUpperCase();
@@ -589,39 +591,40 @@ export const AnalystModeView: React.FC<AnalystModeViewProps> = ({
                 </div>
               </div>
 
-              {/* Direct Telegram Dispatch Box */}
-              <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3 text-xs">
-                <div className="flex items-center gap-2 font-bold text-white">
-                  <Send className="w-4 h-4 text-[#F0B90B]" />
-                  <span>{isAr ? 'إرسال هذا التقرير مباشرة إلى Telegram' : 'Dispatch Report to Telegram'}</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={customChatId}
-                    onChange={(e) => setCustomChatId(e.target.value)}
-                    placeholder={isAr ? 'معرف Chat ID (اختياري)...' : 'Chat ID (optional)...'}
-                    className="flex-1 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5 text-white font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSendToTelegram}
-                    disabled={sendingTg}
-                    className="px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold shrink-0"
-                  >
-                    {sendingTg ? (isAr ? 'جارٍ الإرسال...' : 'Sending...') : (isAr ? 'إرسال الآن' : 'Send')}
-                  </button>
-                </div>
-                {tgResult && (
-                  <div
-                    className={`p-2.5 rounded-lg border text-[11px] ${
-                      tgResult.ok ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]' : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]'
-                    }`}
-                  >
-                    {tgResult.message}
+              {!readOnly && (
+                <div className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 space-y-3 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-white">
+                    <Send className="w-4 h-4 text-[#F0B90B]" />
+                    <span>{isAr ? 'إرسال هذا التقرير مباشرة إلى Telegram' : 'Dispatch Report to Telegram'}</span>
                   </div>
-                )}
-              </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customChatId}
+                      onChange={(e) => setCustomChatId(e.target.value)}
+                      placeholder={isAr ? 'معرف Chat ID (اختياري)...' : 'Chat ID (optional)...'}
+                      className="flex-1 bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-1.5 text-white font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendToTelegram}
+                      disabled={sendingTg}
+                      className="px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold shrink-0"
+                    >
+                      {sendingTg ? (isAr ? 'جارٍ الإرسال...' : 'Sending...') : (isAr ? 'إرسال الآن' : 'Send')}
+                    </button>
+                  </div>
+                  {tgResult && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-[11px] ${
+                        tgResult.ok ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]' : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]'
+                      }`}
+                    >
+                      {tgResult.message}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

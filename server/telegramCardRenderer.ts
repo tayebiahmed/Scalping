@@ -92,6 +92,166 @@ function buildFallbackCandles(payload: TelegramAlertPayload): Candle[] {
   return out;
 }
 
+function fmtCompactUsdCard(amount: number | undefined): string {
+  if (amount === undefined || !Number.isFinite(amount) || amount <= 0) return '—';
+  if (amount >= 1_000_000_000) return `$${(amount / 1_000_000_000).toFixed(2)}B`;
+  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(2)}M`;
+  if (amount >= 1_000) return `$${(amount / 1_000).toFixed(1)}K`;
+  return `$${amount.toFixed(0)}`;
+}
+
+export interface TelegramImportanceMeta {
+  tier: 'elite' | 'verified' | 'standard' | 'warning';
+  emoji: string;
+  accent: string;
+  secondaryAccent: string;
+  badgeBg: string;
+  badgeBorder: string;
+  cardBorder: string;
+  labelAr: string;
+  labelEn: string;
+  opportunityGradeAr: string;
+  opportunityGradeEn: string;
+  adviceAr: string;
+  adviceEn: string;
+}
+
+export function resolveTelegramImportanceMeta(
+  payload: TelegramAlertPayload
+): TelegramImportanceMeta {
+  const upper = `${payload.alertType} ${payload.alertTypeAr || ''}`.toUpperCase();
+  const isWarning =
+    payload.importanceTier === 'warning' ||
+    upper.includes('FAILED') ||
+    upper.includes('OVEREXTENDED') ||
+    upper.includes('فشل');
+
+  const votesAligned = payload.strategyVotes
+    ? payload.strategyVotes.filter((v) => v.aligned || v.score >= 60).length
+    : undefined;
+  const aligned = Math.max(votesAligned ?? 0, payload.alignedStrategiesCount ?? 0);
+  const rel = payload.reliabilityScore ?? payload.score;
+  const score = payload.score;
+  const taker = payload.takerBuyPct ?? 50;
+  const volRatio = payload.volumeRatio ?? 1;
+  const quoteVol = payload.quoteVolumeUsd ?? 0;
+
+  let tier: TelegramImportanceMeta['tier'] = 'standard';
+  if (isWarning) {
+    tier = 'warning';
+  } else if (
+    payload.importanceTier === 'elite' ||
+    aligned >= 5 ||
+    (rel >= 78 && score >= 82) ||
+    (aligned >= 4 && rel >= 75 && taker >= 56 && volRatio >= 1.5)
+  ) {
+    tier = 'elite';
+  } else if (
+    payload.importanceTier === 'verified' ||
+    aligned >= 3 ||
+    rel >= 65 ||
+    score >= 74 ||
+    upper.includes('PRE-BREAKOUT') ||
+    upper.includes('EARLY') ||
+    upper.includes('PRE-PUMP') ||
+    upper.includes('UNUSUAL VOLUME')
+  ) {
+    tier = 'verified';
+  }
+
+  const defaultLabels: Record<
+    TelegramImportanceMeta['tier'],
+    {
+      emoji: string;
+      accent: string;
+      secondaryAccent: string;
+      badgeBg: string;
+      badgeBorder: string;
+      cardBorder: string;
+      labelAr: string;
+      labelEn: string;
+      oppAr: string;
+      oppEn: string;
+      advAr: string;
+      advEn: string;
+    }
+  > = {
+    elite: {
+      emoji: '🟢💎',
+      accent: '#10B981',
+      secondaryAccent: '#F0B90B',
+      badgeBg: '#09271F',
+      badgeBorder: '#10B981',
+      cardBorder: '#10B981',
+      labelAr: 'أهمية قصوى · نخبة',
+      labelEn: 'ELITE IMPORTANCE',
+      oppAr: quoteVol >= 25_000_000 ? 'فرصة ذهبية عالية السيولة' : 'فرصة نخبة مؤكدة',
+      oppEn: quoteVol >= 25_000_000 ? 'Elite High-Liquidity Setup' : 'Elite Confirmed Setup',
+      advAr: 'ادخل الآن — فرصة جاهزة ومؤكدة',
+      advEn: 'Enter Now — Confirmed Opportunity',
+    },
+    verified: {
+      emoji: '🔵⭐',
+      accent: '#38BDF8',
+      secondaryAccent: '#10B981',
+      badgeBg: '#0C213D',
+      badgeBorder: '#38BDF8',
+      cardBorder: '#38BDF8',
+      labelAr: 'أهمية عالية · موثوقة',
+      labelEn: 'HIGH IMPORTANCE',
+      oppAr: 'فرصة موثوقة قيد التكوّن',
+      oppEn: 'Verified Developing Opportunity',
+      advAr: (payload.rsi ?? 55) >= 72 ? 'انتظر تراجعاً بسيطاً ثم ادخل' : 'راقب نقطة الدخول بدقة',
+      advEn: (payload.rsi ?? 55) >= 72 ? 'Wait Minor Pullback' : 'Track Entry Zone Closely',
+    },
+    standard: {
+      emoji: '🟡📊',
+      accent: '#F0B90B',
+      secondaryAccent: '#F59E0B',
+      badgeBg: '#271E0B',
+      badgeBorder: '#F0B90B',
+      cardBorder: '#F0B90B',
+      labelAr: 'أهمية متوسطة · متابعة',
+      labelEn: 'WATCH PRIORITY',
+      oppAr: 'مرشح متابعة فنية',
+      oppEn: 'Technical Watch Candidate',
+      advAr: 'تريث — بانتظار تأكيد إضافي',
+      advEn: 'Wait — Awaiting Extra Confirmation',
+    },
+    warning: {
+      emoji: '🔴⚠️',
+      accent: '#EF4444',
+      secondaryAccent: '#F97316',
+      badgeBg: '#2A0F18',
+      badgeBorder: '#EF4444',
+      cardBorder: '#EF4444',
+      labelAr: 'تحذير فني · حذر',
+      labelEn: 'RISK WARNING',
+      oppAr: 'مخاطر كسر كاذب أو تشبع',
+      oppEn: 'False Breakout / High Risk Alert',
+      advAr: 'تجنب الدخول حالياً — راقب الحماية',
+      advEn: 'Hold Off — Protect Capital',
+    },
+  };
+
+  const cfg = defaultLabels[tier];
+  return {
+    tier,
+    emoji: cfg.emoji,
+    accent: cfg.accent,
+    secondaryAccent: cfg.secondaryAccent,
+    badgeBg: cfg.badgeBg,
+    badgeBorder: cfg.badgeBorder,
+    cardBorder: cfg.cardBorder,
+    labelAr: payload.importanceLabelAr || cfg.labelAr,
+    labelEn: payload.importanceLabelEn || cfg.labelEn,
+    opportunityGradeAr: payload.opportunityGradeAr || cfg.oppAr,
+    opportunityGradeEn: payload.opportunityGradeEn || cfg.oppEn,
+    adviceAr: payload.adviceAr || cfg.advAr,
+    adviceEn: payload.adviceEn || cfg.advEn,
+  };
+}
+
 function localizeAlertTypeAr(alertType: string): string {
   const upper = alertType.toUpperCase();
   if (upper.includes('IGNITION ENTRY')) return 'بداية انفجار وتوافق شامل';
@@ -114,8 +274,7 @@ function localizeAlertTypeAr(alertType: string): string {
 }
 
 function getStageColors(
-  alertType: string,
-  score: number,
+  payload: TelegramAlertPayload,
   displayLabel?: string
 ): {
   accent: string;
@@ -123,45 +282,12 @@ function getStageColors(
   badgeBorder: string;
   label: string;
 } {
-  const upper = alertType.toUpperCase();
-  const label = displayLabel || alertType;
-  if (upper.includes('FAILED') || upper.includes('OVEREXTENDED')) {
-    return {
-      accent: '#EF4444',
-      badgeBg: '#251018',
-      badgeBorder: '#EF4444',
-      label,
-    };
-  }
-  if (upper.includes('IGNITION') || upper.includes('EXPLODING') || upper.includes('BREAKOUT CONFIRMED')) {
-    return {
-      accent: '#10B981',
-      badgeBg: '#0D2621',
-      badgeBorder: '#10B981',
-      label,
-    };
-  }
-  if (upper.includes('PRE-BREAKOUT') || upper.includes('PRE-IGNITION') || upper.includes('EARLY') || upper.includes('PRE-PUMP') || upper.includes('UNUSUAL VOLUME')) {
-    return {
-      accent: '#38BDF8',
-      badgeBg: '#0E1F3A',
-      badgeBorder: '#38BDF8',
-      label,
-    };
-  }
-  if (score >= 80) {
-    return {
-      accent: '#10B981',
-      badgeBg: '#0D2621',
-      badgeBorder: '#10B981',
-      label,
-    };
-  }
+  const meta = resolveTelegramImportanceMeta(payload);
   return {
-    accent: '#F0B90B',
-    badgeBg: '#27200D',
-    badgeBorder: '#F0B90B',
-    label,
+    accent: meta.accent,
+    badgeBg: meta.badgeBg,
+    badgeBorder: meta.badgeBorder,
+    label: displayLabel || payload.alertType,
   };
 }
 
@@ -246,7 +372,8 @@ export function renderTelegramSignalCardSvg(
   const displayStageLabel = useArabic
     ? payload.alertTypeAr || localizeAlertTypeAr(payload.alertType)
     : payload.alertType;
-  const stage = getStageColors(payload.alertType, payload.score, displayStageLabel);
+  const impMeta = resolveTelegramImportanceMeta(payload);
+  const stage = getStageColors(payload, displayStageLabel);
 
   const baseAsset = payload.symbol.endsWith('USDT')
     ? payload.symbol.slice(0, -4)
@@ -596,18 +723,26 @@ export function renderTelegramSignalCardSvg(
       const colIdx = idx % 3;
       const rowIdx = Math.floor(idx / 3);
       const cellW = 132;
-      const cellH = 44;
+      const cellH = 42;
       const mx = RX + 14 + colIdx * (cellW + 8);
-      const my = 310 + rowIdx * (cellH + 7);
+      const my = 304 + rowIdx * (cellH + 6);
       return [
         `<rect x="${mx}" y="${my}" width="${cellW}" height="${cellH}" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>`,
-        `<text x="${mx + 9}" y="${my + 16}" fill="#64748B" font-size="9.5" font-weight="600" font-family="${uiFont}">${escXml(m.label)}</text>`,
-        `<text x="${mx + 9}" y="${my + 35}" fill="${m.col}" font-size="13.5" font-weight="700" font-family="${monoFont}">${escXml(m.val)}</text>`,
+        `<text x="${mx + 9}" y="${my + 15}" fill="#64748B" font-size="9.5" font-weight="600" font-family="${uiFont}">${escXml(m.label)}</text>`,
+        `<text x="${mx + 9}" y="${my + 33}" fill="${m.col}" font-size="13" font-weight="700" font-family="${monoFont}">${escXml(m.val)}</text>`,
       ].join('');
     })
     .join('');
 
-  // 8-Strategy Confluence Bars
+  // Opportunity Intelligence & Beginner Advice Banner inside Right Panel (y = 400..440)
+  const oppGradeLabel = useArabic ? impMeta.opportunityGradeAr : impMeta.opportunityGradeEn;
+  const adviceBannerLabel = useArabic ? impMeta.adviceAr : impMeta.adviceEn;
+  const liqLabel = payload.quoteVolumeUsd ? fmtCompactUsdCard(payload.quoteVolumeUsd) : '';
+  const windowBannerLabel = useArabic
+    ? payload.entryWindowTextAr || `${tfUpper} قيد الرصد`
+    : payload.entryWindowTextEn || `${tfUpper} Live Window`;
+
+  // 8-Strategy Confluence Bars (tiered color coding by strategy score)
   const votes = normalizeStrategyVotes(payload);
   const votesSvgs = votes
     .map((v, idx) => {
@@ -615,16 +750,22 @@ export function renderTelegramSignalCardSvg(
       const rowIdx = Math.floor(idx / 2);
       const boxW = 198;
       const vx = RX + 14 + colIdx * (boxW + 14);
-      const vy = 456 + rowIdx * 36;
+      const vy = 481 + rowIdx * 34;
       const fillW = Math.max(2, Math.min(boxW, (v.score / 100) * boxW));
       const barCol =
-        v.score >= 65 ? '#10B981' : v.score >= 45 ? '#F0B90B' : '#475569';
+        v.score >= 75
+          ? '#10B981'
+          : v.score >= 60
+            ? '#38BDF8'
+            : v.score >= 45
+              ? '#F0B90B'
+              : '#475569';
       const voteName = useArabic && v.labelAr ? v.labelAr : v.labelEn;
       return [
         `<text x="${vx}" y="${vy}" fill="#CBD5E1" font-size="10.5" font-weight="600" font-family="${uiFont}">${escXml(voteName.slice(0, 16))}</text>`,
         `<text x="${vx + boxW}" y="${vy}" text-anchor="end" fill="${barCol}" font-size="10.5" font-weight="700" font-family="${monoFont}">${Math.round(v.score)}</text>`,
-        `<rect x="${vx}" y="${vy + 6}" width="${boxW}" height="6" rx="3" fill="#0F182A"/>`,
-        `<rect x="${vx}" y="${vy + 6}" width="${fillW.toFixed(1)}" height="6" rx="3" fill="${barCol}"/>`,
+        `<rect x="${vx}" y="${vy + 5}" width="${boxW}" height="6" rx="3" fill="#0F182A"/>`,
+        `<rect x="${vx}" y="${vy + 5}" width="${fillW.toFixed(1)}" height="6" rx="3" fill="${barCol}"/>`,
       ].join('');
     })
     .join('');
@@ -661,27 +802,35 @@ export function renderTelegramSignalCardSvg(
     .filter(Boolean)
     .join(' · ');
 
+  const importanceTagText = useArabic ? impMeta.labelAr : impMeta.labelEn;
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <!-- Background Canvas -->
   <rect width="${W}" height="${H}" fill="${pal.bg}"/>
+  <!-- Outer Importance Accent Frame -->
+  <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="14" fill="none" stroke="${impMeta.cardBorder}" stroke-opacity="0.35" stroke-width="1.5"/>
 
   <!-- Top Institutional Header Bar -->
-  <rect x="24" y="14" width="${W - 48}" height="78" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="42" y="34" fill="${pal.brandAccent}" font-size="10.5" font-weight="700" letter-spacing="1" font-family="${uiFont}">${escXml(headerBrand)}</text>
+  <rect x="24" y="14" width="${W - 48}" height="78" rx="10" fill="${pal.cardBg}" stroke="${impMeta.cardBorder}" stroke-opacity="0.6" stroke-width="1.2"/>
+  <rect x="24" y="14" width="${W - 48}" height="4" rx="2" fill="${impMeta.accent}"/>
+  <text x="42" y="34" fill="${impMeta.secondaryAccent}" font-size="10.5" font-weight="700" letter-spacing="1" font-family="${uiFont}">${escXml(headerBrand)}</text>
 
   <!-- Clear Coin Name Badge -->
-  <text x="42" y="70" fill="#FFFFFF" font-size="28" font-weight="900" font-family="${monoFont}">${escXml(baseAsset)}<tspan fill="${pal.brandAccent}" font-size="17" font-weight="700">${quoteAsset ? ` / ${quoteAsset}` : ''}</tspan></text>
+  <text x="42" y="70" fill="#FFFFFF" font-size="27" font-weight="900" font-family="${monoFont}">${escXml(baseAsset)}<tspan fill="${pal.brandAccent}" font-size="16" font-weight="700">${quoteAsset ? ` / ${quoteAsset}` : ''}</tspan></text>
 
-  <!-- Timeframe & Arabic Alert Stage Tags -->
-  <rect x="258" y="42" width="52" height="30" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="284" y="61" text-anchor="middle" fill="#E2E8F0" font-size="12.5" font-weight="800" font-family="${monoFont}">${escXml(tfUpper)}</text>
+  <!-- Timeframe, Alert Stage & Importance Tier Tags -->
+  <rect x="242" y="44" width="48" height="28" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>
+  <text x="266" y="62" text-anchor="middle" fill="#E2E8F0" font-size="12" font-weight="800" font-family="${monoFont}">${escXml(tfUpper)}</text>
 
-  <rect x="318" y="42" width="230" height="30" rx="6" fill="${stage.badgeBg}" stroke="${stage.badgeBorder}" stroke-width="1.1"/>
-  <text x="433" y="61" text-anchor="middle" fill="${stage.accent}" font-size="11.5" font-weight="700" font-family="${uiFont}">${escXml(stage.label.slice(0, 28))}</text>
+  <rect x="296" y="44" width="184" height="28" rx="6" fill="${stage.badgeBg}" stroke="${stage.badgeBorder}" stroke-width="1.1"/>
+  <text x="388" y="62" text-anchor="middle" fill="${stage.accent}" font-size="11" font-weight="700" font-family="${uiFont}">${escXml(stage.label.slice(0, 22))}</text>
+
+  <rect x="486" y="44" width="144" height="28" rx="6" fill="${impMeta.badgeBg}" stroke="${impMeta.secondaryAccent}" stroke-width="1"/>
+  <text x="558" y="62" text-anchor="middle" fill="${impMeta.secondaryAccent}" font-size="10.5" font-weight="800" font-family="${uiFont}">${escXml(importanceTagText.slice(0, 20))}</text>
 
   <!-- Live Price -->
-  <text x="748" y="36" text-anchor="end" fill="#64748B" font-size="10" font-weight="600" font-family="${uiFont}">${useArabic ? 'السعر المباشر' : 'LIVE SPOT PRICE'}</text>
-  <text x="748" y="69" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="800" font-family="${monoFont}">${escXml(fmtUsd(payload.price))}</text>
+  <text x="752" y="36" text-anchor="end" fill="#64748B" font-size="10" font-weight="600" font-family="${uiFont}">${useArabic ? 'السعر المباشر' : 'LIVE SPOT PRICE'}</text>
+  <text x="752" y="69" text-anchor="end" fill="#FFFFFF" font-size="21" font-weight="800" font-family="${monoFont}">${escXml(fmtUsd(payload.price))}</text>
 
   <!-- LARGE Distinctive Percentage Highlight Box -->
   <rect x="766" y="21" width="186" height="62" rx="9" fill="${chgBg}" stroke="${chgBorder}" stroke-width="1.5"/>
@@ -689,9 +838,9 @@ export function renderTelegramSignalCardSvg(
   <text x="859" y="70" text-anchor="middle" fill="${chgColor}" font-size="26" font-weight="900" font-family="${monoFont}">${escXml(chgStr)}</text>
 
   <!-- Score & Reliability Box -->
-  <rect x="964" y="21" width="196" height="62" rx="9" fill="${pal.innerBg}" stroke="${stage.accent}" stroke-width="1.4"/>
+  <rect x="964" y="21" width="196" height="62" rx="9" fill="${pal.innerBg}" stroke="${impMeta.accent}" stroke-width="1.5"/>
   <text x="1062" y="38" text-anchor="middle" fill="#94A3B8" font-size="10" font-weight="700" font-family="${uiFont}">${useArabic ? 'الدرجة · الاعتمادية' : 'SCORE · RELIABILITY'}</text>
-  <text x="1062" y="69" text-anchor="middle" fill="${stage.accent}" font-size="22" font-weight="900" font-family="${monoFont}">${payload.score}<tspan fill="#64748B" font-size="12">/100</tspan>${payload.reliabilityScore !== undefined ? `<tspan fill="#38BDF8" font-size="16" font-weight="800"> · ${payload.reliabilityScore}%</tspan>` : ''}</text>
+  <text x="1062" y="69" text-anchor="middle" fill="${impMeta.accent}" font-size="22" font-weight="900" font-family="${monoFont}">${payload.score}<tspan fill="#64748B" font-size="12">/100</tspan>${payload.reliabilityScore !== undefined ? `<tspan fill="#38BDF8" font-size="16" font-weight="800"> · ${payload.reliabilityScore}%</tspan>` : ''}</text>
 
   <!-- Left Candlestick Chart Panel -->
   <rect x="${CX}" y="${CY}" width="${CW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
@@ -721,25 +870,31 @@ export function renderTelegramSignalCardSvg(
   ${candleSvgs.join('')}
   ${showLevels ? levelSvgs : ''}
 
-  <!-- Right Panel: Trade Levels & Telemetry & Strategy Confluence -->
-  <rect x="${RX}" y="${CY}" width="${RW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
+  <!-- Right Panel: Trade Levels, Opportunity Intelligence & 8-Strategy Confluence -->
+  <rect x="${RX}" y="${CY}" width="${RW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${impMeta.cardBorder}" stroke-opacity="0.5" stroke-width="1"/>
   <text x="${RX + 14}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="${uiFont}">${showLevels ? (useArabic ? `المستويات والأهداف (${tpRangeTag})` : `ATR LEVELS (${tpRangeTag})`) : (useArabic ? 'ملخص السعر' : 'PRICE SNAPSHOT')}</text>
-  <text x="${RX + RW - 14}" y="${CY + 24}" text-anchor="end" fill="#10B981" font-size="10.5" font-weight="700" font-family="${uiFont}">${escXml(rightTopTag)}</text>
+  <text x="${RX + RW - 14}" y="${CY + 24}" text-anchor="end" fill="${impMeta.accent}" font-size="10.5" font-weight="700" font-family="${uiFont}">${escXml(rightTopTag)}</text>
 
   ${ticketSvgs}
 
-  <line x1="${RX + 14}" y1="298" x2="${RX + RW - 14}" y2="298" stroke="${pal.border}" stroke-width="1"/>
+  <line x1="${RX + 14}" y1="297" x2="${RX + RW - 14}" y2="297" stroke="${pal.border}" stroke-width="1"/>
   ${showIndicators ? metricsSvgs : `<text x="${RX + 14}" y="355" fill="#64748B" font-size="11.5" font-family="${uiFont}">${useArabic ? 'المؤشرات مخفية حسب الإعداد' : 'Indicator telemetry hidden by user format preset'}</text>`}
 
-  <line x1="${RX + 14}" y1="418" x2="${RX + RW - 14}" y2="418" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${RX + 14}" y="437" fill="#E2E8F0" font-size="11" font-weight="700" font-family="${uiFont}">${useArabic ? 'توافق 8 استراتيجيات · 8-ENGINE CONFLUENCE MATRIX' : '8-ENGINE CONFLUENCE MATRIX'}</text>
-  <text x="${RX + RW - 14}" y="437" text-anchor="end" fill="#10B981" font-size="11" font-weight="700" font-family="${monoFont}">${escXml(alignedLabel)}</text>
+  <!-- Opportunity Intelligence & Decision Advice Strip -->
+  <rect x="${RX + 14}" y="401" width="${RW - 28}" height="40" rx="6" fill="${impMeta.badgeBg}" stroke="${impMeta.accent}" stroke-opacity="0.65" stroke-width="1"/>
+  <text x="${RX + 24}" y="417" fill="${impMeta.accent}" font-size="10.5" font-weight="800" font-family="${uiFont}">${escXml((useArabic ? `مركز الفرص: ${oppGradeLabel}` : `OPPORTUNITY INTEL: ${oppGradeLabel}`).slice(0, 38))}${liqLabel ? ` · ${escXml(liqLabel)}` : ''}</text>
+  <text x="${RX + 24}" y="433" fill="#E2E8F0" font-size="10" font-weight="700" font-family="${uiFont}">${escXml(adviceBannerLabel.slice(0, 36))}</text>
+  <text x="${RX + RW - 22}" y="433" text-anchor="end" fill="${impMeta.secondaryAccent}" font-size="9.5" font-weight="700" font-family="${monoFont}">${escXml(windowBannerLabel.slice(0, 26))}</text>
 
-  ${showConfluence ? votesSvgs : `<text x="${RX + 14}" y="476" fill="#64748B" font-size="11.5" font-family="${uiFont}">${useArabic ? 'مصفوفة الاستراتيجيات مخفية' : 'Strategy confluence matrix hidden by format preset'}</text>`}
+  <line x1="${RX + 14}" y1="448" x2="${RX + RW - 14}" y2="448" stroke="${pal.border}" stroke-width="1"/>
+  <text x="${RX + 14}" y="464" fill="#E2E8F0" font-size="11" font-weight="700" font-family="${uiFont}">${useArabic ? 'توافق 8 استراتيجيات · 8-ENGINE CONFLUENCE MATRIX' : '8-ENGINE CONFLUENCE MATRIX'}</text>
+  <text x="${RX + RW - 14}" y="464" text-anchor="end" fill="${impMeta.accent}" font-size="11" font-weight="700" font-family="${monoFont}">${escXml(alignedLabel)}</text>
+
+  ${showConfluence ? votesSvgs : `<text x="${RX + 14}" y="500" fill="#64748B" font-size="11.5" font-family="${uiFont}">${useArabic ? 'مصفوفة الاستراتيجيات مخفية' : 'Strategy confluence matrix hidden by format preset'}</text>`}
 
   <!-- Bottom Analytical Footer Strip -->
   <rect x="24" y="632" width="${W - 48}" height="30" rx="6" fill="${pal.footerBg}" stroke="${pal.grid}" stroke-width="1"/>
-  <text x="38" y="651" fill="#CBD5E1" font-size="11" font-family="${uiFont}"><tspan fill="${pal.brandAccent}" font-weight="700">${useArabic ? 'الإشارة:' : 'SIGNAL:'}</tspan> ${escXml(reasonLine)}</text>
+  <text x="38" y="651" fill="#CBD5E1" font-size="11" font-family="${uiFont}"><tspan fill="${impMeta.accent}" font-weight="700">${useArabic ? 'الإشارة:' : 'SIGNAL:'}</tspan> ${escXml(reasonLine)}</text>
   <text x="${W - 38}" y="651" text-anchor="end" fill="#64748B" font-size="10.5" font-family="${monoFont}">${escXml(timeUtc)} · ${escXml(footerNote)}</text>
 </svg>`;
 }

@@ -46,8 +46,9 @@ interface OpportunityIntelligenceViewProps {
   onRunScan: () => void;
   onStopScan: () => void;
   onOpenChart: (symbol: string, tf?: Timeframe) => void;
-  onOpenPaperTrade: (coin: UnifiedScanResult) => void;
+  onOpenPaperTrade?: (coin: UnifiedScanResult) => void;
   onToggleWatchlist: (symbol: string) => void;
+  readOnly?: boolean;
 }
 
 export const OpportunityIntelligenceView: React.FC<OpportunityIntelligenceViewProps> = ({
@@ -61,6 +62,7 @@ export const OpportunityIntelligenceView: React.FC<OpportunityIntelligenceViewPr
   onOpenChart,
   onOpenPaperTrade,
   onToggleWatchlist,
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [searchQuery, setSearchQuery] = useState('');
@@ -138,24 +140,26 @@ export const OpportunityIntelligenceView: React.FC<OpportunityIntelligenceViewPr
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {progress.running ? (
-            <button
-              type="button"
-              onClick={onStopScan}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 text-xs font-semibold whitespace-nowrap"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>{isAr ? 'إيقاف الفحص' : 'Stop Scan'}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onRunScan}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold whitespace-nowrap transition-colors"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>{isAr ? 'بدء الفحص الشامل' : 'Start Full Scan'}</span>
-            </button>
+          {!readOnly && (
+            progress.running ? (
+              <button
+                type="button"
+                onClick={onStopScan}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 text-xs font-semibold whitespace-nowrap"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>{isAr ? 'إيقاف الفحص' : 'Stop Scan'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRunScan}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold whitespace-nowrap transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{isAr ? 'بدء الفحص الشامل' : 'Start Full Scan'}</span>
+              </button>
+            )
           )}
 
           <div className="flex items-center gap-1 bg-[#0B1220] border border-[#1E293B] rounded-lg p-1">
@@ -425,13 +429,15 @@ export const OpportunityIntelligenceView: React.FC<OpportunityIntelligenceViewPr
                       <LineChart className="w-3.5 h-3.5" />
                       <span>{isAr ? 'الشارت' : 'Chart'}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPaperTrade(coin)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-                    >
-                      <span>{isAr ? 'تجربة Spot' : 'Spot Trade'}</span>
-                    </button>
+                    {!readOnly && onOpenPaperTrade && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPaperTrade(coin)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        <span>{isAr ? 'تجربة Spot' : 'Spot Trade'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>
@@ -481,13 +487,15 @@ export const OpportunityIntelligenceView: React.FC<OpportunityIntelligenceViewPr
                         >
                           {isAr ? 'شارت' : 'Chart'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenPaperTrade(coin)}
-                          className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 font-bold"
-                        >
-                          {isAr ? 'تداول' : 'Trade'}
-                        </button>
+                        {!readOnly && onOpenPaperTrade && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPaperTrade(coin)}
+                            className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 font-bold"
+                          >
+                            {isAr ? 'تداول' : 'Trade'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

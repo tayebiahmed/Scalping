@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BarChart2,
+  BarChart3,
   Bell,
   Clock,
   ExternalLink,
@@ -35,7 +36,7 @@ import type {
   SignalLifecycleStatus,
 } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
-import { formatCompactUsd, formatDateTime, formatPct, formatPrice } from '../../utils/format.ts';
+import { formatCompactUsd, formatDateTime, formatPct, formatPrice, formatTime, getCandleRemainingInfo, getSignalElapsedInfo } from '../../utils/format.ts';
 import { evaluateAnalysisAdvice } from '../../engine/scalpingAuto.ts';
 
 interface MemberPortalViewProps {
@@ -495,6 +496,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   const [liveTicks, setLiveTicks] = useState<
     Record<string, { currentPrice: number; priceChangePercent?: number | null; updatedAt: number }>
   >({});
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (previewConfig) {
@@ -1120,9 +1126,22 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1 text-[11px] text-slate-400 font-mono">
-            <Clock className="w-3.5 h-3.5" />
-            <span>{formatRelativeAge(sig.publishedAt || sig.detectedAt, isAr)}</span>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+            <span className="inline-flex items-center gap-1 text-slate-300">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>
+                {isAr ? 'وقت الصفقة:' : 'Time:'} {formatTime(sig.publishedAt || sig.detectedAt, lang)} ({getSignalElapsedInfo(sig.publishedAt || sig.detectedAt, nowMs, lang).text})
+              </span>
+            </span>
+            <span className="text-slate-600">·</span>
+            {(() => {
+              const candleRem = getCandleRemainingInfo(sig.timeframe, nowMs, lang);
+              return (
+                <span className={candleRem.closingSoon ? 'text-[#F0B90B] font-bold' : 'text-[#10B981] font-bold'}>
+                  {candleRem.text} ({sig.timeframe})
+                </span>
+              );
+            })()}
           </div>
         </div>
 
@@ -1251,14 +1270,24 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
           )}
 
           {user.role === 'admin' && !isPreview && onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('/admin/users')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('/admin/strategy-intelligence')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-[#0F9D78]/60 bg-[#0F9D78]/15 text-[#38D6C5] hover:bg-[#0F9D78]/25 whitespace-nowrap shrink-0 shadow-sm"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/admin/users')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-[#38D6C5]/20 whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
+              </button>
+            </>
           )}
 
           {!isPreview && (
@@ -1885,6 +1914,53 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 </section>
               )}
 
+              {/* Beginner Guidance & Top Opportunities Advisor */}
+              {isAr && (
+                <section className="rounded-2xl bg-[#08131D] border border-[#1B3547] p-5 space-y-4 shadow-[0_10px_30px_rgba(0,0,0,0.4)]">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center font-bold text-lg shrink-0">
+                      💡
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-white">دليل المبتدئ السريع: كيف تدخل، كم تدخل، ومتى تنتظر؟</h2>
+                      <p className="text-xs text-slate-400">إرشادات مفصلة خطوة بخطوة لتداول فوري (Spot) آمن وموثوق</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="p-4 rounded-xl bg-[#040B12] border border-[#162D3D] space-y-2">
+                      <div className="font-bold text-emerald-300 flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-mono text-[11px]">1</span>
+                        <span>ادخل الآن (فرصة ممتازة)</span>
+                      </div>
+                      <p className="text-slate-300 leading-relaxed text-[11px]">
+                        عندما تكون الدرجة 85+ وتوافق السيولة عالياً (Unusual Volume)، فهذا يعني أن الزخم صاعد ومؤكد. يمكنك الدخول الفوري بسعر السوق.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[#040B12] border border-[#162D3D] space-y-2">
+                      <div className="font-bold text-amber-300 flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center font-mono text-[11px]">2</span>
+                        <span>كم تدخل؟ (إدارة رأس المال)</span>
+                      </div>
+                      <p className="text-slate-300 leading-relaxed text-[11px]">
+                        لا تخاطر بكامل رأس مالك! استثمر من 5% إلى 10% كحد أقصى من رصيد محفظتك لكل صفقة Spot لضمان حماية رأس المال.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[#040B12] border border-[#162D3D] space-y-2">
+                      <div className="font-bold text-sky-300 flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-300 flex items-center justify-center font-mono text-[11px]">3</span>
+                        <span>انتظر قليلاً (تريث)</span>
+                      </div>
+                      <p className="text-slate-300 leading-relaxed text-[11px]">
+                        إذا لاحظت أن مؤشر RSI أعلى من 70 أو أن السعر يختبر مقاومة قوية، انتظر قليلاً لحين هدوء السعر واختباره لمنطقة الدعم.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {/* Segmented Quick Filter Tabs & Search Strip */}
               {isSectionShown('filters_bar') && (
                 <section className="space-y-2.5">
@@ -2306,9 +2382,14 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-3">
-                  <span className={`text-[10px] font-bold px-2.5 py-1 rounded-md border ${stage.cls}`}>
-                    {stage.tag}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-[10px] font-bold px-2.5 py-1 rounded-md border ${stage.cls}`}>
+                      {stage.tag}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums text-emerald-300">
+                      {getCandleRemainingInfo(sig.timeframe, nowMs, lang).text}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {

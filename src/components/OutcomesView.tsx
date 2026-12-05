@@ -27,6 +27,7 @@ interface OutcomesViewProps {
   onClearHistory: () => Promise<void>;
   onOpenChart: (symbol: string, tf?: Timeframe) => void;
   onOpenAnalyst: (symbol: string, tf?: Timeframe) => void;
+  readOnly?: boolean;
 }
 
 export const OutcomesView: React.FC<OutcomesViewProps> = ({
@@ -37,6 +38,7 @@ export const OutcomesView: React.FC<OutcomesViewProps> = ({
   onClearHistory,
   onOpenChart,
   onOpenAnalyst,
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [sourceFilter, setSourceFilter] = useState<'all' | 'telegram' | 'scanner'>('all');
@@ -135,7 +137,7 @@ export const OutcomesView: React.FC<OutcomesViewProps> = ({
             <RefreshCw className="w-3.5 h-3.5 text-[#3B82F6]" />
             <span>{isAr ? 'تحديث الأداء' : 'Refresh'}</span>
           </button>
-          {outcomes.length > 0 && (
+          {!readOnly && outcomes.length > 0 && (
             <button
               type="button"
               disabled={clearing}

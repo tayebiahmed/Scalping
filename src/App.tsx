@@ -3,6 +3,8 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  BrainCircuit,
+  Clock,
   Compass,
   ExternalLink,
   Flame,
@@ -52,6 +54,7 @@ import {
   type PumpInvestTab,
 } from './components/PumpAndInvestView.tsx';
 import { PreExplosionRadarView } from './components/PreExplosionRadarView.tsx';
+import { QuantIntelligenceView } from './components/QuantIntelligenceView.tsx';
 import { RankingTable } from './components/RankingTable.tsx';
 import { SettingsAndHealthView } from './components/SettingsAndHealthView.tsx';
 import { ImportanceLegend, SetupImportanceIcon } from './components/SetupImportanceIcon.tsx';
@@ -62,6 +65,8 @@ import {
   AdminConsoleShell,
   type AdminConsolePageId,
 } from './components/platform/AdminConsoleShell.tsx';
+import { StrategyIntelligenceCenterView } from './components/strategy-intelligence/StrategyIntelligenceCenterView.tsx';
+import { StrategyIntelligenceStandalonePage } from './components/strategy-intelligence/StrategyIntelligenceStandalonePage.tsx';
 import { LoginView } from './components/platform/LoginView.tsx';
 import { MemberPortalView } from './components/platform/MemberPortalView.tsx';
 import {
@@ -69,7 +74,11 @@ import {
   runClientScan,
   safeFetchJson,
 } from './engine/binanceClient.ts';
-import { platformApi, type AuthSessionState } from './engine/platformClient.ts';
+import {
+  getMemorySessionToken,
+  platformApi,
+  type AuthSessionState,
+} from './engine/platformClient.ts';
 import type { PlatformUser } from './engine/platformTypes.ts';
 import { createDefaultSettings } from './engine/defaultSettings.ts';
 import { computeTrackedOutcomeStats } from './engine/outcomes.ts';
@@ -80,7 +89,10 @@ import {
   isPaperPositionOpen,
   openPaperPosition,
 } from './engine/paperTrading.ts';
-import { compareSignalsDescending, getSetupGlowTier } from './engine/scoring.ts';
+import { evaluateAnalysisAdvice } from './engine/scalpingAuto.ts';
+import { compareByEntryProximity, compareSignalsDescending, getSetupGlowTier } from './engine/scoring.ts';
+import { computeEntryProximity, computeSignalLadderState } from './engine/strategies.ts';
+import { useBinanceLiveStream, type LiveStreamTickUpdate } from './hooks/useBinanceLiveStream.ts';
 import type {
   AlertLogEntry,
   BtcRegimeSnapshot,
@@ -104,11 +116,15 @@ import {
   formatDateTime,
   formatPct,
   formatPrice,
+  getCandleRemainingInfo,
+  getSignalElapsedInfo,
 } from './utils/format.ts';
 
 type PageId =
   | 'dashboard'
+  | 'quantIntel'
   | 'opportunityIntel'
+  | 'strategyIntel'
   | 'preExplosionRadar'
   | 'paperPortfolio'
   | 'pumpInvest'
@@ -144,7 +160,13 @@ function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
   if (pathname === '/admin/markets') return 'adminMarkets';
   if (pathname === '/admin/signals') return 'adminSignals';
   if (pathname === '/admin/member-page') return 'adminMemberPage';
-  if (pathname === '/admin/strategy-intelligence') return 'adminStrategyIntel';
+  if (
+    pathname === '/admin/strategy-intelligence' ||
+    pathname === '/strategy-intelligence' ||
+    pathname === '/admin/strategy-intel'
+  ) {
+    return 'adminStrategyIntel';
+  }
   if (pathname === '/admin/paper-trading') return 'adminPaperTrading';
   if (pathname === '/admin/demo') return 'adminDemo';
   if (pathname === '/admin/audit') return 'adminAudit';
@@ -154,7 +176,11 @@ function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
 }
 
 function isAdminConsolePath(pathname: string): boolean {
-  return pathname === '/admin' || pathname.startsWith('/admin/');
+  return (
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/strategy-intelligence'
+  );
 }
 
 interface ProgressSnapshot {
@@ -287,10 +313,16 @@ export default function App() {
     lastCompletedAt: null,
     lastError: null,
   });
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>('BTCUSDT');
   const [inspectedSymbol, setInspectedSymbol] = useState<string | null>(null);
   const [analystSymbol, setAnalystSymbol] = useState<string>('BTCUSDT');
+  const [quantSymbol, setQuantSymbol] = useState<string | null>(null);
   const [chartTimeframe, setChartTimeframe] = useState<Timeframe>('1h');
   const [activeStrategyTab, setActiveStrategyTab] = useState<
     StrategyId | 'all' | 'watchlist'
@@ -299,7 +331,7 @@ export default function App() {
     'all' | 'verified' | 'elite'
   >('all');
   const [cardsSort, setCardsSort] = useState<
-    'reliability' | 'totalScore' | 'ignition' | 'volume'
+    'reliability' | 'proximity' | 'totalScore' | 'ignition' | 'volume'
   >('reliability');
   const [cardSearch, setCardSearch] = useState('');
   const [visibleCardsCount, setVisibleCardsCount] = useState(300);
@@ -321,10 +353,137 @@ export default function App() {
   const seenAlertIdsRef = useRef<Set<string> | null>(null);
   // Ignore late polling responses so an older snapshot cannot overwrite newer paper trades.
   const fetchRequestIdRef = useRef(0);
+  const liveTicksRef = useRef<Map<string, LiveStreamTickUpdate>>(new Map());
 
-  const lang: Language = settings?.language || 'ar';
+  const applyLiveTicksToResults = useCallback((list: UnifiedScanResult[]): UnifiedScanResult[] => {
+    const map = liveTicksRef.current;
+    if (map.size === 0 || list.length === 0) return list;
+    let anyUpdated = false;
+    const next = list.map((r) => {
+      const tk = map.get(r.symbol);
+      if (!tk || tk.updatedAt < r.updatedAt) return r;
+      const priceChanged = tk.price > 0 && tk.price !== r.price;
+      const bookChanged =
+        (tk.bestBid !== undefined && tk.bestBid !== r.ignition.bestBid) ||
+        (tk.bestAsk !== undefined && tk.bestAsk !== r.ignition.bestAsk) ||
+        (tk.spreadPct !== undefined && tk.spreadPct !== r.ignition.spreadPct);
+      if (!priceChanged && !bookChanged && tk.updatedAt <= r.updatedAt) return r;
+      anyUpdated = true;
+      const livePrice = tk.price > 0 ? tk.price : r.price;
+      const prox = computeEntryProximity(livePrice, r.referenceLevels.entryPrice);
+      const ladder = computeSignalLadderState(livePrice, r.referenceLevels);
+      return {
+        ...r,
+        price: livePrice,
+        priceChangePercent: tk.priceChangePercent ?? r.priceChangePercent,
+        quoteVolume: tk.quoteVolume ?? r.quoteVolume,
+        updatedAt: Math.max(r.updatedAt, tk.updatedAt),
+        ignition: {
+          ...r.ignition,
+          ...prox,
+          ...ladder,
+          spreadPct: tk.spreadPct ?? r.ignition.spreadPct,
+          orderbookBuyPct: tk.orderbookBuyPct ?? r.ignition.orderbookBuyPct,
+          bestBid: tk.bestBid ?? r.ignition.bestBid,
+          bestAsk: tk.bestAsk ?? r.ignition.bestAsk,
+        },
+      };
+    });
+    return anyUpdated ? next : list;
+  }, []);
+
+  const mergeTickUpdates = useCallback(
+    (ticks: LiveStreamTickUpdate[]) => {
+      if (!Array.isArray(ticks) || ticks.length === 0) return;
+      const map = liveTicksRef.current;
+      let latestTs = 0;
+      let btcPrice: number | null = null;
+      let btcUpdatedAt = 0;
+
+      for (const tk of ticks) {
+        if (!tk || !tk.symbol || !Number.isFinite(tk.price) || tk.price <= 0) continue;
+        const prev = map.get(tk.symbol);
+        if (prev && tk.updatedAt < prev.updatedAt) continue;
+        const merged: LiveStreamTickUpdate = {
+          symbol: tk.symbol,
+          price: tk.price,
+          priceChangePercent: tk.priceChangePercent ?? prev?.priceChangePercent,
+          quoteVolume: tk.quoteVolume ?? prev?.quoteVolume,
+          bestBid: tk.bestBid ?? prev?.bestBid,
+          bestAsk: tk.bestAsk ?? prev?.bestAsk,
+          spreadPct: tk.spreadPct ?? prev?.spreadPct,
+          orderbookBuyPct: tk.orderbookBuyPct ?? prev?.orderbookBuyPct,
+          updatedAt: tk.updatedAt,
+        };
+        map.set(tk.symbol, merged);
+        if (tk.updatedAt > latestTs) latestTs = tk.updatedAt;
+        if (tk.symbol === 'BTCUSDT') {
+          btcPrice = merged.price;
+          btcUpdatedAt = merged.updatedAt;
+        }
+      }
+
+      if (latestTs > 0) setLastLiveTickAt(latestTs);
+      setResults((prev) => applyLiveTicksToResults(prev));
+      if (btcPrice !== null) {
+        setBtcRegime((prev) =>
+          prev && btcUpdatedAt >= (prev.updatedAt || 0)
+            ? { ...prev, btcPrice, updatedAt: btcUpdatedAt }
+            : prev
+        );
+      }
+    },
+    [applyLiveTicksToResults]
+  );
+
+  const isAdminActive = Boolean(
+    authSession?.authenticated && authSession.user?.role === 'admin'
+  );
+  const isMemberActive = Boolean(
+    authSession?.authenticated && authSession.user?.role === 'member'
+  );
+  const isDemoMode = Boolean(
+    (authSession?.authenticated && authSession.user?.role === 'demo') ||
+      pathname === '/demo'
+  );
+  const isMemberMode = Boolean(
+    !isDemoMode &&
+      (isMemberActive || pathname === '/members' || pathname.startsWith('/members/'))
+  );
+  const canReadScanner = isAdminActive || isMemberActive;
+
+  const [memberLang, setMemberLang] = useState<Language>(() => {
+    try {
+      return localStorage.getItem('scanner_member_language') === 'en' ? 'en' : 'ar';
+    } catch {
+      return 'ar';
+    }
+  });
+
+  const lang: Language = isMemberMode ? memberLang : settings?.language || 'ar';
   const dict = t(lang);
   const isAr = lang === 'ar';
+
+  useEffect(() => {
+    if (isMemberMode && page === 'paperPortfolio') {
+      setPage('dashboard');
+    }
+  }, [isMemberMode, page]);
+
+  useEffect(() => {
+    if (!isMemberMode) return;
+    try {
+      const saved = localStorage.getItem('scanner_member_watchlist');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setWatchlist(parsed);
+      } else {
+        setWatchlist([]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isMemberMode]);
 
   const navigatePath = useCallback((nextPath: string) => {
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
@@ -336,12 +495,24 @@ export default function App() {
   }, []);
 
   const selectScannerPage = useCallback((nextPage: PageId) => {
+    if (isMemberMode && nextPage === 'paperPortfolio') return;
+    if (nextPage === 'strategyIntel') {
+      navigatePath('/admin/strategy-intelligence');
+      return;
+    }
     setPage(nextPage);
+    if (isMemberMode) {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/members')) {
+        window.history.pushState(null, '', '/members');
+        setPathname('/members');
+      }
+      return;
+    }
     if (typeof window !== 'undefined' && window.location.pathname !== '/scanner') {
       window.history.pushState(null, '', '/scanner');
       setPathname('/scanner');
     }
-  }, []);
+  }, [isMemberMode, navigatePath]);
 
   const selectAdminConsolePage = useCallback((nextAdminPage: AdminConsolePageId) => {
     setAdminConsolePage(nextAdminPage);
@@ -406,10 +577,6 @@ export default function App() {
     };
   }, []);
 
-  const isAdminActive = Boolean(
-    authSession?.authenticated && authSession.user?.role === 'admin'
-  );
-
   const handleAuthenticated = useCallback(
     (user: PlatformUser, isDemoUser = false) => {
       setAuthSession((prev) => ({
@@ -423,6 +590,7 @@ export default function App() {
       if (user.role === 'demo' || isDemoUser) {
         navigatePath('/demo');
       } else if (user.role === 'member') {
+        setPage('dashboard');
         navigatePath('/members');
       } else {
         setPage('dashboard');
@@ -441,6 +609,11 @@ export default function App() {
       needsAdminSetup: false,
       demoEnabled: prev?.demoEnabled ?? true,
     }));
+    setPaperPortfolio(createInitialPaperPortfolio());
+    setBinanceSpotStatus(null);
+    setAutoPaperTradingStatus(null);
+    setAlerts([]);
+    setSignalHistory([]);
     navigatePath('/login');
   }, [navigatePath]);
 
@@ -511,6 +684,7 @@ export default function App() {
 
   const fetchAllData = useCallback(async () => {
     const requestId = ++fetchRequestIdRef.current;
+    const allowPrivateTrading = isAdminActive && !isMemberMode;
     try {
       const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes, binanceSpotRes] =
         await Promise.all([
@@ -534,16 +708,20 @@ export default function App() {
             outcomes: TrackedSignalRecord[];
             stats: TrackedOutcomeStats;
           }>('/api/outcomes', undefined, 4000),
-          safeFetchJson<{
-            ok: boolean;
-            portfolio: PaperPortfolioState;
-            stats: PaperPortfolioStats;
-            autoPaperTrading?: PaperAutoTradingStatus;
-          }>('/api/paper-portfolio', undefined, 4000),
-          safeFetchJson<{
-            ok: boolean;
-            status?: BinanceSpotStatus;
-          }>('/api/binance-spot/status', undefined, 4000),
+          allowPrivateTrading
+            ? safeFetchJson<{
+                ok: boolean;
+                portfolio: PaperPortfolioState;
+                stats: PaperPortfolioStats;
+                autoPaperTrading?: PaperAutoTradingStatus;
+              }>('/api/paper-portfolio', undefined, 4000)
+            : Promise.resolve(null),
+          allowPrivateTrading
+            ? safeFetchJson<{
+                ok: boolean;
+                status?: BinanceSpotStatus;
+              }>('/api/binance-spot/status', undefined, 4000)
+            : Promise.resolve(null),
         ]);
 
       // Polls can overlap; only the newest complete snapshot may update the UI.
@@ -551,23 +729,26 @@ export default function App() {
 
       if (settingsRes.ok && settingsRes.data?.settings) {
         setSettings(settingsRes.data.settings);
-        try {
-          localStorage.setItem(
-            'binance_scanner_settings',
-            JSON.stringify(settingsRes.data.settings)
-          );
-        } catch {
-          // ignore
+        if (!isMemberMode) {
+          try {
+            localStorage.setItem(
+              'binance_scanner_settings',
+              JSON.stringify(settingsRes.data.settings)
+            );
+          } catch {
+            // ignore
+          }
         }
       }
 
       if (scanRes.ok && scanRes.data) {
         if (Array.isArray(scanRes.data.results) && scanRes.data.results.length > 0) {
-          setResults(scanRes.data.results);
+          const mergedScanResults = applyLiveTicksToResults(scanRes.data.results);
+          setResults(mergedScanResults);
           try {
             localStorage.setItem(
               'binance_scanner_results',
-              JSON.stringify(scanRes.data.results.slice(0, 100))
+              JSON.stringify(mergedScanResults.slice(0, 100))
             );
           } catch {
             // ignore
@@ -576,7 +757,7 @@ export default function App() {
         if (scanRes.data.progress) {
           setProgress(scanRes.data.progress);
         }
-        if (Array.isArray(scanRes.data.watchlist)) {
+        if (Array.isArray(scanRes.data.watchlist) && !isMemberMode) {
           setWatchlist(scanRes.data.watchlist);
         }
         if (scanRes.data.btcRegime) {
@@ -598,7 +779,9 @@ export default function App() {
           }
         }
         if (diagRes.data.progress) setProgress(diagRes.data.progress);
-        if (diagRes.data.autoPaperTrading) setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
+        if (allowPrivateTrading && diagRes.data.autoPaperTrading) {
+          setAutoPaperTradingStatus(diagRes.data.autoPaperTrading);
+        }
       }
 
       if (alertsRes.ok && alertsRes.data) {
@@ -620,7 +803,7 @@ export default function App() {
         }
       }
 
-      if (paperRes.ok && paperRes.data?.portfolio) {
+      if (allowPrivateTrading && paperRes && paperRes.ok && paperRes.data?.portfolio) {
         const incoming = paperRes.data.portfolio as PaperPortfolioState;
         const previous = paperPortfolioRef.current;
         // Merge by stable position ID. Polling may return a partial/stale snapshot;
@@ -641,15 +824,16 @@ export default function App() {
         }
       }
 
-      if (binanceSpotRes.ok && binanceSpotRes.data?.status) {
+      if (allowPrivateTrading && binanceSpotRes && binanceSpotRes.ok && binanceSpotRes.data?.status) {
         setBinanceSpotStatus(binanceSpotRes.data.status);
       }
     } catch {
       // Handled by diagnostics display
     }
-  }, [selectedSymbol, processIncomingAlerts]);
+  }, [selectedSymbol, processIncomingAlerts, isAdminActive, isMemberMode]);
 
   const fetchBinanceSpotStatus = useCallback(async (forceRefresh = false) => {
+    if (!isAdminActive || isMemberMode) return;
     const res = await safeFetchJson<{ ok: boolean; status?: BinanceSpotStatus }>(
       `/api/binance-spot/status${forceRefresh ? '?refresh=1' : ''}`,
       undefined,
@@ -658,19 +842,23 @@ export default function App() {
     if (res.ok && res.data?.status) {
       setBinanceSpotStatus(res.data.status);
     }
-  }, []);
+  }, [isAdminActive, isMemberMode]);
 
   useEffect(() => {
-    if (!isAdminActive) return;
+    if (!canReadScanner) return;
     fetchAllData();
     const poll = setInterval(fetchAllData, 10_000);
     return () => clearInterval(poll);
-  }, [fetchAllData, isAdminActive]);
+  }, [fetchAllData, canReadScanner]);
 
-  // Real-time Server-Sent Events subscription for instant live price & ladder updates (Admin only)
+  // Real-time Server-Sent Events subscription for instant live price & ladder updates
   useEffect(() => {
-    if (!isAdminActive || typeof EventSource === 'undefined') return;
-    const es = new EventSource('/api/stream', { withCredentials: true });
+    if (!canReadScanner || typeof EventSource === 'undefined') return;
+    const memToken = getMemorySessionToken();
+    const streamUrl = memToken
+      ? `/api/stream?token=${encodeURIComponent(memToken)}`
+      : '/api/stream';
+    const es = new EventSource(streamUrl, { withCredentials: true });
 
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
@@ -700,36 +888,20 @@ export default function App() {
           progress?: ProgressSnapshot;
         };
         setSseConnected(true);
-        setLastLiveTickAt(data.ts || Date.now());
         if (data.progress) setProgress(data.progress);
         if (Array.isArray(data.ticks) && data.ticks.length > 0) {
-          const tickMap = new Map(data.ticks.map((tItem) => [tItem.symbol, tItem]));
-          setResults((prev) =>
-            prev.map((r) => {
-              const tk = tickMap.get(r.symbol);
-              if (!tk) return r;
-              return {
-                ...r,
-                price: tk.price,
-                priceChangePercent: tk.priceChangePercent,
-                quoteVolume: tk.quoteVolume,
-                updatedAt: tk.updatedAt,
-                ignition: {
-                  ...r.ignition,
-                  distanceToEntryPct: tk.distanceToEntryPct,
-                  entryProximityAr: tk.entryProximityAr,
-                  entryProximityEn: tk.entryProximityEn,
-                  ladderPhase: tk.ladderPhase,
-                  ladderLabelAr: tk.ladderLabelAr,
-                  ladderLabelEn: tk.ladderLabelEn,
-                  ladderProgressPct: tk.ladderProgressPct,
-                  spreadPct: tk.spreadPct,
-                  orderbookBuyPct: tk.orderbookBuyPct,
-                  bestBid: tk.bestBid ?? r.ignition.bestBid,
-                  bestAsk: tk.bestAsk ?? r.ignition.bestAsk,
-                },
-              };
-            })
+          mergeTickUpdates(
+            data.ticks.map((tk) => ({
+              symbol: tk.symbol,
+              price: tk.price,
+              priceChangePercent: tk.priceChangePercent,
+              quoteVolume: tk.quoteVolume,
+              bestBid: tk.bestBid,
+              bestAsk: tk.bestAsk,
+              spreadPct: tk.spreadPct ?? undefined,
+              orderbookBuyPct: tk.orderbookBuyPct ?? undefined,
+              updatedAt: tk.updatedAt || data.ts || Date.now(),
+            }))
           );
         }
       } catch {
@@ -745,7 +917,7 @@ export default function App() {
           alerts?: AlertLogEntry[];
           btcRegime?: BtcRegimeSnapshot | null;
         };
-        if (Array.isArray(data.results)) setResults(data.results);
+        if (Array.isArray(data.results)) setResults(applyLiveTicksToResults(data.results));
         if (data.progress) setProgress(data.progress);
         if (Array.isArray(data.alerts)) processIncomingAlerts(data.alerts);
         if (data.btcRegime) setBtcRegime(data.btcRegime);
@@ -772,6 +944,7 @@ export default function App() {
     });
 
     es.addEventListener('paper_update', (ev) => {
+      if (!isAdminActive || isMemberMode) return;
       try {
         const data = JSON.parse((ev as MessageEvent).data) as {
           portfolio?: PaperPortfolioState;
@@ -792,7 +965,37 @@ export default function App() {
       es.close();
       setSseConnected(false);
     };
-  }, [isAdminActive, processIncomingAlerts]);
+  }, [canReadScanner, isAdminActive, isMemberMode, processIncomingAlerts, mergeTickUpdates, applyLiveTicksToResults]);
+
+  const directStreamPrioritySymbols = useMemo(() => {
+    const openSyms = paperPortfolio.positions
+      .filter((p) => isPaperPositionOpen(p.status))
+      .map((p) => p.symbol);
+    const pinnedSym = paperPortfolio.config.pinnedScalpSymbol;
+    const topResultSyms = results.slice(0, 6).map((r) => r.symbol);
+    return [
+      'BTCUSDT',
+      selectedSymbol,
+      analystSymbol,
+      ...(inspectedSymbol ? [inspectedSymbol] : []),
+      ...(pinnedSym ? [pinnedSym] : []),
+      ...openSyms,
+      ...topResultSyms,
+    ];
+  }, [
+    paperPortfolio.positions,
+    paperPortfolio.config.pinnedScalpSymbol,
+    results,
+    selectedSymbol,
+    analystSymbol,
+    inspectedSymbol,
+  ]);
+
+  const { directWsConnected } = useBinanceLiveStream({
+    enabled: canReadScanner,
+    prioritySymbols: directStreamPrioritySymbols,
+    onTicksBatch: mergeTickUpdates,
+  });
 
   // 1-second clock for accurate auto-scan countdown
   useEffect(() => {
@@ -880,7 +1083,7 @@ export default function App() {
   // Auto-trigger first scan ONLY when active Admin console has no cached results
   const initialClientScanTriggeredRef = useRef(false);
   useEffect(() => {
-    if (!isAdminActive) return;
+    if (!isAdminActive || isMemberMode) return;
     const timer = setTimeout(() => {
       if (!initialClientScanTriggeredRef.current && results.length === 0 && !progress.running) {
         initialClientScanTriggeredRef.current = true;
@@ -888,15 +1091,17 @@ export default function App() {
       }
     }, 1200);
     return () => clearTimeout(timer);
-  }, [isAdminActive, results.length, progress.running]);
+  }, [isAdminActive, isMemberMode, results.length, progress.running]);
 
   const handleStopScan = async () => {
+    if (isMemberMode || !isAdminActive) return;
     setProgress((p) => ({ ...p, running: false }));
     await safeFetchJson('/api/scan/stop', { method: 'POST' }, 3000);
     await fetchAllData();
   };
 
   const handleUpdateSettings = async (patch: Partial<ScannerSettings>) => {
+    if (isMemberMode || !isAdminActive) return;
     const current = settings || createDefaultSettings();
     const updated: ScannerSettings = {
       ...current,
@@ -968,18 +1173,39 @@ export default function App() {
     return fallback;
   };
 
+  const handleToggleLanguage = () => {
+    const nextLang: Language = lang === 'ar' ? 'en' : 'ar';
+    if (isMemberMode) {
+      setMemberLang(nextLang);
+      try {
+        localStorage.setItem('scanner_member_language', nextLang);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (settings) {
+      void handleUpdateSettings({ language: nextLang });
+    }
+  };
+
   const handleToggleWatchlist = async (symbol: string) => {
     setWatchlist((prev) => {
       const next = prev.includes(symbol)
         ? prev.filter((s) => s !== symbol)
         : [...prev, symbol];
       try {
-        localStorage.setItem('binance_scanner_watchlist', JSON.stringify(next));
+        localStorage.setItem(
+          isMemberMode ? 'scanner_member_watchlist' : 'binance_scanner_watchlist',
+          JSON.stringify(next)
+        );
       } catch {
         // ignore
       }
       return next;
     });
+
+    if (isMemberMode || !isAdminActive) return;
 
     const res = await safeFetchJson<{ ok: boolean; watchlist: string[] }>(
       '/api/watchlist/toggle',
@@ -1473,6 +1699,9 @@ export default function App() {
     });
 
     return list.sort((a, b) => {
+      if (cardsSort === 'proximity') {
+        return compareByEntryProximity(a, b);
+      }
       if (cardsSort === 'reliability') {
         return compareSignalsDescending(a, b);
       }
@@ -1552,9 +1781,17 @@ export default function App() {
       groupLabel: isAr ? 'الباب الأول · الفرص والنتائج' : '01. Opportunities & Outcomes',
       items: [
         { id: 'dashboard', label: dict.navDashboard, icon: LayoutDashboard },
+        {
+          id: 'strategyIntel',
+          label: isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center',
+          icon: BarChart3,
+        },
+        { id: 'quantIntel', label: dict.navQuantIntel, icon: BrainCircuit },
         { id: 'opportunityIntel', label: dict.navOpportunityIntel, icon: Compass },
         { id: 'preExplosionRadar', label: dict.navPreExplosionRadar, icon: Radar },
-        { id: 'paperPortfolio', label: dict.navPaperPortfolio, icon: Wallet },
+        ...(!isMemberMode
+          ? [{ id: 'paperPortfolio' as PageId, label: dict.navPaperPortfolio, icon: Wallet }]
+          : []),
         { id: 'cards', label: dict.navCards, icon: Layers },
         { id: 'ranking', label: dict.navRanking, icon: Table2 },
         { id: 'explodingScalps', label: dict.navExplodingScalps, icon: Flame },
@@ -1586,10 +1823,16 @@ export default function App() {
 
   const topNavItems: Array<{ id: PageId; label: string }> = [
     { id: 'dashboard', label: dict.navDashboard },
+    {
+      id: 'strategyIntel',
+      label: isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center',
+    },
+    { id: 'quantIntel', label: isAr ? 'الذكاء الكمي 5Q' : 'Quant Intel' },
     { id: 'preExplosionRadar', label: dict.navPreExplosionRadar },
-    { id: 'paperPortfolio', label: dict.navPaperPortfolio },
+    ...(!isMemberMode
+      ? [{ id: 'paperPortfolio' as PageId, label: dict.navPaperPortfolio }]
+      : []),
     { id: 'explodingScalps', label: dict.navExplodingScalps },
-    { id: 'whales', label: dict.navWhales },
   ];
 
   const progressPct =
@@ -1623,13 +1866,7 @@ export default function App() {
   const memberSignalMatch = pathname.match(/^\/members\/signals\/([^/]+)/);
   const memberSignalId = memberSignalMatch ? decodeURIComponent(memberSignalMatch[1]) : null;
 
-  if (
-    currentUser.role === 'demo' ||
-    currentUser.role === 'member' ||
-    pathname === '/members' ||
-    pathname.startsWith('/members/') ||
-    pathname === '/demo'
-  ) {
+  if (isDemoMode) {
     return (
       <MemberPortalView
         lang={lang}
@@ -1645,6 +1882,23 @@ export default function App() {
           navigatePath(nextPath);
         }}
         selectedSignalId={memberSignalId}
+      />
+    );
+  }
+
+  if (
+    currentUser.role === 'admin' &&
+    (pathname === '/admin/strategy-intelligence' ||
+      pathname === '/strategy-intelligence' ||
+      pathname === '/admin/strategy-intel')
+  ) {
+    return (
+      <StrategyIntelligenceStandalonePage
+        lang={lang}
+        onToggleLang={handleToggleLanguage}
+        currentUser={currentUser}
+        onNavigate={navigatePath}
+        onLogout={handleLogout}
       />
     );
   }
@@ -1734,41 +1988,75 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigatePath('/admin/users')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#10B981]/50 bg-[#10B981]/10 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/20 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{isAr ? 'لوحة الإدارة المنفصلة' : 'Admin Console'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigatePath('/members')}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#1B2942] bg-[#0B1220] text-xs font-medium text-slate-200 hover:border-[#F0B90B]/50 whitespace-nowrap shrink-0"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-[#F0B90B]" />
-            <span>{dict.navMemberPortalPreview}</span>
-          </button>
-          <PWAInstallButton lang={lang} />
-          {progress.running ? (
-            <button
-              type="button"
-              onClick={handleStopScan}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#EF4444] text-white font-bold text-xs whitespace-nowrap shrink-0"
-            >
-              <Square className="w-3.5 h-3.5" />
-              <span>{dict.stopScan}</span>
-            </button>
+          {isMemberMode ? (
+            <>
+              {currentUser.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => navigatePath('/scanner')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#F0B90B]/50 bg-[#F0B90B]/10 text-xs font-semibold text-[#F0B90B] hover:bg-[#F0B90B]/20 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'عودة للإدارة' : 'Back to Admin'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleLanguage}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#1B2942] bg-[#0B1220] text-xs font-semibold text-slate-200 hover:border-[#F0B90B]/50 whitespace-nowrap shrink-0"
+              >
+                <Globe className="w-3.5 h-3.5 text-[#3B82F6]" />
+                <span>{dict.langSwitch}</span>
+              </button>
+              <PWAInstallButton lang={lang} />
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={handleRunScan}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{dict.scanNow}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => navigatePath('/admin/strategy-intelligence')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0F9D78]/60 bg-[#0F9D78]/20 text-xs font-bold text-[#38D6C5] hover:bg-[#0F9D78]/30 whitespace-nowrap shrink-0 transition-all shadow-sm"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-[#38D6C5]" />
+                <span>{isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePath('/admin/users')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#10B981]/50 bg-[#10B981]/10 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/20 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{isAr ? 'لوحة الإدارة' : 'Admin Console'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePath('/members')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#1B2942] bg-[#0B1220] text-xs font-medium text-slate-200 hover:border-[#F0B90B]/50 whitespace-nowrap shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#F0B90B]" />
+                <span>{dict.navMemberPortalPreview}</span>
+              </button>
+              <PWAInstallButton lang={lang} />
+              {progress.running ? (
+                <button
+                  type="button"
+                  onClick={handleStopScan}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#EF4444] text-white font-bold text-xs whitespace-nowrap shrink-0"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  <span>{dict.stopScan}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRunScan}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{dict.scanNow}</span>
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
@@ -1855,12 +2143,7 @@ export default function App() {
           <div className="pt-4 border-t border-[#1E2D47] space-y-3 text-xs">
             <button
               type="button"
-              onClick={() =>
-                settings &&
-                handleUpdateSettings({
-                  language: lang === 'ar' ? 'en' : 'ar',
-                })
-              }
+              onClick={handleToggleLanguage}
               className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#0D1424] border border-[#1E2D47] text-slate-300 hover:text-white"
             >
               <span className="inline-flex items-center gap-2">
@@ -1958,25 +2241,54 @@ export default function App() {
               <span className="text-slate-400">{dict.disclaimerBody}</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono tabular-nums text-[11px]">
-              <span className="inline-flex items-center gap-1.5 text-slate-300">
-                <Radio
-                  className={`w-3.5 h-3.5 ${
-                    sseConnected ? 'text-[#10B981]' : 'text-slate-500'
+            <div className="flex flex-wrap items-center gap-3.5 shrink-0 font-mono tabular-nums text-[11px]">
+              {(results.find((x) => x.symbol === 'BTCUSDT')?.price || btcRegime?.btcPrice) && (
+                <span className="inline-flex items-center gap-1.5 text-slate-200">
+                  <span className="text-slate-500">BTC</span>
+                  <span className="font-bold text-white">
+                    $
+                    {formatPrice(
+                      results.find((x) => x.symbol === 'BTCUSDT')?.price ??
+                        btcRegime?.btcPrice ??
+                        0
+                    )}
+                  </span>
+                </span>
+              )}
+
+              <span
+                title={
+                  isAr
+                    ? 'الأسعار ومناطق القنص والأهداف تتحدث لحظياً عبر بث Binance WebSocket، بينما تؤكَّد أنماط الشموع على الإغلاق لمنع الإشارات الكاذبة.'
+                    : 'Prices & entry/TP triggers stream live via Binance WebSocket; candle patterns verify on closed bars.'
+                }
+                className="inline-flex items-center gap-1.5 text-slate-300"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    directWsConnected
+                      ? 'bg-[#10B981] animate-pulse'
+                      : sseConnected
+                        ? 'bg-sky-400'
+                        : 'bg-slate-500'
                   }`}
                 />
-                <span>
-                  {sseConnected
+                <span className={directWsConnected ? 'text-emerald-300 font-semibold' : ''}>
+                  {directWsConnected
                     ? isAr
-                      ? 'بث حي مباشر'
-                      : 'Live Stream'
-                    : isAr
-                      ? 'تحديث دوري'
-                      : 'Polling'}
+                      ? 'بث Binance المباشر'
+                      : 'Binance Direct WS'
+                    : sseConnected
+                      ? isAr
+                        ? 'بث الخادم الحي'
+                        : 'Server Stream'
+                      : isAr
+                        ? 'تحديث دوري'
+                        : 'Polling'}
                 </span>
                 {lastLiveTickAt && (
                   <span className="text-slate-500">
-                    ({new Date(lastLiveTickAt).toLocaleTimeString()})
+                    {new Date(lastLiveTickAt).toLocaleTimeString()}
                   </span>
                 )}
               </span>
@@ -2013,23 +2325,25 @@ export default function App() {
                 </kbd>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleToggleScheduler(!diagnostics?.schedulerPaused)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1E2D47] bg-[#060A13] hover:border-[#324B75] text-slate-200 font-sans text-[11px]"
-              >
-                {diagnostics?.schedulerPaused ? (
-                  <>
-                    <Play className="w-3 h-3 text-[#10B981]" />
-                    <span>{isAr ? 'استئناف التلقائي' : 'Resume Auto'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="w-3 h-3 text-[#F0B90B]" />
-                    <span>{isAr ? 'إيقاف مؤقت' : 'Pause Auto'}</span>
-                  </>
-                )}
-              </button>
+              {!isMemberMode && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleScheduler(!diagnostics?.schedulerPaused)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1E2D47] bg-[#060A13] hover:border-[#324B75] text-slate-200 font-sans text-[11px]"
+                >
+                  {diagnostics?.schedulerPaused ? (
+                    <>
+                      <Play className="w-3 h-3 text-[#10B981]" />
+                      <span>{isAr ? 'استئناف التلقائي' : 'Resume Auto'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3 h-3 text-[#F0B90B]" />
+                      <span>{isAr ? 'إيقاف مؤقت' : 'Pause Auto'}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
 
@@ -2069,42 +2383,50 @@ export default function App() {
                 btcRegime={btcRegime}
                 enabled={settings?.btcGuardEnabled !== false}
                 lang={lang}
-                onToggleEnabled={(next) => handleUpdateSettings({ btcGuardEnabled: next })}
+                onToggleEnabled={
+                  isMemberMode ? undefined : (next) => handleUpdateSettings({ btcGuardEnabled: next })
+                }
               />
 
               {/* Top 3 Imminent Pre-Explosion Spotlight */}
               {top3ImminentCoins.length > 0 && (
-                <section className="bg-[#0B1220] border border-[#F0B90B]/35 rounded-xl p-4 sm:p-5 space-y-3">
+                <section className="bg-gradient-to-b from-[#0E182B] to-[#080F1D] border border-[#F0B90B]/35 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xl shadow-black/25">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <Radar className="w-5 h-5 text-[#F0B90B] shrink-0" />
                       <div>
-                        <h2 className="text-sm font-bold text-white">
+                        <h2 className="text-sm font-bold text-white tracking-tight">
                           {isAr
-                            ? '🔥 أقوى 3 عملات قريبة من الانفجار الآن'
-                            : '🔥 Top 3 Coins Closest to Breakout Now'}
+                            ? 'أقوى 3 عملات قريبة من الانفجار الآن'
+                            : 'Top 3 Coins Closest to Breakout Now'}
                         </h2>
                         <p className="text-[11px] text-slate-400">
-                          {isAr
-                            ? 'مختارة تلقائياً من رادار ما قبل الانفجار مع إمكانية المحاكاة الفورية.'
-                            : 'Top imminent Pre-Explosion Radar picks ready for instant simulation.'}
+                          {isMemberMode
+                            ? isAr
+                              ? 'مختارة تلقائياً من رادار ما قبل الانفجار مع نقاط الدخول والأهداف.'
+                              : 'Top imminent Pre-Explosion Radar picks with entry & target levels.'
+                            : isAr
+                              ? 'مختارة تلقائياً من رادار ما قبل الانفجار مع إمكانية المحاكاة الفورية.'
+                              : 'Top imminent Pre-Explosion Radar picks ready for instant simulation.'}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setPage('paperPortfolio')}
-                        className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[#10B981] font-semibold"
-                      >
-                        {isAr
-                          ? `المحفظة التجريبية ($${paperStats.totalEquityUsd.toFixed(0)})`
-                          : `Paper ($${paperStats.totalEquityUsd.toFixed(0)})`}
-                      </button>
+                      {!isMemberMode && (
+                        <button
+                          type="button"
+                          onClick={() => setPage('paperPortfolio')}
+                          className="px-3 py-1 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] border border-[#283B5E] text-[#10B981] font-semibold whitespace-nowrap shrink-0"
+                        >
+                          {isAr
+                            ? `المحفظة التجريبية ($${paperStats.totalEquityUsd.toFixed(0)})`
+                            : `Paper ($${paperStats.totalEquityUsd.toFixed(0)})`}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setPage('preExplosionRadar')}
-                        className="px-3 py-1 rounded-lg bg-[#F0B90B] text-[#060A13] font-bold"
+                        className="px-3 py-1 rounded-lg bg-[#F0B90B] text-[#060A13] font-bold whitespace-nowrap shrink-0"
                       >
                         {isAr ? 'فتح الرادار الكامل' : 'Full Radar'}
                       </button>
@@ -2121,7 +2443,7 @@ export default function App() {
                         <div
                           key={coin.symbol}
                           onClick={() => setInspectedSymbol(coin.symbol)}
-                          className="bg-[#060A13] border border-[#1E2D47] hover:border-[#F0B90B]/60 rounded-xl p-3.5 space-y-2.5 cursor-pointer transition-colors"
+                          className="bg-gradient-to-b from-[#0A1222] to-[#060A13] border border-[#1E2D47] hover:border-[#F0B90B]/60 rounded-2xl p-4 space-y-2.5 cursor-pointer transition-all duration-200 hover:-translate-y-0.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
@@ -2132,13 +2454,13 @@ export default function App() {
                                 {coin.symbol}
                               </span>
                             </div>
-                            <span className="font-mono text-xs font-bold text-[#F0B90B]">
+                            <span className="font-mono text-xs font-bold text-[#F0B90B] tabular-nums">
                               {pe.preExplosionScore}/100
                             </span>
                           </div>
 
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-mono font-bold text-slate-200 tabular-nums">
+                            <span className="font-mono font-bold text-slate-100 tabular-nums">
                               ${formatPrice(coin.price)}
                             </span>
                             <span className="text-[11px] font-semibold text-[#10B981]">
@@ -2148,7 +2470,7 @@ export default function App() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums pt-1 border-t border-[#152036]">
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums pt-1.5 border-t border-[#152036]">
                             <div>
                               <span className="text-slate-500">TP1 </span>
                               <span className="text-[#10B981] font-bold">
@@ -2161,24 +2483,33 @@ export default function App() {
                                 ${formatPrice(lc.invalidationLevel)}
                               </span>
                             </div>
-                            <div
-                              className="text-end"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {inPaper ? (
-                                <span className="text-[#10B981] font-sans font-bold">
-                                  {isAr ? 'مفتوحة ✓' : 'In Paper ✓'}
+                            {isMemberMode ? (
+                              <div className="text-end">
+                                <span className="text-slate-500">R:R </span>
+                                <span className="text-[#F0B90B] font-bold">
+                                  {refs.riskRewardRatio}:1
                                 </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPaperTrade(coin)}
-                                  className="text-[#F0B90B] hover:underline font-sans font-bold"
-                                >
-                                  {isAr ? '+ محاكاة شراء' : '+ Paper Buy'}
-                                </button>
-                              )}
-                            </div>
+                              </div>
+                            ) : (
+                              <div
+                                className="text-end"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {inPaper ? (
+                                  <span className="text-[#10B981] font-sans font-bold">
+                                    {isAr ? 'مفتوحة ✓' : 'In Paper ✓'}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPaperTrade(coin)}
+                                    className="text-[#F0B90B] hover:underline font-sans font-bold"
+                                  >
+                                    {isAr ? '+ محاكاة شراء' : '+ Paper Buy'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -2347,14 +2678,14 @@ export default function App() {
                       <Sparkles className="w-4 h-4 text-[#10B981] shrink-0" />
                       <span>
                         {isAr
-                          ? 'أفضل الصفقات المضمونة والأكثر نجاحاً (مرتبة تنازلياً)'
-                          : 'Top Verified & Highest-Success Setups (Descending)'}
+                          ? 'أفضل الصفقات المضمونة والأكثر نجاحاً (مرتبة تلقائياً حسب الأهمية)'
+                          : 'Top Verified & Highest-Success Setups (Auto-Sorted by Importance)'}
                       </span>
                     </h2>
                     <p className="text-[11px] text-slate-400">
                       {isAr
-                        ? 'تتصدّر القائمة الصفقات الأعلى اعتمادية وتوافقاً فنياً مع تمييز الأهمية بالأيقونات والتوهج'
-                        : 'Leading verified setups ranked descending by reliability & confluence with 3-tier importance icons'}
+                        ? 'يُرتّب النظام تلقائياً الصفقات ذات الأهمية القصوى (النخبة) ثم المتوسطة مع تمييز أفضل فرصة حالية وتوقيت الدخول'
+                        : 'Automatically ranks Elite High-Importance setups first, then Verified setups with entry timing'}
                     </p>
                     <ImportanceLegend lang={lang} />
                   </div>
@@ -2421,20 +2752,22 @@ export default function App() {
                 )}
               </section>
 
-              {/* Top Reliable & Strongest Setups (Descending) + Unusual Volume */}
+              {/* Top Reliable & Strongest Setups (Auto-sorted by Importance) + Unusual Volume */}
               <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                <div className="xl:col-span-2 min-w-0 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="xl:col-span-2 min-w-0 bg-[#0B1220] border border-[#1B2942] rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h2 className="text-sm font-bold text-white">
-                        {isAr
-                          ? 'جدول أقوى الصفقات الأكثر نجاحاً واعتمادية (ترتيب تنازلي)'
-                          : 'Most Reliable & Strongest Setups Table (Descending)'}
+                      <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>
+                          {isAr
+                            ? 'أفضل الصفقات (مرتبة تلقائياً حسب الأهمية)'
+                            : 'Best Trades (Auto-Sorted by Importance)'}
+                        </span>
                       </h2>
                       <p className="text-[11px] text-slate-400 mt-0.5">
                         {isAr
-                          ? 'مرتبة تنازلياً من الأعلى اعتمادية وتوافقاً نحو الأقوى فنياً'
-                          : 'Ranked descending from highest verified dependability & alignment'}
+                          ? 'الترتيب التلقائي: الأهمية القصوى (النخبة) ← الأهمية المتوسطة ← الأعلى اعتمادية وتوافقاً'
+                          : 'Auto-ranked: Elite High-Importance → Verified Medium-Importance → Highest Reliability & Confluence'}
                       </p>
                     </div>
                     <button
@@ -2444,6 +2777,78 @@ export default function App() {
                     >
                       {isAr ? 'عرض الجدول الكامل' : 'Full Ranking Table'}
                     </button>
+                  </div>
+
+                  {/* Beginner Immediate-Entry Decision Guide */}
+                  <div className="rounded-lg bg-[#070D19] border border-[#1B2942] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-[#F0B90B] flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0" />
+                        <span>
+                          {isAr
+                            ? 'دليل المبتدئ: كيف تتخذ قرار الدخول الفوري من الجدول؟'
+                            : 'Beginner Guide: How to Decide on Immediate Entry'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        {isAr ? 'تداول فوري Spot فقط' : 'Spot Only'}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      {isAr
+                        ? 'يُرتّب النظام الصفوف تلقائياً بحيث يظهر أقوى إعداد في الصف الأول باسم «أفضل فرصة حالية». للدخول الفوري بثقة: (١) تأكد أن الاعتمادية 78%+ والتقييم 80+، (٢) أن العائد R:R لا يقل عن 1.5:1، (٣) راجع عمود «وقت الصفقة» للتأكد أن السعر ما زال قريباً من سعر الدخول ولم تغلق الشمعة بعيداً، ثم ادخل بـ 5% إلى 10% من رأس المال.'
+                        : 'Rows are automatically ordered so the strongest setup appears in Row #1 labeled "Best Current Opportunity". For confident immediate Spot entry: verify Reliability ≥ 78%, Score ≥ 80, R:R ≥ 1.5:1, and check "Trade Time" to ensure price is still near Entry before buying 5%–10% of capital.'}
+                    </p>
+
+                    {topReliableSetups[0] && (() => {
+                      const top0 = topReliableSetups[0];
+                      const topRel = top0.reliabilityScore ?? top0.totalScore;
+                      const topTf = top0.scalpingExplosion?.timeframe || top0.earlyDetection.timeframe;
+                      const topRem = getCandleRemainingInfo(topTf, nowMs, lang);
+                      const topElapsed = getSignalElapsedInfo(top0.updatedAt, nowMs, lang);
+                      const topAdvice = evaluateAnalysisAdvice(
+                        top0,
+                        topRel >= 78 && top0.totalScore >= 80
+                      );
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#152036] text-[11px]">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-slate-200">
+                            <span className="font-bold text-[#10B981]">
+                              {isAr ? 'أفضل فرصة حالية:' : 'Top Current:'}
+                            </span>
+                            <span className="font-mono font-bold text-white">{top0.symbol}</span>
+                            <span className="text-slate-500">·</span>
+                            <span
+                              className={
+                                topAdvice.tone === 'emerald'
+                                  ? 'text-[#10B981] font-semibold'
+                                  : topAdvice.tone === 'amber'
+                                    ? 'text-[#F0B90B] font-semibold'
+                                    : 'text-[#38BDF8] font-semibold'
+                              }
+                            >
+                              {isAr ? topAdvice.textAr : topAdvice.textEn}
+                            </span>
+                            <span className="text-slate-500">·</span>
+                            <span className="font-mono tabular-nums text-[#F0B90B]">
+                              {isAr ? 'الدخول' : 'Entry'} ${formatPrice(top0.referenceLevels.entryPrice)}
+                            </span>
+                            <span className="text-slate-500">·</span>
+                            <span className="font-mono tabular-nums text-slate-300">
+                              {topElapsed.text} ({topRem.text})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedSymbol(top0.symbol)}
+                            className="px-2.5 py-1 rounded bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[#10B981] font-semibold"
+                          >
+                            {isAr ? 'فحص ودخول فوري' : 'Inspect & Enter'}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {topReliableSetups.length === 0 ? (
@@ -2457,6 +2862,9 @@ export default function App() {
                           <tr className="text-slate-400 border-b border-[#1E2D47]">
                             <th className="py-2 text-start">#</th>
                             <th className="py-2 text-start">{dict.pair}</th>
+                            <th className="py-2 text-start">
+                              {isAr ? 'وقت الصفقة' : 'Trade Time'}
+                            </th>
                             <th className="py-2 text-end">
                               {isAr ? 'الاعتمادية' : 'Rel %'}
                             </th>
@@ -2476,6 +2884,10 @@ export default function App() {
                           {topReliableSetups.map((r, idx) => {
                             const rel = r.reliabilityScore ?? r.totalScore;
                             const glowTier = getSetupGlowTier(r);
+                            const rowTf = r.scalpingExplosion?.timeframe || r.earlyDetection.timeframe;
+                            const elapsed = getSignalElapsedInfo(r.updatedAt, nowMs, lang);
+                            const candleRem = getCandleRemainingInfo(rowTf, nowMs, lang);
+                            const isTopCurrent = idx === 0;
                             const relCol =
                               rel >= 78
                                 ? 'text-[#10B981]'
@@ -2487,20 +2899,27 @@ export default function App() {
                                 key={r.symbol}
                                 onClick={() => setInspectedSymbol(r.symbol)}
                                 className={`hover:bg-[#131E34] cursor-pointer transition-colors ${
-                                  glowTier === 'elite'
-                                    ? 'row-glow-elite'
-                                    : glowTier === 'verified'
-                                      ? 'row-glow-verified'
-                                      : ''
+                                  isTopCurrent
+                                    ? 'bg-[#09211B]/80 ring-1 ring-inset ring-[#10B981]/50'
+                                    : glowTier === 'elite'
+                                      ? 'row-glow-elite'
+                                      : glowTier === 'verified'
+                                        ? 'row-glow-verified'
+                                        : ''
                                 }`}
                               >
                                 <td className="py-2.5 font-mono tabular-nums text-slate-400">
                                   {idx + 1}
                                 </td>
                                 <td className="py-2.5 font-bold text-white">
-                                  <span className="inline-flex items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <SetupImportanceIcon item={r} lang={lang} size="sm" />
                                     <span>{r.symbol}</span>
+                                    {isTopCurrent && (
+                                      <span className="text-[#10B981] text-[10px] font-bold whitespace-nowrap">
+                                        · {isAr ? 'أفضل فرصة حالية' : 'Best Current Opportunity'}
+                                      </span>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -2533,7 +2952,20 @@ export default function App() {
                                     >
                                       <ExternalLink className="w-3 h-3" />
                                     </a>
-                                  </span>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                  <div className="flex items-center gap-1 text-[11px] text-slate-200">
+                                    <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                                    <span>{elapsed.text}</span>
+                                  </div>
+                                  <div
+                                    className={`text-[10px] ${
+                                      candleRem.closingSoon ? 'text-[#F0B90B]' : 'text-[#10B981]'
+                                    }`}
+                                  >
+                                    {rowTf} · {candleRem.text}
+                                  </div>
                                 </td>
                                 <td className={`py-2.5 text-end font-mono tabular-nums font-bold ${relCol}`}>
                                   {rel}%
@@ -2692,11 +3124,11 @@ export default function App() {
                       return (
                         <article
                           key={r.symbol}
-                          className={`rounded-xl bg-[#080E1B] border transition-all duration-200 flex flex-col divide-y divide-[#162238] ${
+                          className={`rounded-2xl bg-gradient-to-b from-[#0C1425] to-[#070D19] border shadow-md shadow-black/20 transition-all duration-200 hover:-translate-y-0.5 flex flex-col divide-y divide-[#162238] ${
                             glowTier === 'elite'
-                              ? 'setup-glow-elite'
+                              ? 'setup-glow-elite border-[#10B981]/40'
                               : glowTier === 'verified'
-                                ? 'setup-glow-verified'
+                                ? 'setup-glow-verified border-[#3B82F6]/35'
                                 : 'border-[#1B2942] hover:border-[#324B75]'
                           }`}
                         >
@@ -2972,8 +3404,10 @@ export default function App() {
                   >
                     {diagnostics?.binanceRestConnected
                       ? dict.connected
-                      : dict.disconnected}{' '}
-                    ({diagnostics?.binanceEndpoint?.replace('https://', '') || '—'})
+                      : dict.disconnected}
+                    {!isMemberMode && diagnostics?.binanceEndpoint
+                      ? ` (${diagnostics.binanceEndpoint.replace('https://', '')})`
+                      : ''}
                   </div>
                 </div>
                 <div>
@@ -3044,6 +3478,7 @@ export default function App() {
                 if (tf) setChartTimeframe(tf);
                 setPage('analyst');
               }}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3061,6 +3496,7 @@ export default function App() {
                 if (tf) setChartTimeframe(tf);
                 setPage('analyst');
               }}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3105,6 +3541,13 @@ export default function App() {
                         onClick={() => {
                           setActiveStrategyTab(id);
                           setVisibleCardsCount(Math.max(300, results.length));
+                          if (
+                            id === 'earlyDetection' ||
+                            id === 'scalping' ||
+                            id === 'scalpingExplosion'
+                          ) {
+                            setCardsSort('proximity');
+                          }
                         }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
                           activeStrategyTab === id
@@ -3152,6 +3595,7 @@ export default function App() {
                         setCardsSort(
                           e.target.value as
                             | 'reliability'
+                            | 'proximity'
                             | 'totalScore'
                             | 'ignition'
                             | 'volume'
@@ -3164,6 +3608,11 @@ export default function App() {
                         {isAr
                           ? 'الأكثر نجاحاً ثم الأقوى (تنازلياً)'
                           : 'Most Reliable → Strongest (Desc)'}
+                      </option>
+                      <option value="proximity">
+                        {isAr
+                          ? 'الأقرب للدخول والوقت (أولاً)'
+                          : 'Closest to Entry & Timing (First)'}
                       </option>
                       <option value="totalScore">
                         {isAr ? 'التقييم الموحد (تنازلياً)' : 'Unified Score (Desc)'}
@@ -3204,7 +3653,7 @@ export default function App() {
                           setCardsReliabilityFilter('all');
                           setCardSearch('');
                           setVisibleCardsCount(Math.max(300, results.length));
-                          if (settings && settings.minScoreFilter > 0) {
+                          if (!isMemberMode && settings && settings.minScoreFilter > 0) {
                             handleUpdateSettings({ minScoreFilter: 0 });
                           }
                         }}
@@ -3231,7 +3680,7 @@ export default function App() {
                         setCardsReliabilityFilter('all');
                         setCardSearch('');
                         setVisibleCardsCount(Math.max(300, results.length));
-                        if (settings && settings.minScoreFilter > 0) {
+                        if (!isMemberMode && settings && settings.minScoreFilter > 0) {
                           handleUpdateSettings({ minScoreFilter: 0 });
                         }
                       }}
@@ -3281,6 +3730,32 @@ export default function App() {
             </div>
           )}
 
+          {/* PAGE: SCALPINGDZ STRATEGY INTELLIGENCE CENTER */}
+          {page === 'strategyIntel' && (
+            <div className="w-full">
+              <StrategyIntelligenceCenterView lang={lang} />
+            </div>
+          )}
+
+          {/* PAGE: SCALPINGDZ QUANT INTELLIGENCE HUB */}
+          {page === 'quantIntel' && (
+            <QuantIntelligenceView
+              results={results}
+              trackedSignals={outcomes}
+              paperPortfolio={paperPortfolio}
+              btcRegime={btcRegime}
+              availableSymbols={availableSymbols}
+              initialSymbol={quantSymbol}
+              preExplosionWeights={settings?.preExplosionWeights}
+              lang={lang}
+              onToggleLang={handleToggleLanguage}
+              onOpenChart={handleOpenChart}
+              onInspectSignal={(sym) => setInspectedSymbol(sym)}
+              onRefreshGlobalData={fetchAllData}
+              readOnly={isMemberMode}
+            />
+          )}
+
           {/* PAGE: OPPORTUNITY INTELLIGENCE CENTER */}
           {page === 'opportunityIntel' && (
             <OpportunityIntelligenceView
@@ -3292,8 +3767,9 @@ export default function App() {
               onRunScan={handleRunScan}
               onStopScan={handleStopScan}
               onOpenChart={handleOpenChart}
-              onOpenPaperTrade={handleOpenPaperTrade}
+              onOpenPaperTrade={isMemberMode ? undefined : handleOpenPaperTrade}
               onToggleWatchlist={handleToggleWatchlist}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3315,12 +3791,13 @@ export default function App() {
                 setPage('analyst');
               }}
               onOpenGuide={() => setPage('guide')}
-              onPaperBuy={handleOpenPaperTrade}
+              onPaperBuy={isMemberMode ? undefined : handleOpenPaperTrade}
+              readOnly={isMemberMode}
             />
           )}
 
           {/* PAGE: LIVE PAPER PORTFOLIO SIMULATOR */}
-          {page === 'paperPortfolio' && (
+          {!isMemberMode && page === 'paperPortfolio' && (
             <PaperPortfolioView
               portfolio={paperPortfolio}
               stats={paperStats}
@@ -3412,6 +3889,7 @@ export default function App() {
                   // ignore storage errors
                 }
               }}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3423,6 +3901,7 @@ export default function App() {
               settings={settings}
               lang={lang}
               onOpenChart={handleOpenChart}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3440,6 +3919,7 @@ export default function App() {
               onRefreshDiagnostics={fetchAllData}
               onUpdatePaperConfig={handleUpdatePaperConfig}
               onRefreshBinanceStatus={fetchBinanceSpotStatus}
+              readOnly={isMemberMode}
             />
           )}
 
@@ -3466,7 +3946,7 @@ export default function App() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-current animate-ping shrink-0" aria-hidden="true" />
+                    <Bell className={`w-3.5 h-3.5 shrink-0 ${accentText}`} />
                     <span className={`font-black font-mono tracking-wide truncate ${accentText}`}>
                       {toast.symbol} · {toast.alertType}
                     </span>
@@ -3517,6 +3997,10 @@ export default function App() {
         onOpenAnalyst={(sym) => {
           setAnalystSymbol(sym);
           setPage('analyst');
+        }}
+        onOpenQuantIntel={(sym) => {
+          setQuantSymbol(sym);
+          setPage('quantIntel');
         }}
       />
 

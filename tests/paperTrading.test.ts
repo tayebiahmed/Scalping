@@ -10,6 +10,8 @@ import {
 import {
   binanceSpotTrader,
   floorToStep,
+  generateClientOrderId,
+  roundToTickSize,
 } from '../server/binanceSpotTrader.ts';
 import { storage } from '../server/storage.ts';
 
@@ -511,5 +513,188 @@ describe('trailing stop and breakeven ratchet protection', () => {
     expect(recovered.portfolio.positions[0].status).toBe('closed_tp3');
   });
 });
+
+describe('6-upgrade live Spot execution: tick rounding, Maker Limit Sell, reconciliation, and Trailing TP', () => {
+  const origKey = process.env.BINANCE_API_KEY;
+  const origSecret = process.env.BINANCE_API_SECRET;
+  const origTestnet = process.env.BINANCE_USE_TESTNET;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (origKey === undefined) delete process.env.BINANCE_API_KEY;
+    else process.env.BINANCE_API_KEY = origKey;
+    if (origSecret === undefined) delete process.env.BINANCE_API_SECRET;
+    else process.env.BINANCE_API_SECRET = origSecret;
+    if (origTestnet === undefined) delete process.env.BINANCE_USE_TESTNET;
+    else process.env.BINANCE_USE_TESTNET = origTestnet;
+  });
+
+  it('rounds limit prices cleanly to PRICE_FILTER tickSize and generates safe clientOrderIds', () => {
+    expect(roundToTickSize(142.3489, '0.01000000')).toBe('142.35');
+    expect(roundToTickSize(0.0012349, '0.00001000')).toBe('0.00123');
+    const cid = generateClientOrderId('sdz_tp');
+    expect(cid.startsWith('sdz_tp_')).toBe(true);
+    expect(cid.length).toBeLessThanOrEqual(36);
+  });
+
+  it('places GTC LIMIT SELL on Binance with floored LOT_SIZE qty & tick-rounded price, and reconciles FILLED limit exit', async () => {
+    vi.spyOn(storage, 'getBinanceCredentials').mockReturnValue(undefined);
+    process.env.BINANCE_API_KEY = 'test_api_key_value_123456';
+    process.env.BINANCE_API_SECRET = 'test_api_secret_value_123456';
+    process.env.BINANCE_USE_TESTNET = 'true';
+
+    let postedLimitParams = '';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'SOLUSDT',
+                filters: [
+                  { filterType: 'LOT_SIZE', stepSize: '0.01000000', minQty: '0.01' },
+                  { filterType: 'PRICE_FILTER', tickSize: '0.01000000' },
+                  { filterType: 'NOTIONAL', minNotional: '5' },
+                ],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/account')) {
+        return new Response(
+          JSON.stringify({
+            canTrade: true,
+            balances: [
+              { asset: 'USDT', free: '200.00', locked: '0.00' },
+              { asset: 'SOL', free: '1.2580', locked: '0.00' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/order') && init?.method === 'POST') {
+        postedLimitParams = `${url} ${typeof init?.body === 'string' ? init.body : ''}`;
+        return new Response(
+          JSON.stringify({
+            orderId: 77889900,
+            clientOrderId: 'sdz_tp_test1',
+            symbol: 'SOLUSDT',
+            status: 'NEW',
+            price: '152.50',
+            origQty: '1.25',
+            executedQty: '0',
+            cummulativeQuoteQty: '0',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/order') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            orderId: 77889900,
+            status: 'FILLED',
+            price: '152.50',
+            executedQty: '1.25',
+            cummulativeQuoteQty: '190.625',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/myTrades')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              orderId: 77889900,
+              price: '152.50',
+              qty: '1.25',
+              quoteQty: '190.625',
+              commission: '0.1906',
+              commissionAsset: 'USDT',
+              time: Date.now(),
+              isBuyer: false,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ msg: 'Not mocked' }), { status: 404 });
+    });
+
+    const limitRes = await binanceSpotTrader.placeSpotLimitSell('SOLUSDT', 'SOL', 1.258, 152.504);
+    expect(limitRes.ok).toBe(true);
+    expect(limitRes.orderId).toBe('77889900');
+    expect(limitRes.limitPrice).toBe(152.5);
+    expect(limitRes.quantity).toBe(1.25);
+    expect(postedLimitParams).toContain('type=LIMIT');
+    expect(postedLimitParams).toContain('timeInForce=GTC');
+
+    const recon = await binanceSpotTrader.reconcileSpotPosition({
+      symbol: 'SOLUSDT',
+      baseAsset: 'SOL',
+      expectedQty: 1.25,
+      binanceExitOrderId: '77889900',
+      openedAt: Date.now() - 60_000,
+    });
+    expect(recon.state).toBe('exit_order_filled');
+    expect(recon.exitPrice).toBeCloseTo(152.5, 4);
+    expect(recon.proceedsUsd).toBeCloseTo(190.625, 3);
+    expect(recon.commissionUsd).toBeCloseTo(0.1906, 4);
+  });
+
+  it('arms Trailing Take-Profit at TP1, tracks peak price, and exits on pullback from peak', () => {
+    const portfolio = createInitialPaperPortfolio({
+      autoTradingEnabled: true,
+      trailingTakeProfitEnabled: true,
+      trailingTakeProfitPullbackPct: 0.5,
+      stopLossEnabled: false,
+    });
+    const opened = openPaperPosition(portfolio, {
+      symbol: 'ETHUSDT',
+      timeframe: '5m',
+      stageAtEntry: 'AUTO:SMART 5m',
+      scoreAtEntry: 88,
+      entryPrice: 100,
+      stopLoss: 0,
+      tp1: 102,
+      tp2: 104,
+      tp3: 106,
+      nowMs: 1_710_000_000_000,
+    });
+    expect(opened.ok).toBe(true);
+
+    // Price reaches 103 (above TP1=102) -> arms trailing TP without closing yet
+    const armedTick = evaluatePaperPortfolioTick(
+      opened.portfolio,
+      new Map([['ETHUSDT', 103]]),
+      1_710_000_010_000
+    );
+    expect(armedTick.portfolio.positions[0].status).toBe('open');
+    expect(armedTick.portfolio.positions[0].trailingTpArmed).toBe(true);
+    expect(armedTick.portfolio.positions[0].peakProfitPrice).toBe(103);
+
+    // Price surges to 105 -> updates peakProfitPrice
+    const peakTick = evaluatePaperPortfolioTick(
+      armedTick.portfolio,
+      new Map([['ETHUSDT', 105]]),
+      1_710_000_020_000
+    );
+    expect(peakTick.portfolio.positions[0].status).toBe('open');
+    expect(peakTick.portfolio.positions[0].peakProfitPrice).toBe(105);
+
+    // Price pulls back 0.6% from 105 -> 104.37 (>= 0.5% pullback) -> locks extended profit cleanly
+    const exitTick = evaluatePaperPortfolioTick(
+      peakTick.portfolio,
+      new Map([['ETHUSDT', 104.37]]),
+      1_710_000_030_000
+    );
+    expect(exitTick.portfolio.positions[0].status).toBe('closed_tp3');
+    expect(exitTick.portfolio.positions[0].netPnlUsd).toBeGreaterThan(3.5);
+  });
+});
+
 
 

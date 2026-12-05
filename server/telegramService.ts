@@ -10,7 +10,10 @@ import type {
 } from '../src/engine/types.ts';
 import { computeTrackedOutcomeStats } from '../src/engine/outcomes.ts';
 import { DEFAULT_TELEGRAM_FORMAT, storage } from './storage.ts';
-import { renderTelegramSignalCardPng } from './telegramCardRenderer.ts';
+import {
+  renderTelegramSignalCardPng,
+  resolveTelegramImportanceMeta,
+} from './telegramCardRenderer.ts';
 
 export interface TelegramSendResult {
   ok: boolean;
@@ -88,6 +91,17 @@ export interface TelegramAlertPayload {
   riskFactorsAr?: string;
   dedupKey?: string;
   isUnusualVolume?: boolean;
+  importanceTier?: 'elite' | 'verified' | 'standard' | 'warning';
+  importanceLabelAr?: string;
+  importanceLabelEn?: string;
+  opportunityGradeAr?: string;
+  opportunityGradeEn?: string;
+  quoteVolumeUsd?: number;
+  adviceAr?: string;
+  adviceEn?: string;
+  entryWindowTextAr?: string;
+  entryWindowTextEn?: string;
+  detectedAtMs?: number;
 }
 
 type FetchLike = typeof fetch;
@@ -237,6 +251,14 @@ export function formatTelegramAlertText(
         ? `${payload.alertTypeAr} | ${payload.alertType}`
         : payload.alertType;
   const badge = getCardBadge(rawTitle, payload.score);
+  const impMeta = resolveTelegramImportanceMeta(payload);
+  const impLabel = L(impMeta.labelAr, impMeta.labelEn);
+  const oppGrade = L(impMeta.opportunityGradeAr, impMeta.opportunityGradeEn);
+  const adviceText = L(impMeta.adviceAr, impMeta.adviceEn);
+  const timingWindowText = L(
+    payload.entryWindowTextAr || `${payload.timeframe.toUpperCase()} قيد الرصد`,
+    payload.entryWindowTextEn || `${payload.timeframe.toUpperCase()} Active Window`
+  );
   const sym = escapeTelegramHtml(payload.symbol);
   const coinDisplay = formatCoinDisplayHtml(payload.symbol);
   const tf = escapeTelegramHtml(payload.timeframe.toUpperCase());
@@ -273,6 +295,7 @@ export function formatTelegramAlertText(
   }
   lines.push(
     `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
+    `🎖 <b>${L('درجة الأهمية', 'Importance')}:</b> ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`,
     `🪙 ${coinDisplay}  |  ⏱ <code>${tf}</code>`,
     `━━━━━━━━━━━━━━━━━━━━━━`
   );
@@ -297,7 +320,10 @@ export function formatTelegramAlertText(
         : ''
     }`
   );
-  lines.push(`📌 <b>${L('الحالة', 'Status')}:</b> ${status}`);
+  lines.push(
+    `💎 <b>${L('مركز الفرص', 'Opportunity Intel')}:</b> ${escapeTelegramHtml(oppGrade)}   |   💡 <b>${escapeTelegramHtml(adviceText)}</b>`
+  );
+  lines.push(`📌 <b>${L('الحالة', 'Status')}:</b> ${status}   |   ⏳ <code>${escapeTelegramHtml(timingWindowText)}</code>`);
   if (fmt.includeWatchZone !== false && payload.entryProximity) {
     lines.push(
       `🎯 <b>${L('نطاق الدخول الذكي', 'Smart Watch Zone')}:</b> <code>${escapeTelegramHtml(payload.entryProximity)}</code>`
@@ -408,6 +434,10 @@ export function formatTelegramCaptionHtml(
         ? `${payload.alertTypeAr} | ${payload.alertType}`
         : payload.alertType;
   const badge = getCardBadge(rawTitle, payload.score);
+  const impMeta = resolveTelegramImportanceMeta(payload);
+  const impLabel = L(impMeta.labelAr, impMeta.labelEn);
+  const oppGrade = L(impMeta.opportunityGradeAr, impMeta.opportunityGradeEn);
+  const adviceText = L(impMeta.adviceAr, impMeta.adviceEn);
   const coinDisplay = formatCoinDisplayHtml(payload.symbol);
   const tf = escapeTelegramHtml(payload.timeframe.toUpperCase());
 
@@ -434,7 +464,7 @@ export function formatTelegramCaptionHtml(
   }
 
   headerLines.push(
-    `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
+    `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b> · ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`,
     `🪙 ${coinDisplay}  ·  ⏱ <code>${tf}</code>`,
     `📈 <b>${L('النسبة 24س', '24h %')}:</b> ${getDistinctivePctBadge(payload.priceChangePercent)}   |   💵 <b>${L('السعر', 'Price')}:</b> <code>${fmtTgPrice(payload.price)}</code>`,
     `🏆 <b>${L('الدرجة', 'Score')}:</b> <code>${payload.score}/100</code>${
@@ -447,7 +477,8 @@ export function formatTelegramCaptionHtml(
       payload.totalStrategies
         ? `   |   🧭 <code>${payload.alignedStrategiesCount}/${payload.totalStrategies}</code>`
         : ''
-    }`
+    }`,
+    `💎 <b>${escapeTelegramHtml(oppGrade)}</b> · 💡 <b>${escapeTelegramHtml(adviceText)}</b>`
   );
 
   if (fmt.includeWatchZone !== false && payload.entryProximity) {
@@ -1198,6 +1229,16 @@ export class TelegramService {
       reliabilityScore: 86,
       reliabilityLabel: 'الأكثر نجاحاً واعتمادية',
       entryProximity: 'جاهز ضمن نطاق الدخول (+0.24%)',
+      importanceTier: 'elite',
+      importanceLabelAr: 'أهمية قصوى · نخبة',
+      importanceLabelEn: 'ELITE IMPORTANCE',
+      opportunityGradeAr: 'فرصة ذهبية عالية السيولة',
+      opportunityGradeEn: 'Elite High-Liquidity Setup',
+      quoteVolumeUsd: 425_000_000,
+      adviceAr: 'ادخل الآن — فرصة جاهزة ومؤكدة للقنص',
+      adviceEn: 'Enter Now — Sniper Ready',
+      entryWindowTextAr: 'متبقي 3د لإغلاق الشمعة',
+      entryWindowTextEn: '3m left in 5m bar',
       timeframe: '5m',
       status: 'Ignition Entry Ready (Test)',
       statusAr: 'جاهز ضمن نطاق الدخول (رسالة اختبار)',

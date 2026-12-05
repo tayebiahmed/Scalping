@@ -8,12 +8,15 @@ import {
   type OpenPaperTradeInput,
 } from '../src/engine/paperTrading.ts';
 import type {
+  AdaptiveIntelligenceState,
   AlertLogEntry,
   PaperPortfolioConfig,
   PaperPortfolioState,
+  QuantIntelligencePersistedState,
   ScannerSettings,
   SignalHistoryEntry,
   StrategyId,
+  StrategyLabExperiment,
   TelegramRecipient,
   TrackedSignalRecord,
   TrackedSignalSource,
@@ -45,6 +48,7 @@ export interface PersistedState {
     testnet: boolean;
   };
   schedulerPaused: boolean;
+  quantIntelligence?: QuantIntelligencePersistedState;
 }
 
 export function maskTelegramToken(token: string | undefined): string | null {
@@ -718,6 +722,40 @@ export class StateStorage {
     this.state.paperPortfolio = createInitialPaperPortfolio(nextCfg);
     this.persist();
     return this.getPaperPortfolio();
+  }
+
+  getQuantIntelligence(): QuantIntelligencePersistedState {
+    if (this.state.quantIntelligence) {
+      return structuredClone(this.state.quantIntelligence);
+    }
+    return {
+      experiments: [],
+      adaptiveState: {
+        version: 1,
+        lastEvaluatedAt: Date.now(),
+        lastAppliedAt: null,
+        mode: 'bounded_supervised',
+        adjustments: [],
+        learnedLessons: [],
+        auditTrail: [],
+      },
+    };
+  }
+
+  addQuantExperiment(exp: StrategyLabExperiment): QuantIntelligencePersistedState {
+    const cur = this.getQuantIntelligence();
+    cur.experiments = [exp, ...cur.experiments].slice(0, 30);
+    this.state.quantIntelligence = cur;
+    this.persist();
+    return this.getQuantIntelligence();
+  }
+
+  updateAdaptiveState(nextAdaptive: AdaptiveIntelligenceState): QuantIntelligencePersistedState {
+    const cur = this.getQuantIntelligence();
+    cur.adaptiveState = nextAdaptive;
+    this.state.quantIntelligence = cur;
+    this.persist();
+    return this.getQuantIntelligence();
   }
 }
 

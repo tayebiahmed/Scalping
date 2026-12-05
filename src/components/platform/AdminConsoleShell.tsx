@@ -36,8 +36,8 @@ import { t } from '../../i18n.ts';
 import { AdminMarketsAndSignalsView } from './AdminMarketsAndSignalsView.tsx';
 import { AdminMemberPageEditorView } from './AdminMemberPageEditorView.tsx';
 import { AdminPlatformOpsView } from './AdminPlatformOpsView.tsx';
-import { AdminStrategyIntelligenceView } from './AdminStrategyIntelligenceView.tsx';
 import { AdminUsersView } from './AdminUsersView.tsx';
+import { StrategyIntelligenceCenterView } from '../strategy-intelligence/StrategyIntelligenceCenterView.tsx';
 
 export type AdminConsolePageId =
   | 'adminUsers'
@@ -123,10 +123,9 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
       ],
     },
     {
-      groupLabel: isAr ? '02. بوابة الأعضاء والذكاء' : '02. Member UI & Intelligence',
+      groupLabel: isAr ? '02. إعدادات تجربة الأعضاء' : '02. Member Portal Experience',
       items: [
         { id: 'adminMemberPage', label: dict.navAdminMemberPage, icon: LayoutTemplate },
-        { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel, icon: BarChart3 },
         { id: 'adminPaperTrading', label: isAr ? 'التداول الآلي (Spot)' : 'Auto Spot Trading', icon: FlaskConical },
       ],
     },
@@ -148,7 +147,6 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
     { id: 'adminMarkets', label: dict.navAdminMarkets },
     { id: 'adminSignals', label: dict.navAdminSignals },
     { id: 'adminMemberPage', label: dict.navAdminMemberPage },
-    { id: 'adminStrategyIntel', label: dict.navAdminStrategyIntel },
     { id: 'adminPaperTrading', label: isAr ? 'التداول الآلي (Spot)' : 'Auto Spot Trading' },
   ];
 
@@ -201,12 +199,25 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <a
+            href="/admin/strategy-intelligence"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState(null, '', '/admin/strategy-intelligence');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0F9D78]/60 bg-[#0F9D78]/15 text-[#0F9D78] hover:bg-[#0F9D78]/25 text-xs font-bold whitespace-nowrap shrink-0 transition-all shadow-sm"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-[#0F9D78]" />
+            <span>{isAr ? 'مركز ذكاء الاستراتيجيات المستقل ↗' : 'Strategy Intel Center (Standalone) ↗'}</span>
+          </a>
+
           <button
             type="button"
             onClick={onOpenScanner}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F9D78] hover:bg-[#0ea271] text-[#05100D] text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
           >
-            <Radar className="w-3.5 h-3.5" />
+            <Radar className="w-3.5 h-3.5 text-[#0F9D78]" />
             <span>{isAr ? 'صفحة الفحص (Scanner)' : 'Admin Scanner'}</span>
           </button>
 
@@ -281,14 +292,21 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                         onSelectPage(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[#EAF1FA] text-[#C58B16] border border-[#CBD8E8]'
                           : 'text-slate-500 hover:text-slate-700 hover:bg-[#F1F5F9]'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <div className="flex items-center gap-2.5 truncate">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      {item.id === 'adminStrategyIntel' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[#0F9D78]/20 text-[#0F9D78]">
+                          QUANT
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -360,7 +378,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             />
           )}
           {activePage === 'adminStrategyIntel' && (
-            <AdminStrategyIntelligenceView lang={lang} />
+            <StrategyIntelligenceCenterView lang={lang} />
           )}
           {activePage === 'adminPaperTrading' && (
             <PaperPortfolioView

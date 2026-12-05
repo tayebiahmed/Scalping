@@ -36,6 +36,7 @@ interface PreExplosionRadarViewProps {
   onOpenAnalyst: (symbol: string, tf?: Timeframe) => void;
   onOpenGuide: () => void;
   onPaperBuy?: (coin: UnifiedScanResult) => Promise<void> | void;
+  readOnly?: boolean;
 }
 
 type SimpleFocusFilter = 'ALL' | 'IMMINENT' | 'ACCUMULATION' | 'BREAKOUT';
@@ -184,6 +185,7 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
   onOpenAnalyst,
   onOpenGuide,
   onPaperBuy,
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [focusFilter, setFocusFilter] = useState<SimpleFocusFilter>('ALL');
@@ -278,7 +280,7 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
         btcRegime={btcRegime}
         enabled={settings.btcGuardEnabled !== false}
         lang={lang}
-        onToggleEnabled={(next) => onUpdateSettings({ btcGuardEnabled: next })}
+        onToggleEnabled={readOnly ? undefined : (next) => onUpdateSettings({ btcGuardEnabled: next })}
       />
 
       {/* Simplified Header */}
@@ -301,19 +303,25 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-xs">
               <span className="text-slate-400">{isAr ? 'الإطار:' : 'TF:'}</span>
-              <select
-                value={primaryTf}
-                onChange={(e) =>
-                  onUpdateSettings({ primaryTimeframe: e.target.value as Timeframe })
-                }
-                className="bg-transparent text-[#F0B90B] font-mono font-bold outline-hidden"
-              >
-                {PRIMARY_TFS.map((tf) => (
-                  <option key={tf} value={tf} className="bg-[#0B1220] text-white">
-                    {tf.toUpperCase()}
-                  </option>
-                ))}
-              </select>
+              {readOnly ? (
+                <span className="text-[#F0B90B] font-mono font-bold">
+                  {primaryTf.toUpperCase()}
+                </span>
+              ) : (
+                <select
+                  value={primaryTf}
+                  onChange={(e) =>
+                    onUpdateSettings({ primaryTimeframe: e.target.value as Timeframe })
+                  }
+                  className="bg-transparent text-[#F0B90B] font-mono font-bold outline-hidden"
+                >
+                  {PRIMARY_TFS.map((tf) => (
+                    <option key={tf} value={tf} className="bg-[#0B1220] text-white">
+                      {tf.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <button
@@ -325,14 +333,16 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
               <span>{isAr ? 'شرح اختيار الفرص الناجحة' : 'How to Pick Winning Setups'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onRunScan}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-xs font-bold text-[#060A13] whitespace-nowrap transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تحديث' : 'Rescan'}</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={onRunScan}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-xs font-bold text-[#060A13] whitespace-nowrap transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تحديث' : 'Rescan'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -422,9 +432,13 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
             <Activity className="w-8 h-8 text-slate-600 mx-auto" />
             <div>
               {results.length === 0
-                ? isAr
-                  ? 'اضغط «تحديث» أو «فحص الآن» لاكتشاف العملات الأقرب للانفجار.'
-                  : 'Click Rescan to find pairs closest to breakout expansion.'
+                ? readOnly
+                  ? isAr
+                    ? 'جاري مزامنة نتائج الرادار الحية من الخادم.'
+                    : 'Syncing live radar setups from the server.'
+                  : isAr
+                    ? 'اضغط «تحديث» أو «فحص الآن» لاكتشاف العملات الأقرب للانفجار.'
+                    : 'Click Rescan to find pairs closest to breakout expansion.'
                 : isAr
                   ? 'لا توجد عملات في هذا القسم حالياً — جرّب اختيار «الكل».'
                   : 'No coins match this filter — try "All".'}
@@ -542,7 +556,7 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
                     className="flex flex-wrap items-center gap-2 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {onPaperBuy && (
+                    {!readOnly && onPaperBuy && (
                       openPaperSymbols?.has(coin.symbol) ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 text-xs font-bold text-[#10B981] whitespace-nowrap">
                           <Check className="w-3.5 h-3.5" />

@@ -461,41 +461,19 @@ export function computeSignalReliability(
 }
 
 export interface SortableScanLike {
+  reliabilityTier?: string;
   reliabilityScore?: number;
   totalScore: number;
   quoteVolume: number;
+  riskLevel?: RiskLevel;
   ignition?: {
     score: number;
     alignedStrategiesCount: number;
+    stage?: string;
   };
-}
-
-/**
- * Strict descending order:
- * 1) Most reliable / highest success-probability setups first
- * 2) Strongest unified score second
- * 3) Most aligned strategies / ignition confluence third
- * 4) Deepest 24h liquidity fourth
- */
-export function compareSignalsDescending(
-  a: SortableScanLike,
-  b: SortableScanLike
-): number {
-  const relDiff = (b.reliabilityScore ?? b.totalScore) - (a.reliabilityScore ?? a.totalScore);
-  if (relDiff !== 0) return relDiff;
-
-  const scoreDiff = b.totalScore - a.totalScore;
-  if (scoreDiff !== 0) return scoreDiff;
-
-  const stratDiff =
-    (b.ignition?.alignedStrategiesCount ?? 0) -
-    (a.ignition?.alignedStrategiesCount ?? 0);
-  if (stratDiff !== 0) return stratDiff;
-
-  const igDiff = (b.ignition?.score ?? 0) - (a.ignition?.score ?? 0);
-  if (igDiff !== 0) return igDiff;
-
-  return b.quoteVolume - a.quoteVolume;
+  earlyDetection?: {
+    classification?: string;
+  };
 }
 
 export type SetupGlowTier = 'elite' | 'verified' | 'none';
@@ -523,4 +501,136 @@ export function getSetupGlowTier(item: {
   }
   return 'none';
 }
+
+export function getImportanceRank(item: SortableScanLike): number {
+  const tier = getSetupGlowTier(item);
+  if (tier === 'elite') return 2;
+  if (tier === 'verified') return 1;
+  return 0;
+}
+
+/**
+ * Strict descending order:
+ * 1) Importance tier first (Elite High-Importance -> Verified Medium-Importance -> Standard)
+ * 2) Most reliable / highest success-probability setups second
+ * 3) Strongest unified score third
+ * 4) Most aligned strategies / ignition confluence fourth
+ * 5) Deepest 24h liquidity fifth
+ */
+export function compareSignalsDescending(
+  a: SortableScanLike,
+  b: SortableScanLike
+): number {
+  const impDiff = getImportanceRank(b) - getImportanceRank(a);
+  if (impDiff !== 0) return impDiff;
+
+  const relDiff = (b.reliabilityScore ?? b.totalScore) - (a.reliabilityScore ?? a.totalScore);
+  if (relDiff !== 0) return relDiff;
+
+  const scoreDiff = b.totalScore - a.totalScore;
+  if (scoreDiff !== 0) return scoreDiff;
+
+  const stratDiff =
+    (b.ignition?.alignedStrategiesCount ?? 0) -
+    (a.ignition?.alignedStrategiesCount ?? 0);
+  if (stratDiff !== 0) return stratDiff;
+
+  const igDiff = (b.ignition?.score ?? 0) - (a.ignition?.score ?? 0);
+  if (igDiff !== 0) return igDiff;
+
+  return b.quoteVolume - a.quoteVolume;
+}
+
+export interface EntryProximitySortable extends SortableScanLike {
+  price: number;
+  referenceLevels?: {
+    entryPrice: number;
+    stopLoss: number;
+    tp1: number;
+  };
+  pumpCandidate?: {
+    distanceToBreakoutPct: number;
+    alreadyExtended?: boolean;
+  };
+  scalpingExplosion?: {
+    phase?: string;
+    score?: number;
+  };
+  ignition?: {
+    score: number;
+    alignedStrategiesCount: number;
+    stage?: string;
+    distanceToEntryPct?: number;
+    ladderPhase?: string;
+  };
+  earlyDetection?: {
+    classification?: string;
+    score?: number;
+  };
+  primaryIndicators?: {
+    rsi: number;
+  };
+}
+
+export function getEntryProximityInfo(coin: EntryProximitySortable): {
+  signedPct: number;
+  absPct: number;
+  isInEntryZone: boolean;
+  isChasingOrFailed: boolean;
+} {
+  const rawSigned =
+    typeof coin.ignition?.distanceToEntryPct === 'number' &&
+    Number.isFinite(coin.ignition.distanceToEntryPct)
+      ? coin.ignition.distanceToEntryPct
+      : coin.referenceLevels?.entryPrice && coin.price > 0
+        ? ((coin.price - coin.referenceLevels.entryPrice) / coin.referenceLevels.entryPrice) * 100
+        : coin.pumpCandidate?.distanceToBreakoutPct ?? 0;
+
+  const signedPct = Number(rawSigned.toFixed(2));
+  const absPct = Math.abs(signedPct);
+  const isInEntryZone =
+    coin.ignition?.ladderPhase === 'in_entry_zone' || absPct <= 0.65;
+  const isChasingOrFailed =
+    coin.ignition?.stage === 'late_chasing' ||
+    coin.pumpCandidate?.alreadyExtended === true ||
+    coin.scalpingExplosion?.phase === 'overextended_exhaustion' ||
+    coin.earlyDetection?.classification === 'Failed Breakout' ||
+    (coin.primaryIndicators?.rsi ?? 50) >= 75;
+
+  return {
+    signedPct,
+    absPct,
+    isInEntryZone,
+    isChasingOrFailed,
+  };
+}
+
+/**
+ * Sorts opportunities by closeness to entry zone (closest-to-enter first):
+ * 1) Non-chasing / non-failed setups ahead of overextended/failed setups
+ * 2) Tier readiness (In-entry-zone / Pre-ignition / Ignition ready first)
+ * 3) Smallest absolute percentage distance to ideal entry price
+ * 4) Higher reliability & unified score
+ */
+export function compareByEntryProximity(
+  a: EntryProximitySortable,
+  b: EntryProximitySortable
+): number {
+  const pa = getEntryProximityInfo(a);
+  const pb = getEntryProximityInfo(b);
+
+  if (pa.isChasingOrFailed !== pb.isChasingOrFailed) {
+    return pa.isChasingOrFailed ? 1 : -1;
+  }
+
+  if (pa.isInEntryZone !== pb.isInEntryZone) {
+    return pa.isInEntryZone ? -1 : 1;
+  }
+
+  const distDiff = pa.absPct - pb.absPct;
+  if (Math.abs(distDiff) > 0.15) return distDiff;
+
+  return compareSignalsDescending(a, b);
+}
+
 
