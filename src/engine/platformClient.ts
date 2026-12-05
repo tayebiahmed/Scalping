@@ -70,22 +70,6 @@ export const platformApi = {
   getSession() {
     return apiJson<AuthSessionState>('/api/auth/session', 'GET');
   },
-  async bootstrapAdmin(payload: {
-    displayName: string;
-    username: string;
-    email: string;
-    password: string;
-  }) {
-    const res = await apiJson<{ ok: boolean; user: PlatformUser; sessionToken?: string }>(
-      '/api/auth/bootstrap-admin',
-      'POST',
-      payload
-    );
-    if (res.ok && res.data?.sessionToken) {
-      setMemorySessionToken(res.data.sessionToken);
-    }
-    return res;
-  },
   async login(identifier: string, password: string) {
     const res = await apiJson<{ ok: boolean; user: PlatformUser; sessionToken?: string }>(
       '/api/auth/login',
