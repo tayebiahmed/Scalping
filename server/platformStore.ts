@@ -1677,6 +1677,7 @@ export class PlatformStore {
     const client = await platformDatabase.connect();
     try {
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [731904222]);
       const tokenHash = hashTokenSha256(rawToken);
       const tokenResult = await client.query<{ user_id: string }>(
         'SELECT user_id FROM cryptoscanner_password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW() FOR UPDATE',
