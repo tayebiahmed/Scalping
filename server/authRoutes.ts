@@ -7,6 +7,11 @@ import {
   type AuthenticatedRequest,
 } from './authMiddleware.ts';
 import { PlatformStore, platformStore } from './platformStore.ts';
+import {
+  isChatIdAuthorized,
+  isValidChatId,
+  isValidTelegramBotToken,
+} from './telegramService.ts';
 
 function stripQuotes(val?: string | null): string {
   if (!val) return '';
@@ -153,6 +158,66 @@ async function sendRecoveryEmailWithResend(params: {
   return { ok: false, fromUsed: candidates[candidates.length - 1] || '', status: lastStatus, detail: lastDetail };
 }
 
+async function sendRecoveryLinkViaTelegram(
+  resetUrl: string
+): Promise<{ ok: boolean; attempted: boolean; detail?: string }> {
+  const botToken = stripQuotes(process.env.TELEGRAM_BOT_TOKEN);
+  if (!botToken || !isValidTelegramBotToken(botToken)) {
+    return { ok: false, attempted: false, detail: 'missing or invalid bot token' };
+  }
+
+  const defaultChat = stripQuotes(process.env.TELEGRAM_DEFAULT_CHAT_ID);
+  const allowedRaw = stripQuotes(process.env.TELEGRAM_ALLOWED_CHAT_IDS);
+  const allowedList = allowedRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const candidateChats = [defaultChat, ...allowedList].filter(
+    (id, idx, arr) =>
+      id.length > 0 &&
+      arr.indexOf(id) === idx &&
+      isValidChatId(id) &&
+      isChatIdAuthorized(id, allowedRaw || undefined)
+  );
+
+  if (candidateChats.length === 0) {
+    return { ok: false, attempted: false, detail: 'no valid authorized telegram chat id' };
+  }
+
+  const text = [
+    '🔐 <b>ScalpingDZ — استعادة كلمة مرور المدير</b>',
+    '',
+    'تم طلب رابط إعادة تعيين كلمة المرور لحساب المدير:',
+    resetUrl,
+    '',
+    '⏱ الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.',
+  ].join('\n');
+
+  let lastDetail = '';
+  for (const chatId of candidateChats) {
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+      });
+      if (tgRes.ok) {
+        return { ok: true, attempted: true };
+      }
+      lastDetail = await tgRes.text().catch(() => `HTTP ${tgRes.status}`);
+    } catch (err) {
+      lastDetail = err instanceof Error ? err.message : 'Telegram request error';
+    }
+  }
+  return { ok: false, attempted: true, detail: lastDetail.slice(0, 200) };
+}
+
 export function createAuthRouter(store: PlatformStore = platformStore) {
   const router = express.Router();
   const mw = createAuthMiddlewares(store);
@@ -197,34 +262,82 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
     try {
       const reset = await store.createAdminPasswordReset(email);
+      if (!reset) {
+        res.json(generic);
+        return;
+      }
+
       const apiKey = stripQuotes(process.env.RESEND_API_KEY);
       const configuredFrom = stripQuotes(process.env.AUTH_EMAIL_FROM);
       const baseUrl = resolvePublicBaseUrl(req);
-      if (reset && apiKey && baseUrl) {
-        const link = new URL('/reset-password', baseUrl);
-        link.searchParams.set('token', reset.rawToken);
-        const html = `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`;
+      if (!baseUrl) {
+        console.warn('[auth] Password recovery link could not determine public base URL.');
+        res.status(503).json({
+          ok: false,
+          error: 'Recovery delivery unavailable: APP_BASE_URL is missing.',
+        });
+        return;
+      }
+
+      const link = new URL('/reset-password', baseUrl);
+      link.searchParams.set('token', reset.rawToken);
+      const resetUrl = link.toString();
+
+      let emailDelivered = false;
+      let emailErrorDetail = '';
+      if (apiKey) {
+        const html = `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${resetUrl}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`;
         const sendResult = await sendRecoveryEmailWithResend({
           apiKey,
           configuredFrom,
           to: email,
           html,
         });
+        emailDelivered = sendResult.ok;
         if (!sendResult.ok) {
+          emailErrorDetail = `HTTP ${sendResult.status}: ${String(sendResult.detail || '').slice(0, 160)}`;
           console.error(
-            `[auth] Password recovery email provider rejected the request (HTTP ${sendResult.status}): ${String(sendResult.detail || '').slice(0, 200)}`
+            `[auth] Password recovery email provider rejected the request (${emailErrorDetail})`
           );
         }
-      } else if (reset) {
+      } else {
         console.warn(
-          `[auth] Password recovery email is not configured (hasKey=${Boolean(apiKey)}, hasFrom=${Boolean(configuredFrom)}, hasBaseUrl=${Boolean(baseUrl)}).`
+          `[auth] Password recovery email is not configured (hasKey=false, hasFrom=${Boolean(configuredFrom)}).`
         );
+      }
+
+      let telegramDelivered = false;
+      let telegramDetail = '';
+      if (!emailDelivered) {
+        const tgResult = await sendRecoveryLinkViaTelegram(resetUrl);
+        telegramDelivered = tgResult.ok;
+        if (!tgResult.ok && tgResult.attempted) {
+          telegramDetail = tgResult.detail || 'Telegram sendMessage failed';
+          console.error(`[auth] Telegram recovery fallback failed: ${telegramDetail}`);
+        }
+      }
+
+      if (!emailDelivered && !telegramDelivered) {
+        console.error(
+          `[auth] Password recovery delivery failed across all channels (email=${emailErrorDetail || 'unconfigured'}, telegram=${telegramDetail || 'unconfigured'}).`
+        );
+        res.status(503).json({
+          ok: false,
+          error:
+            'Recovery delivery failed: Resend rejected the email and Telegram fallback is unavailable.',
+        });
+        return;
       }
     } catch (error) {
       console.error(
         '[auth] Password recovery request failed:',
         error instanceof Error ? error.message : 'unknown error'
       );
+      res.status(503).json({
+        ok: false,
+        error: 'Password recovery is temporarily unavailable.',
+      });
+      return;
     }
     res.json(generic);
   });

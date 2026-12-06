@@ -911,7 +911,8 @@ export class PlatformStore {
   private databaseEnabled: boolean = Boolean(platformDatabase);
   private persistenceQueue: Promise<void> = Promise.resolve();
   private persistenceError: Error | null = null;
-  private lastSyncedDbUpdatedAtMs = 0;
+  private lastSyncedDbVersion = '';
+  private pendingSyncPromise: Promise<void> | null = null;
   private localResetTokens = new Map<string, { userId: string; expiresAt: number }>();
 
   constructor(filePath = DEFAULT_PLATFORM_DB) {
@@ -1402,8 +1403,8 @@ export class PlatformStore {
         'CREATE INDEX IF NOT EXISTS cryptoscanner_password_reset_user_idx ON cryptoscanner_password_reset_tokens (user_id, created_at DESC)'
       );
 
-      const result = await platformDatabase.query<{ state: unknown; updated_ms: number | string | null }>(
-        'SELECT state, (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms FROM cryptoscanner_platform_state WHERE state_key = $1',
+      const result = await platformDatabase.query<{ state: unknown; db_version: string | null }>(
+        'SELECT state, updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
         ['primary']
       );
       const storedState = result.rows[0]?.state;
@@ -1414,20 +1415,18 @@ export class PlatformStore {
             ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
             : (storedState as Partial<PlatformPersistedState>);
         this.state = this.normalizeState(parsed);
-        const dbUpdated = Number(result.rows[0]?.updated_ms || 0);
-        if (Number.isFinite(dbUpdated) && dbUpdated > 0) {
-          this.lastSyncedDbUpdatedAtMs = dbUpdated;
+        if (result.rows[0]?.db_version) {
+          this.lastSyncedDbVersion = result.rows[0].db_version;
         }
       } else {
         // First boot only: import the existing JSON state if it is present.
         this.state = this.load();
-        const inserted = await platformDatabase.query<{ updated_ms: number | string | null }>(
-          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb) RETURNING (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms',
+        const inserted = await platformDatabase.query<{ db_version: string | null }>(
+          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb) RETURNING updated_at::text AS db_version',
           ['primary', this.state.schemaVersion, JSON.stringify(this.state)]
         );
-        const dbUpdated = Number(inserted.rows[0]?.updated_ms || 0);
-        if (Number.isFinite(dbUpdated) && dbUpdated > 0) {
-          this.lastSyncedDbUpdatedAtMs = dbUpdated;
+        if (inserted.rows[0]?.db_version) {
+          this.lastSyncedDbVersion = inserted.rows[0].db_version;
         }
       }
 
@@ -1452,40 +1451,46 @@ export class PlatformStore {
 
   async syncFromDatabaseIfStale(): Promise<void> {
     if (!this.databaseEnabled || !platformDatabase) return;
-    await this.flushPersistence();
-    try {
-      const meta = await platformDatabase.query<{ updated_ms: number | string | null }>(
-        'SELECT (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms FROM cryptoscanner_platform_state WHERE state_key = $1',
-        ['primary']
-      );
-      const dbUpdated = Number(meta.rows[0]?.updated_ms || 0);
-      if (!Number.isFinite(dbUpdated) || dbUpdated <= this.lastSyncedDbUpdatedAtMs) {
-        return;
-      }
-      const rowRes = await platformDatabase.query<{ state: unknown; updated_ms: number | string | null }>(
-        'SELECT state, (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms FROM cryptoscanner_platform_state WHERE state_key = $1',
-        ['primary']
-      );
-      const storedState = rowRes.rows[0]?.state;
-      if (storedState !== undefined) {
-        const parsed =
-          typeof storedState === 'string'
-            ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
-            : (storedState as Partial<PlatformPersistedState>);
-        this.state = this.normalizeState(parsed);
-        const refreshedMs = Number(rowRes.rows[0]?.updated_ms || dbUpdated);
-        if (Number.isFinite(refreshedMs) && refreshedMs > 0) {
-          this.lastSyncedDbUpdatedAtMs = refreshedMs;
-        }
-        this.ensureEnvAdminSeeded();
-        await this.flushPersistence();
-      }
-    } catch (error) {
-      console.warn(
-        '[platform-store] Failed cross-instance PostgreSQL refresh check:',
-        error instanceof Error ? error.message : String(error)
-      );
+    if (this.pendingSyncPromise) {
+      await this.pendingSyncPromise;
+      return;
     }
+    this.pendingSyncPromise = (async () => {
+      await this.flushPersistence();
+      try {
+        const meta = await platformDatabase.query<{ db_version: string | null }>(
+          'SELECT updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
+          ['primary']
+        );
+        const dbVersion = meta.rows[0]?.db_version || '';
+        if (!dbVersion || dbVersion === this.lastSyncedDbVersion) {
+          return;
+        }
+        const rowRes = await platformDatabase.query<{ state: unknown; db_version: string | null }>(
+          'SELECT state, updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
+          ['primary']
+        );
+        const storedState = rowRes.rows[0]?.state;
+        if (storedState !== undefined) {
+          const parsed =
+            typeof storedState === 'string'
+              ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
+              : (storedState as Partial<PlatformPersistedState>);
+          this.state = this.normalizeState(parsed);
+          this.lastSyncedDbVersion = rowRes.rows[0]?.db_version || dbVersion;
+          this.ensureEnvAdminSeeded();
+          await this.flushPersistence();
+        }
+      } catch (error) {
+        console.warn(
+          '[platform-store] Failed cross-instance PostgreSQL refresh check:',
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    })().finally(() => {
+      this.pendingSyncPromise = null;
+    });
+    await this.pendingSyncPromise;
   }
 
   private persist(): void {
@@ -1495,13 +1500,12 @@ export class PlatformStore {
       const schemaVersion = this.state.schemaVersion;
       this.persistenceQueue = this.persistenceQueue
         .then(async () => {
-          const res = await database.query<{ updated_ms: number | string | null }>(
-            'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW() RETURNING (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms',
+          const res = await database.query<{ db_version: string | null }>(
+            'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW() RETURNING updated_at::text AS db_version',
             ['primary', schemaVersion, snapshot]
           );
-          const dbUpdated = Number(res.rows[0]?.updated_ms || 0);
-          if (Number.isFinite(dbUpdated) && dbUpdated > this.lastSyncedDbUpdatedAtMs) {
-            this.lastSyncedDbUpdatedAtMs = dbUpdated;
+          if (res.rows[0]?.db_version) {
+            this.lastSyncedDbVersion = res.rows[0].db_version;
           }
           this.persistenceError = null;
         })
@@ -1703,6 +1707,7 @@ export class PlatformStore {
       const admin = this.state.users.find((u) => u.id === rec.userId && u.role === 'admin' && u.status === 'active');
       if (!admin) return false;
       admin.passwordHash = hashPassword(newPassword);
+      admin.lastLoginAt = admin.lastLoginAt ?? now;
       admin.updatedAt = now;
       this.state.sessions = this.state.sessions.filter((s) => s.userId !== rec.userId);
       for (const [k, entry] of this.localResetTokens.entries()) {
@@ -1733,11 +1738,13 @@ export class PlatformStore {
       const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
       const admin = nextState.users.find((u) => u.id === userId && u.role === 'admin' && u.status === 'active');
       if (!admin) { await client.query('ROLLBACK'); return false; }
+      const now = Date.now();
       admin.passwordHash = hashPassword(newPassword);
-      admin.updatedAt = Date.now();
+      admin.lastLoginAt = admin.lastLoginAt ?? now;
+      admin.updatedAt = now;
       nextState.sessions = nextState.sessions.filter((s) => s.userId !== userId);
-      const updatedStateRes = await client.query<{ updated_ms: number | string | null }>(
-        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1 RETURNING (EXTRACT(EPOCH FROM updated_at) * 1000) AS updated_ms',
+      const updatedStateRes = await client.query<{ db_version: string | null }>(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1 RETURNING updated_at::text AS db_version',
         ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
       );
       await client.query(
@@ -1746,9 +1753,8 @@ export class PlatformStore {
       );
       await client.query('COMMIT');
       this.state = nextState;
-      const dbUpdated = Number(updatedStateRes.rows[0]?.updated_ms || Date.now());
-      if (Number.isFinite(dbUpdated) && dbUpdated > 0) {
-        this.lastSyncedDbUpdatedAtMs = dbUpdated;
+      if (updatedStateRes.rows[0]?.db_version) {
+        this.lastSyncedDbVersion = updatedStateRes.rows[0].db_version;
       }
       return true;
     } catch (error) {

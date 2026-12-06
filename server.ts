@@ -89,6 +89,21 @@ const PORT = isProdEnv ? Number(process.env.PORT) || 3000 : 3000;
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '512kb' }));
+app.use('/api', async (_req, res, next) => {
+  try {
+    await ensureServerReady();
+    await platformStore.syncFromDatabaseIfStale();
+    next();
+  } catch (err) {
+    console.error('[api] Store sync failed:', err instanceof Error ? err.message : String(err));
+    if (!res.headersSent) {
+      res.status(503).json({
+        ok: false,
+        error: 'Platform persistence is temporarily unavailable',
+      });
+    }
+  }
+});
 app.use('/api', authMiddleware.attachAuthContext);
 app.use('/api', verifyCsrfOrigin);
 

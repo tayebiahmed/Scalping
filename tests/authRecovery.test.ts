@@ -240,5 +240,90 @@ describe('Admin Login Sync & Password Recovery Flow', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it('delivers password recovery link via Telegram admin chat when Resend fails and returns 503 if all channels fail', async () => {
+    const prevBot = process.env.TELEGRAM_BOT_TOKEN;
+    const prevChat = process.env.TELEGRAM_DEFAULT_CHAT_ID;
+    const prevAllowed = process.env.TELEGRAM_ALLOWED_CHAT_IDS;
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.AUTH_EMAIL_FROM = 'owner@gmail.com';
+    process.env.ADMIN_EMAIL = 'admin@scalping.enzonic.dev';
+    process.env.TELEGRAM_BOT_TOKEN = '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890';
+    process.env.TELEGRAM_DEFAULT_CHAT_ID = '987654321';
+    delete process.env.TELEGRAM_ALLOWED_CHAT_IDS;
+
+    let tgDeliveredLink = '';
+    const originalFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.resend.com/emails') {
+        return new Response(JSON.stringify({ message: 'You can only send testing emails to your own email address' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://api.telegram.org/bot')) {
+        const parsed = JSON.parse(String(init?.body || '{}')) as { chat_id?: string; text?: string };
+        expect(parsed.chat_id).toBe('987654321');
+        const m = String(parsed.text || '').match(/https:\/\/scalping\.enzonic\.dev\/reset-password\?token=([A-Za-z0-9_-]+)/);
+        if (m) tgDeliveredLink = m[0];
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    });
+
+    try {
+      const resTg = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '10.10.10.1',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'scalping.enzonic.dev',
+        },
+        body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
+      });
+      expect(resTg.status).toBe(200);
+      expect(tgDeliveredLink).toContain('https://scalping.enzonic.dev/reset-password?token=');
+
+      // Verify Telegram-delivered token actually resets password
+      const token = new URL(tgDeliveredLink).searchParams.get('token')!;
+      const resetRes = await originalFetch(`${baseUrl}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '10.10.10.1',
+        },
+        body: JSON.stringify({ token, password: 'TgResetPass8!' }),
+      });
+      expect(resetRes.status).toBe(200);
+
+      // When both Resend and Telegram fail/are absent, real admin reset returns 503 instead of silent 200
+      delete process.env.TELEGRAM_BOT_TOKEN;
+      delete process.env.TELEGRAM_DEFAULT_CHAT_ID;
+      const resFail = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '10.10.10.2',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'scalping.enzonic.dev',
+        },
+        body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
+      });
+      expect(resFail.status).toBe(503);
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevBot === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = prevBot;
+      if (prevChat === undefined) delete process.env.TELEGRAM_DEFAULT_CHAT_ID;
+      else process.env.TELEGRAM_DEFAULT_CHAT_ID = prevChat;
+      if (prevAllowed === undefined) delete process.env.TELEGRAM_ALLOWED_CHAT_IDS;
+      else process.env.TELEGRAM_ALLOWED_CHAT_IDS = prevAllowed;
+    }
+  });
 });
 

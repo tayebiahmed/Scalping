@@ -55,8 +55,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
     e.preventDefault(); setError(null); setNotice(null); setBusy(true);
     try {
       const res = await platformApi.requestPasswordReset(recoveryEmail.trim());
-      if (!res.ok) { setError(res.error || (isAr ? 'تعذر إرسال الطلب حالياً.' : 'Unable to submit request.')); return; }
-      setNotice(isAr ? 'إذا كان البريد مرتبطاً بحساب المدير فسيصلك رابط الاستعادة.' : 'If the email belongs to the administrator, a recovery link will be sent.');
+      if (!res.ok) {
+        if (isAr && res.status === 503) {
+          setError('تعذر إرسال رابط الاستعادة عبر البريد أو تيليجرام؛ تأكد من توثيق النطاق في Resend أو إعدادات البوت.');
+        } else {
+          setError(res.error || (isAr ? 'تعذر إرسال الطلب حالياً.' : 'Unable to submit request.'));
+        }
+        return;
+      }
+      setNotice(isAr ? 'تم إرسال رابط الاستعادة عبر البريد الإلكتروني أو تيليجرام المدير إن طابق البريد المسجل.' : 'If the email belongs to the administrator, a recovery link has been dispatched.');
     } finally { setBusy(false); }
   };
 
