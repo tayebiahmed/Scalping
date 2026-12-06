@@ -66,6 +66,8 @@ import { binanceService } from './server/binanceService.ts';
 import { binanceSpotTrader, generateClientOrderId } from './server/binanceSpotTrader.ts';
 import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
 import { createStrategyIntelRouter } from './server/strategyIntelRoutes.ts';
+import { createTrainingRouter } from './server/trainingRoutes.ts';
+import { trainingCollector } from './server/trainingCollector.ts';
 import { platformStore } from './server/platformStore.ts';
 import { scannerRunner } from './server/scannerRunner.ts';
 import { scheduler } from './server/scheduler.ts';
@@ -137,6 +139,8 @@ app.use('/api', (req, res, next) => {
     });
   });
 });
+
+app.use('/api/training', createTrainingRouter());
 
 function isValidSymbol(symbol: string): boolean {
   return /^[A-Z0-9]{2,20}USDT$/.test(symbol.trim().toUpperCase());
@@ -3803,6 +3807,28 @@ app.use('/api', (_req, res) => {
 // Vite dev middleware or static production assets
 async function bootstrap() {
   await platformStore.initialize();
+  await trainingCollector.initDatabase();
+
+  const syncTrainingCollectorSafely = () => {
+    try {
+      trainingCollector.collectFromSources({
+        paperPortfolio: platformStore.getPaperPortfolio(),
+        trackedSignals: storage.getTrackedSignals(),
+        platformSignals: platformStore.listSignals({ isDemo: false }),
+        platformOutcomes: platformStore.listRealOutcomes(),
+        auditLogs: platformStore.listAuditLogs(300),
+        scanResults: scannerRunner.getResults(),
+        btcRegime: scannerRunner.getBtcRegime(),
+        binanceTestnetActive: binanceSpotTrader.getCredentials().testnet,
+      });
+    } catch {
+      // Non-fatal read-only collection pass
+    }
+  };
+  syncTrainingCollectorSafely();
+  scannerRunner.onScanComplete(syncTrainingCollectorSafely);
+  scannerRunner.onOutcomesUpdate(syncTrainingCollectorSafely);
+  scannerRunner.onPaperUpdate(syncTrainingCollectorSafely);
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
 

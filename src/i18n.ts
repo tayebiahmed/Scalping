@@ -5,6 +5,7 @@ export const TRANSLATIONS = {
   ar: {
     appName: 'BINANCE SMART SCANNER AI',
     navDashboard: 'لوحة القيادة',
+    navStrategyTraining: 'تدريب الاستراتيجيات',
     navQuantIntel: 'SCALPINGDZ Quant Intelligence',
     navOpportunityIntel: 'مركز اكتشاف الفرص الذكية',
     navPreExplosionRadar: 'رادار ما قبل الانفجار',
@@ -99,6 +100,7 @@ export const TRANSLATIONS = {
   en: {
     appName: 'BINANCE SMART SCANNER AI',
     navDashboard: 'Dashboard',
+    navStrategyTraining: 'Strategy Training',
     navQuantIntel: 'Quant Intelligence',
     navOpportunityIntel: 'Opportunity Intelligence',
     navPreExplosionRadar: 'Pre-Explosion Radar',

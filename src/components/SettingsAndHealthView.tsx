@@ -29,6 +29,7 @@ import {
   type StrategyId,
   type Timeframe,
 } from '../engine/types.ts';
+import type { SettingsPrefillDraft } from '../engine/trainingTypes.ts';
 import type { BinanceSpotStatus } from './PaperPortfolioView.tsx';
 import { formatDateTime } from '../utils/format.ts';
 import { ApiKeyManager } from './ApiKeyManager.tsx';
@@ -41,6 +42,8 @@ interface SettingsAndHealthViewProps {
   paperConfig?: PaperPortfolioConfig;
   lang: Language;
   readOnly?: boolean;
+  prefillDraft?: SettingsPrefillDraft | null;
+  onClearPrefillDraft?: () => void;
   onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
   onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
   onToggleScheduler: (pause: boolean) => Promise<void>;
@@ -58,6 +61,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   paperConfig,
   lang,
   readOnly = false,
+  prefillDraft = null,
+  onClearPrefillDraft,
   onUpdateSettings,
   onResetSettings,
   onToggleScheduler,
@@ -341,6 +346,77 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {!readOnly && prefillDraft && (
+        <section className="bg-[#0E182B] border border-[#F0B90B]/60 rounded-xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-[#F0B90B]">
+                {isAr
+                  ? 'مسودة تعديل مقترحة من قسم تدريب الاستراتيجيات — بانتظار تأكيدك الصريح'
+                  : 'Pre-filled Recommendation Draft — Explicit Confirmation Required'}
+              </div>
+              <div className="text-sm font-bold text-white">{prefillDraft.titleAr}</div>
+              <p className="text-xs text-slate-300">{prefillDraft.reasonAr}</p>
+            </div>
+            {onClearPrefillDraft && (
+              <button
+                type="button"
+                onClick={onClearPrefillDraft}
+                className="text-slate-400 hover:text-white p-1"
+                aria-label="Dismiss draft"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <div className="rounded-lg bg-[#060A13] border border-[#1B2942] p-3 text-xs font-mono text-slate-200 space-y-1">
+            {prefillDraft.paperPatch && (
+              <div>Paper/Spot Config: {JSON.stringify(prefillDraft.paperPatch)}</div>
+            )}
+            {prefillDraft.scannerPatch && (
+              <div>Scanner Settings: {JSON.stringify(prefillDraft.scannerPatch)}</div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  if (prefillDraft.scannerPatch) {
+                    await onUpdateSettings(prefillDraft.scannerPatch);
+                  }
+                  if (prefillDraft.paperPatch && onUpdatePaperConfig) {
+                    await onUpdatePaperConfig(prefillDraft.paperPatch);
+                  }
+                  setStatusMsg(
+                    isAr
+                      ? 'تم تأكيد وحفظ التعديل اليدوي المقترح بنجاح.'
+                      : 'Confirmed and saved suggested manual update.'
+                  );
+                  onClearPrefillDraft?.();
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] text-[#060A13] text-xs font-bold"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{isAr ? 'تأكيد وحفظ التعديل يدوياً' : 'Confirm & Apply Manually'}</span>
+            </button>
+            {onClearPrefillDraft && (
+              <button
+                type="button"
+                onClick={onClearPrefillDraft}
+                className="px-3 py-2 rounded-lg bg-[#162238] border border-[#283B5E] text-xs text-slate-300"
+              >
+                {isAr ? 'إلغاء المسودة' : 'Discard Draft'}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       {!readOnly && (
         <ApiKeyManager
           isOpen={showApiKeyModal}

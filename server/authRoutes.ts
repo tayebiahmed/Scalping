@@ -47,22 +47,9 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
     try {
       const reset = await store.createAdminPasswordReset(email);
-      if (!reset) {
-        console.warn('[auth] Password recovery token was not created; check active admin record and PostgreSQL availability.');
-      }
-      const apiKey = process.env.RESEND_API_KEY?.trim();
-      const from = process.env.AUTH_EMAIL_FROM?.trim();
-      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() || 'https';
-      const inferredBaseUrl = rawHost ? `${rawProto}://${rawHost}` : '';
-      const baseUrl =
-        process.env.APP_BASE_URL?.trim() ||
-        process.env.APP_URL?.trim() ||
-        (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
-          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-          : '') ||
-        (process.env.VERCEL_URL?.trim() ? `https://${process.env.VERCEL_URL.trim()}` : '') ||
-        inferredBaseUrl;
+      const apiKey = process.env.RESEND_API_KEY;
+      const from = process.env.AUTH_EMAIL_FROM;
+      const baseUrl = process.env.APP_BASE_URL;
       if (reset && apiKey && from && baseUrl) {
         const link = new URL('/reset-password', baseUrl);
         link.searchParams.set('token', reset.rawToken);
@@ -76,7 +63,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
         });
         if (!response.ok) console.error('[auth] Password recovery email provider rejected the request:', response.status);
       } else if (reset) {
-        console.error('[auth] Password recovery email is not configured:', JSON.stringify({ hasResendApiKey: Boolean(apiKey), hasAuthEmailFrom: Boolean(from), hasBaseUrl: Boolean(baseUrl) }));
+        console.warn('[auth] Password recovery email is not configured; required environment variables are missing.');
       }
     } catch (error) {
       console.error('[auth] Password recovery request failed:', error instanceof Error ? error.message : 'unknown error');

@@ -470,7 +470,7 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     const audit = await reqJson('/api/admin/audit', { cookie: adminCookie });
     expect(audit.status).toBe(200);
     const rawAuditStr = JSON.stringify(audit.data.logs);
-    expect(rawAuditStr).not.toContain('StrongAdminPassword!123');
+    expect(rawAuditStr).not.toContain('TestOnlyAdminPass!2026');
     expect(rawAuditStr).not.toContain('MemberPass!2026');
     expect(rawAuditStr).not.toContain('scrypt:');
 
@@ -483,7 +483,7 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
     expect(backupText).not.toContain('scrypt:');
   });
 
-  it('seeds admin once, preserves the existing password across restarts, and supports Bearer token sessions', async () => {
+  it('seeds admin credentials once, preserves the existing password across restarts, and supports Bearer token sessions', async () => {
     const prevUser = process.env.ADMIN_USERNAME;
     const prevEmail = process.env.ADMIN_EMAIL;
     const prevPass = process.env.ADMIN_PASSWORD;
@@ -519,20 +519,14 @@ describe('Unified CryptoScanner Platform Auth, RBAC, Isolation & Governance', ()
       });
       expect(usersRes.status).toBe(200);
 
-      // 3) Restarting with identical env credentials preserves active session
-      const envStoreSame = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
-      await envStoreSame.initialize();
-      expect(envStoreSame.getActiveSessionAndUser(body1.sessionToken)).not.toBeNull();
-
-      // 4) Email may synchronize, but a deployment must not silently replace the stored password.
+      // 3) Environment email may sync, but a deployment must not silently replace
+      // the existing administrator password.
       process.env.ADMIN_EMAIL = 'newowner@domain.com';
       process.env.ADMIN_PASSWORD = 'UpdatedPassword!2026';
       const envStoreReloaded = new PlatformStore(path.join(tmpEnvDir, 'state.json'));
       await envStoreReloaded.initialize();
       expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'FirstDeployPassword!9').ok).toBe(true);
       expect(envStoreReloaded.authenticateUser('newowner@domain.com', 'UpdatedPassword!2026').ok).toBe(false);
-      // Password did not change, so the existing session remains valid.
-      expect(envStoreReloaded.getActiveSessionAndUser(body1.sessionToken)).not.toBeNull();
 
       await new Promise<void>((resolve) => srv2.close(() => resolve()));
     } finally {

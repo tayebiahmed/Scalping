@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   Flame,
+  FlaskConical,
   Globe,
   Layers,
   LayoutDashboard,
@@ -57,6 +58,7 @@ import { PreExplosionRadarView } from './components/PreExplosionRadarView.tsx';
 import { QuantIntelligenceView } from './components/QuantIntelligenceView.tsx';
 import { RankingTable } from './components/RankingTable.tsx';
 import { SettingsAndHealthView } from './components/SettingsAndHealthView.tsx';
+import { StrategyTrainingView } from './components/StrategyTrainingView.tsx';
 import { ImportanceLegend, SetupImportanceIcon } from './components/SetupImportanceIcon.tsx';
 import { SignalDetailDrawer } from './components/SignalDetailDrawer.tsx';
 import { SignalLadderBar } from './components/SignalLadderBar.tsx';
@@ -110,6 +112,7 @@ import type {
   TrackedSignalRecord,
   UnifiedScanResult,
 } from './engine/types.ts';
+import type { SettingsPrefillDraft } from './engine/trainingTypes.ts';
 import { t } from './i18n.ts';
 import {
   formatCompactUsd,
@@ -125,6 +128,7 @@ type PageId =
   | 'quantIntel'
   | 'opportunityIntel'
   | 'strategyIntel'
+  | 'strategyTraining'
   | 'preExplosionRadar'
   | 'paperPortfolio'
   | 'pumpInvest'
@@ -203,6 +207,7 @@ export default function App() {
     return adminConsolePageFromPath(initialPath) || 'adminUsers';
   });
   const [pumpInvestTab, setPumpInvestTab] = useState<PumpInvestTab>('pump');
+  const [settingsPrefillDraft, setSettingsPrefillDraft] = useState<SettingsPrefillDraft | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settings, setSettings] = useState<ScannerSettings>(() => {
     const defaults = createDefaultSettings();
@@ -1786,6 +1791,9 @@ export default function App() {
           label: isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center',
           icon: BarChart3,
         },
+        ...(!isMemberMode
+          ? [{ id: 'strategyTraining' as PageId, label: dict.navStrategyTraining, icon: FlaskConical }]
+          : []),
         { id: 'quantIntel', label: dict.navQuantIntel, icon: BrainCircuit },
         { id: 'opportunityIntel', label: dict.navOpportunityIntel, icon: Compass },
         { id: 'preExplosionRadar', label: dict.navPreExplosionRadar, icon: Radar },
@@ -1827,6 +1835,9 @@ export default function App() {
       id: 'strategyIntel',
       label: isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center',
     },
+    ...(!isMemberMode
+      ? [{ id: 'strategyTraining' as PageId, label: dict.navStrategyTraining }]
+      : []),
     { id: 'quantIntel', label: isAr ? 'الذكاء الكمي 5Q' : 'Quant Intel' },
     { id: 'preExplosionRadar', label: dict.navPreExplosionRadar },
     ...(!isMemberMode
@@ -3737,6 +3748,17 @@ export default function App() {
             </div>
           )}
 
+          {/* PAGE: STRATEGY TRAINING (READ & ANALYZE ONLY) */}
+          {!isMemberMode && page === 'strategyTraining' && (
+            <StrategyTrainingView
+              lang={lang}
+              onOpenSettingsWithPrefill={(draft) => {
+                setSettingsPrefillDraft(draft);
+                setPage('settings');
+              }}
+            />
+          )}
+
           {/* PAGE: SCALPINGDZ QUANT INTELLIGENCE HUB */}
           {page === 'quantIntel' && (
             <QuantIntelligenceView
@@ -3913,6 +3935,8 @@ export default function App() {
               binanceSpotStatus={binanceSpotStatus}
               paperConfig={paperPortfolio.config}
               lang={lang}
+              prefillDraft={settingsPrefillDraft}
+              onClearPrefillDraft={() => setSettingsPrefillDraft(null)}
               onUpdateSettings={handleUpdateSettings}
               onResetSettings={handleResetSettings}
               onToggleScheduler={handleToggleScheduler}
