@@ -80,6 +80,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
     } finally { setBusy(false); }
   };
 
+  const handleSyncAdmin = async () => {
+    setError(null); setNotice(null); setBusy(true);
+    try {
+      const res = await platformApi.syncAdminCredentials();
+      if (!res.ok) {
+        setError(res.error || (isAr ? 'تعذر مزامنة بيانات المدير.' : 'Unable to sync admin credentials.'));
+        return;
+      }
+      setNotice(isAr ? 'تمت مزامنة بيانات المدير بنجاح من متغيرات البيئة. يمكنك تسجيل الدخول الآن.' : 'Admin credentials successfully synchronized from environment variables. You can sign in now.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -244,6 +258,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <ArrowUpRight className="h-4 w-4" />
               </button>
               <button type="button" onClick={() => { setAuthMode('forgot'); setError(null); setNotice(null); }} className="w-full pt-1 text-center text-xs font-semibold text-emerald-300 transition hover:text-emerald-200 hover:underline">{isAr ? 'نسيت كلمة المرور؟' : 'Forgot password?'}</button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSyncAdmin}
+                className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                <span>{isAr ? 'مزامنة بيانات المدير من البيئة (ADMIN_SYNC_PASSWORD)' : 'Sync Admin Credentials from Env'}</span>
+              </button>
             </form>
           )}
 
