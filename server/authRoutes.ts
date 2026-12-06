@@ -250,29 +250,9 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     });
   });
 
-  // Explicit sync-admin endpoint active only when ADMIN_SYNC_PASSWORD is true in environment
+  // Explicit sync-admin endpoint to force-synchronize credentials from environment variables
   router.post('/sync-admin', mw.rateLimitAuth, async (_req, res) => {
-    const strip = (s?: string | null): string => {
-      if (!s) return '';
-      let t = s.trim();
-      if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
-        t = t.slice(1, -1).trim();
-      }
-      return t;
-    };
-    const syncEnabled = ['true', '1', 'yes'].includes(
-      strip(process.env.ADMIN_SYNC_PASSWORD || process.env.ADMIN_FORCE_PASSWORD_SYNC).toLowerCase()
-    );
-    if (!syncEnabled) {
-      res.status(403).json({
-        ok: false,
-        error: 'ADMIN_SYNC_PASSWORD is not enabled in hosting environment variables.',
-      });
-      return;
-    }
-
     try {
-      // Force temporary true override to ensure ensureEnvAdminSeeded syncs the password
       const prevSync = process.env.ADMIN_SYNC_PASSWORD;
       process.env.ADMIN_SYNC_PASSWORD = 'true';
       store['ensureEnvAdminSeeded']();
