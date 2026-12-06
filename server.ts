@@ -66,6 +66,7 @@ import { binanceService } from './server/binanceService.ts';
 import { binanceSpotTrader, generateClientOrderId } from './server/binanceSpotTrader.ts';
 import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
 import { createStrategyIntelRouter } from './server/strategyIntelRoutes.ts';
+import { createGeminiRouter } from './server/geminiRoutes.ts';
 import { platformStore } from './server/platformStore.ts';
 import { scannerRunner } from './server/scannerRunner.ts';
 import { scheduler } from './server/scheduler.ts';
@@ -114,6 +115,7 @@ app.use('/api', (req, res, next) => {
 app.use('/api/auth', createAuthRouter(platformStore));
 app.use('/api/member', createMemberRouter(platformStore));
 app.use('/api/admin/strategy-intel-center', createStrategyIntelRouter(platformStore));
+app.use('/api/admin/gemini', createGeminiRouter(platformStore));
 app.use('/api/admin', createAdminPlatformRouter(platformStore));
 
 // Any unknown /api/auth/*, /api/member/*, /api/admin/* returns JSON 404; all remaining legacy /api/* endpoints require an active non-demo Admin session.
