@@ -1,9 +1,12 @@
 import type {
+  AutoInspectedCoin,
+  AutoInspectionVerdict,
   BtcRegimeSnapshot,
   MonitoredAutoCoin,
   PaperAutoStrategyMode,
   PaperExecutionMode,
   PaperPortfolioConfig,
+  PaperPortfolioState,
   PaperScalpingTimeframe,
   PaperStrategyOpportunity,
   PaperStrategyPillar,
@@ -15,6 +18,18 @@ import type {
   Timeframe,
   UnifiedScanResult,
 } from './types.ts';
+
+export interface VerifiedExternalSignalRef {
+  symbol: string;
+  origin: 'telegram_verified' | 'intelligence_center';
+  strategyKey?: string;
+  strategyLabelAr?: string;
+  strategyLabelEn?: string;
+  score: number;
+  timeframe?: Timeframe;
+  entryPrice?: number;
+  createdAt?: number;
+}
 
 export interface PaperScalpingSetup {
   timeframe: PaperScalpingTimeframe;
@@ -1426,8 +1441,10 @@ export function evaluateScalpEntryPriceTrigger(params: {
   livePrice: number;
   targetEntryPrice: number;
   atrPct?: number | null;
+  allowMomentumPreEntry?: boolean;
+  maxMomentumChasePct?: number;
 }): ScalpEntryPriceTriggerResult {
-  const { livePrice, targetEntryPrice, atrPct } = params;
+  const { livePrice, targetEntryPrice, atrPct, allowMomentumPreEntry, maxMomentumChasePct } = params;
   if (!Number.isFinite(livePrice) || livePrice <= 0 || !Number.isFinite(targetEntryPrice) || targetEntryPrice <= 0) {
     return {
       ready: false,
@@ -1442,8 +1459,11 @@ export function evaluateScalpEntryPriceTrigger(params: {
   const distancePct = Number((((livePrice - targetEntryPrice) / targetEntryPrice) * 100).toFixed(2));
   const safeAtr = atrPct !== null && atrPct !== undefined && Number.isFinite(atrPct) ? atrPct : 0.6;
   const maxAllowedAbovePct = Number(Math.min(0.45, Math.max(0.2, safeAtr * 0.35)).toFixed(2));
+  const effectiveMaxAbovePct = allowMomentumPreEntry
+    ? Number(Math.min(1.25, Math.max(maxAllowedAbovePct, maxMomentumChasePct ?? 1.25)).toFixed(2))
+    : maxAllowedAbovePct;
 
-  if (distancePct > maxAllowedAbovePct) {
+  if (distancePct > effectiveMaxAbovePct) {
     return {
       ready: false,
       targetEntryPrice,
@@ -1465,6 +1485,17 @@ export function evaluateScalpEntryPriceTrigger(params: {
     };
   }
 
+  if (allowMomentumPreEntry && distancePct > maxAllowedAbovePct) {
+    return {
+      ready: true,
+      targetEntryPrice,
+      distancePct,
+      maxAllowedAbovePct,
+      reasonAr: `زخم صعود مؤكد — دخول مبكر قبل الهدف (+${distancePct.toFixed(2)}% فوق المرتكز)`,
+      reasonEn: `Confirmed upward momentum — early pre-target entry (+${distancePct.toFixed(2)}% above anchor)`,
+    };
+  }
+
   return {
     ready: true,
     targetEntryPrice,
@@ -1472,6 +1503,78 @@ export function evaluateScalpEntryPriceTrigger(params: {
     maxAllowedAbovePct,
     reasonAr: `تم بلوغ منطقة الدخول المناسبة (${distancePct >= 0 ? '+' : ''}${distancePct.toFixed(2)}%)`,
     reasonEn: `Price within validated entry zone (${distancePct >= 0 ? '+' : ''}${distancePct.toFixed(2)}%)`,
+  };
+}
+
+/**
+ * High-liquidity, historically volatile USDT pairs well-suited for active Spot scalping.
+ */
+export const FAMOUS_VOLATILE_SCALP_SYMBOLS = [
+  'SOLUSDT',
+  'DOGEUSDT',
+  'PEPEUSDT',
+  'XRPUSDT',
+  'AVAXUSDT',
+  'SUIUSDT',
+  'NEARUSDT',
+  'LINKUSDT',
+  'FETUSDT',
+  'INJUSDT',
+  'WIFUSDT',
+  'APTUSDT',
+  'RENDERUSDT',
+  'ARBUSDT',
+  'OPUSDT',
+  'ADAUSDT',
+  'BNBUSDT',
+  'ETHUSDT',
+  'SHIBUSDT',
+  'BONKUSDT',
+  'ORDIUSDT',
+  'TIAUSDT',
+  'SEIUSDT',
+  'TONUSDT',
+] as const;
+
+const FAMOUS_VOLATILE_SCALP_SET = new Set<string>(FAMOUS_VOLATILE_SCALP_SYMBOLS);
+
+export function isFamousVolatileScalpPair(symbol: string): boolean {
+  return FAMOUS_VOLATILE_SCALP_SET.has((symbol || '').trim().toUpperCase());
+}
+
+/**
+ * Adapts configured order size smoothly when an account balance is >= $11
+ * (e.g. $70 real Spot account while config still defaults to $100), preserving a $0.50 fee cushion.
+ */
+export function resolveAdaptiveOrderSizeForBalance(params: {
+  configuredOrderUsd: number;
+  maxSingleOrderUsd?: number;
+  availableBalanceUsd?: number | null;
+}): {
+  effectiveOrderUsd: number;
+  clampedToBalance: boolean;
+} {
+  const maxOrder = Math.max(10, Number(params.maxSingleOrderUsd) || 250);
+  const configured = Math.max(10, Math.min(maxOrder, Number(params.configuredOrderUsd) || 100));
+  const avail = params.availableBalanceUsd;
+  if (
+    avail !== null &&
+    avail !== undefined &&
+    Number.isFinite(avail) &&
+    avail >= 11 &&
+    configured > avail
+  ) {
+    const safeAvailOrder = Number(
+      Math.max(10, Math.floor((avail - 0.5) * 100) / 100).toFixed(2)
+    );
+    return {
+      effectiveOrderUsd: Math.min(configured, safeAvailOrder),
+      clampedToBalance: true,
+    };
+  }
+  return {
+    effectiveOrderUsd: configured,
+    clampedToBalance: false,
   };
 }
 
@@ -1666,7 +1769,7 @@ export function evaluateTargetProfitFeasibility(
     };
   }
 
-  if (projectedMovePct < safeTarget * 0.88) {
+  if (projectedMovePct < safeTarget) {
     return {
       feasible: false,
       targetProfitPct: safeTarget,
@@ -1701,6 +1804,8 @@ export interface SmartScalpCandidate {
   strategyKey: string;
   strategyLabelAr: string;
   strategyLabelEn: string;
+  signalOrigin: 'telegram_verified' | 'intelligence_center' | 'smart_algorithm';
+  isFamousScalpPair?: boolean;
   alignedStrategiesCount: number;
   pillarsPassed: number;
   pillarsTotal: number;
@@ -1729,6 +1834,8 @@ export interface SmartScalpSelectionOptions {
   lossCooldownMs?: number;
   btcRegime?: BtcRegimeSnapshot | null;
   respectBtcGuard?: boolean;
+  verifiedSignals?: VerifiedExternalSignalRef[];
+  prioritizeVerifiedSignals?: boolean;
   nowMs?: number;
   limit?: number;
 }
@@ -1736,7 +1843,7 @@ export interface SmartScalpSelectionOptions {
 /**
  * Smart Algorithmic Coin Selection Engine:
  * Monitors ALL scanned coins across ALL in-script strategy engines + Opportunity Intelligence Center:
- * - Tier 1: High-confluence Opportunity Intelligence & MTF setups
+ * - Tier 1: High-confluence Telegram/Intelligence & MTF setups
  * - Tier 2: Target-capable active setups across the full market scan that pass Spot safety
  *   checks and have the technical upside room & volatility to achieve the user's targetProfitPct.
  */
@@ -1747,7 +1854,7 @@ export function rankSmartAutoScalpCandidates(
   if (!Array.isArray(results) || results.length === 0) return [];
 
   const feePct = Number.isFinite(options.feePct) ? Math.max(0, Number(options.feePct)) : 0.1;
-  const minScore = options.minScore ?? 68;
+  const minScore = options.minScore ?? 64;
   const targetProfitPct = Math.max(0.3, Math.min(20, Number(options.targetProfitPct) || 1.2));
   const openSymbols = options.openSymbols ?? new Set<string>();
   const cooldownMap = options.cooldownLastAtBySymbol ?? new Map<string, number>();
@@ -1756,8 +1863,25 @@ export function rankSmartAutoScalpCandidates(
   const lossCooldownMs = options.lossCooldownMs ?? 900_000;
   const respectBtcGuard = options.respectBtcGuard !== false;
   const btcRegime = options.btcRegime ?? null;
+  const prioritizeVerified = options.prioritizeVerifiedSignals !== false;
   const nowMs = options.nowMs ?? Date.now();
   const limit = options.limit ?? 12;
+
+  const verifiedMap = new Map<string, VerifiedExternalSignalRef>();
+  if (prioritizeVerified && Array.isArray(options.verifiedSignals)) {
+    for (const sig of options.verifiedSignals) {
+      const sym = (sig?.symbol || '').trim().toUpperCase();
+      if (!sym) continue;
+      const existing = verifiedMap.get(sym);
+      if (
+        !existing ||
+        (sig.origin === 'telegram_verified' && existing.origin !== 'telegram_verified') ||
+        (sig.origin === existing.origin && sig.score > existing.score)
+      ) {
+        verifiedMap.set(sym, { ...sig, symbol: sym });
+      }
+    }
+  }
 
   const btcAltBlocked =
     respectBtcGuard &&
@@ -1805,7 +1929,7 @@ export function rankSmartAutoScalpCandidates(
     if (r.riskLevel === 'high') continue;
 
     const spread = r.ignition?.spreadPct ?? null;
-    if (spread !== null && spread > 0.3) continue;
+    if (spread !== null && spread > 0.22) continue;
 
     if (r.preExplosion?.squeeze?.illiquidDeadMarket) continue;
     if (r.earlyDetection?.classification === 'Failed Breakout') continue;
@@ -1875,31 +1999,44 @@ export function rankSmartAutoScalpCandidates(
     const pillarsTotal = opp?.pillars?.length ?? 6;
     const eligibleForIntelligence = Boolean(opp?.eligibleForAuto);
 
+    const verifiedRef = verifiedMap.get(r.symbol);
+    const isVerifiedSignal = Boolean(verifiedRef);
+
     const isTier1Confluence =
       r.quoteVolume >= 1_000_000 &&
       (spread === null || spread <= 0.25) &&
       setupCheck.ok &&
-      chopCheck.ok &&
-      mtfCheck.ok &&
-      (eligibleForIntelligence || (scalpScore >= 72 && distinctStrats >= 2 && intelScore >= 68));
+      ((isVerifiedSignal && (verifiedRef?.score ?? 0) >= 65) ||
+        (chopCheck.ok &&
+          mtfCheck.ok &&
+          (eligibleForIntelligence || (scalpScore >= 72 && distinctStrats >= 2 && intelScore >= 68))));
 
-    // Tier 2 monitors ALL scanned coins for active target-capable setups even when global MTF/volume ratios are moderate
+    // Tier 2 monitors target-capable setups with strict anti-chop, buyer flow, and minimum score quality
     const buyerFloorOk =
-      takerBuy >= 46 ||
-      (obBuy !== null && obBuy !== undefined && obBuy >= 49) ||
+      takerBuy >= 50 ||
+      (obBuy !== null && obBuy !== undefined && obBuy >= 51) ||
       Boolean(r.mtf?.aligned) ||
-      (rsi <= 48 && Boolean(ind?.macd?.improving));
+      (rsi <= 44 && Boolean(ind?.macd?.improving));
 
     const activityFloorOk =
-      volRatio >= 0.72 || feasibility.atrPct >= Math.max(0.32, targetProfitPct * 0.35);
+      volRatio >= 0.85 || feasibility.atrPct >= Math.max(0.45, targetProfitPct * 0.45);
 
     const scoreFloorOk =
-      bestStrategyScore >= 46 ||
-      scalpScore >= 48 ||
-      (r.reliabilityScore ?? r.totalScore ?? 0) >= 60;
+      isVerifiedSignal ||
+      bestStrategyScore >= 55 ||
+      scalpScore >= 55 ||
+      (r.reliabilityScore ?? r.totalScore ?? 0) >= 66;
+
+    const tier2NoChop =
+      chopCheck.ok ||
+      (!r.preExplosion?.mtfMatrix?.hasConflict &&
+        !r.preExplosion?.squeeze?.illiquidDeadMarket &&
+        (ind?.atrPct ?? 0) >= 0.25 &&
+        (ind?.ema21SlopePct ?? 0) >= -0.05 &&
+        (ind?.upperWickRatio ?? 0) <= 0.55);
 
     const isTier2TargetCapable =
-      !isTier1Confluence && buyerFloorOk && activityFloorOk && scoreFloorOk;
+      !isTier1Confluence && tier2NoChop && buyerFloorOk && activityFloorOk && scoreFloorOk;
 
     if (!isTier1Confluence && !isTier2TargetCapable) {
       continue;
@@ -1917,49 +2054,84 @@ export function rankSmartAutoScalpCandidates(
     const tightSpreadBonus = spread !== null && spread <= 0.08 ? 1 : 0;
     const headroomBonus =
       feasibility.headroomRatio >= 1.8 ? 2 : feasibility.headroomRatio >= 1.25 ? 1 : 0;
+    const verifiedBonus =
+      verifiedRef?.origin === 'telegram_verified'
+        ? 8
+        : verifiedRef?.origin === 'intelligence_center'
+          ? 5
+          : 0;
+    const isFamousPair = isFamousVolatileScalpPair(r.symbol);
+    const famousBonus = isFamousPair ? 3 : 0;
 
     const smartScore = Math.min(
       100,
-      Math.round(
-        intelScore * 0.4 +
-          scalpScore * 0.32 +
-          bestStrategyScore * 0.12 +
-          confluenceBonus +
-          intelBonus +
-          pillarBonus +
-          pullbackBonus +
-          tightSpreadBonus +
-          headroomBonus
+      Math.max(
+        verifiedRef?.origin === 'telegram_verified' ? verifiedRef.score : 0,
+        Math.round(
+          intelScore * 0.4 +
+            scalpScore * 0.32 +
+            bestStrategyScore * 0.12 +
+            confluenceBonus +
+            intelBonus +
+            pillarBonus +
+            pullbackBonus +
+            tightSpreadBonus +
+            headroomBonus +
+            verifiedBonus +
+            famousBonus
+        )
       )
     );
 
+    const signalOrigin: SmartScalpCandidate['signalOrigin'] =
+      verifiedRef?.origin === 'telegram_verified'
+        ? 'telegram_verified'
+        : verifiedRef?.origin === 'intelligence_center' || eligibleForIntelligence
+          ? 'intelligence_center'
+          : 'smart_algorithm';
+
     const refEntry =
-      r.referenceLevels?.entryPrice && r.referenceLevels.entryPrice > 0
-        ? r.referenceLevels.entryPrice
-        : opp?.entryPrice && opp.entryPrice > 0
-          ? opp.entryPrice
-          : suggested?.entryPrice && suggested.entryPrice > 0
-            ? suggested.entryPrice
-            : r.price;
+      verifiedRef?.entryPrice && verifiedRef.entryPrice > 0
+        ? verifiedRef.entryPrice
+        : r.referenceLevels?.entryPrice && r.referenceLevels.entryPrice > 0
+          ? r.referenceLevels.entryPrice
+          : opp?.entryPrice && opp.entryPrice > 0
+            ? opp.entryPrice
+            : suggested?.entryPrice && suggested.entryPrice > 0
+              ? suggested.entryPrice
+              : r.price;
 
     const timeframe: Timeframe =
+      verifiedRef?.timeframe ||
       strictScalp?.timeframe ||
       opp?.timeframe ||
       suggested?.timeframe ||
       (s5 >= s3 && s5 >= s15 ? '5m' : s3 >= s15 ? '3m' : '15m');
 
     const strategyKey =
-      opp?.strategyKey || (strictScalp ? 'scalpingExplosion' : 'scalping');
-    const strategyLabelAr = opp
-      ? `${opp.strategyLabelAr} + الفرص الذكية`
-      : isTier1Confluence
-        ? 'خوارزمية السكالبينغ الذكية'
-        : 'مرشح قادر على تحقيق الهدف';
-    const strategyLabelEn = opp
-      ? `${opp.strategyLabelEn} + Opportunity Intelligence`
-      : isTier1Confluence
-        ? 'Smart Scalping Algorithm'
-        : 'Target-Capable Scanner Pick';
+      verifiedRef?.strategyKey ||
+      opp?.strategyKey ||
+      (strictScalp ? 'scalpingExplosion' : 'scalping');
+    const strategyLabelAr =
+      verifiedRef?.origin === 'telegram_verified'
+        ? `تليجرام موثق · ${verifiedRef.strategyLabelAr || opp?.strategyLabelAr || 'إشارة مؤكدة'}`
+        : verifiedRef?.origin === 'intelligence_center'
+          ? `مركز الذكاء · ${verifiedRef.strategyLabelAr || opp?.strategyLabelAr || 'أعلى توافق'}`
+          : opp
+            ? `${opp.strategyLabelAr} + الفرص الذكية`
+            : isTier1Confluence
+              ? 'خوارزمية السكالبينغ الذكية'
+              : 'مرشح قادر على تحقيق الهدف';
+    const strategyLabelEn =
+      verifiedRef?.origin === 'telegram_verified'
+        ? `Telegram Verified · ${verifiedRef.strategyLabelEn || opp?.strategyLabelEn || 'Confirmed Alert'}`
+        : verifiedRef?.origin === 'intelligence_center'
+          ? `Intel Center · ${verifiedRef.strategyLabelEn || opp?.strategyLabelEn || 'Top Confluence'}`
+          : opp
+            ? `${opp.strategyLabelEn} + Opportunity Intelligence`
+            : isTier1Confluence
+              ? 'Smart Scalping Algorithm'
+              : 'Target-Capable Scanner Pick';
 
     const suggestedProfitPct =
       suggested?.suggestedProfitPct ??
@@ -1970,17 +2142,23 @@ export function rankSmartAutoScalpCandidates(
         ).toFixed(1)
       );
 
-    const reasonAr = isTier1Confluence
-      ? opp
-        ? `${opp.strategyLabelAr} (${smartScore}/100 · ${pillarsPassed}/${pillarsTotal} أركان · مدى +${feasibility.projectedMovePct.toFixed(1)}%)`
-        : `${setupCheck.reasonAr} · ${feasibility.reasonAr}`
-      : `${feasibility.reasonAr} · شراء ${takerBuy.toFixed(0)}% · تقييم ${smartScore}/100`;
+    const reasonAr =
+      signalOrigin === 'telegram_verified'
+        ? `إشارة مرسلة لتليجرام (${smartScore}/100 · مدى +${feasibility.projectedMovePct.toFixed(1)}%) — هدف محدد +${targetProfitPct}%`
+        : isTier1Confluence
+          ? opp
+            ? `${opp.strategyLabelAr} (${smartScore}/100 · ${pillarsPassed}/${pillarsTotal} أركان · مدى +${feasibility.projectedMovePct.toFixed(1)}%)`
+            : `${setupCheck.reasonAr} · ${feasibility.reasonAr}`
+          : `${feasibility.reasonAr} · شراء ${takerBuy.toFixed(0)}% · تقييم ${smartScore}/100`;
 
-    const reasonEn = isTier1Confluence
-      ? opp
-        ? `${opp.strategyLabelEn} (${smartScore}/100 · ${pillarsPassed}/${pillarsTotal} pillars · room +${feasibility.projectedMovePct.toFixed(1)}%)`
-        : `${setupCheck.reasonEn} · ${feasibility.reasonEn}`
-      : `${feasibility.reasonEn} · Buy ${takerBuy.toFixed(0)}% · Score ${smartScore}/100`;
+    const reasonEn =
+      signalOrigin === 'telegram_verified'
+        ? `Telegram verified alert (${smartScore}/100 · room +${feasibility.projectedMovePct.toFixed(1)}%) — exact +${targetProfitPct}% TP`
+        : isTier1Confluence
+          ? opp
+            ? `${opp.strategyLabelEn} (${smartScore}/100 · ${pillarsPassed}/${pillarsTotal} pillars · room +${feasibility.projectedMovePct.toFixed(1)}%)`
+            : `${setupCheck.reasonEn} · ${feasibility.reasonEn}`
+          : `${feasibility.reasonEn} · Buy ${takerBuy.toFixed(0)}% · Score ${smartScore}/100`;
 
     ranked.push({
       symbol: r.symbol,
@@ -1992,10 +2170,12 @@ export function rankSmartAutoScalpCandidates(
       strategyKey,
       strategyLabelAr,
       strategyLabelEn,
+      signalOrigin,
+      isFamousScalpPair: isFamousPair,
       alignedStrategiesCount: distinctStrats,
       pillarsPassed,
       pillarsTotal,
-      eligibleForIntelligence,
+      eligibleForIntelligence: eligibleForIntelligence || signalOrigin !== 'smart_algorithm',
       price: r.price,
       entryPrice: refEntry,
       suggestedProfitPct,
@@ -2005,25 +2185,50 @@ export function rankSmartAutoScalpCandidates(
       reasonAr,
       reasonEn,
       scanResult: r,
-      opportunity: opp,
+      opportunity: opp
+        ? { ...opp, signalOrigin }
+        : null,
       suggestedCoin: suggested,
     });
   }
 
+  const originRank = (o: SmartScalpCandidate['signalOrigin']) =>
+    o === 'telegram_verified' ? 2 : o === 'intelligence_center' ? 1 : 0;
+  const verifiedTier = (c: SmartScalpCandidate) => {
+    const v = verifiedMap.get(c.symbol);
+    if (v?.origin === 'telegram_verified' || c.signalOrigin === 'telegram_verified') return 3;
+    if (v?.origin === 'intelligence_center') return 2;
+    if (c.signalOrigin === 'intelligence_center') return 1;
+    return 0;
+  };
+
   return ranked
     .sort((a, b) => {
+      if (prioritizeVerified) {
+        const vtDiff = verifiedTier(b) - verifiedTier(a);
+        if (vtDiff !== 0) return vtDiff;
+      }
+      if (prioritizeVerified && a.signalOrigin !== b.signalOrigin) {
+        return originRank(b.signalOrigin) - originRank(a.signalOrigin);
+      }
       if (a.selectionTier !== b.selectionTier) {
         return a.selectionTier === 'tier1_confluence' ? -1 : 1;
       }
       if (a.eligibleForIntelligence !== b.eligibleForIntelligence) {
         return a.eligibleForIntelligence ? -1 : 1;
       }
+      if (b.smartScore !== a.smartScore) {
+        return b.smartScore - a.smartScore;
+      }
+      if (Boolean(b.isFamousScalpPair) !== Boolean(a.isFamousScalpPair)) {
+        return b.isFamousScalpPair ? 1 : -1;
+      }
       return (
-        b.smartScore - a.smartScore ||
-        b.pillarsPassed - a.pillarsPassed ||
         b.projectedMovePct - a.projectedMovePct ||
-        b.intelScore - a.intelScore ||
+        b.pillarsPassed - a.pillarsPassed ||
         b.scalpScore - a.scalpScore ||
+        b.smartScore - a.smartScore ||
+        b.intelScore - a.intelScore ||
         b.scanResult.quoteVolume - a.scanResult.quoteVolume
       );
     })
@@ -2039,6 +2244,7 @@ export function selectSmartAutoScalpCandidate(
 
 export type SmartSniperState =
   | 'sniper_triggered'
+  | 'momentum_ignition_entry'
   | 'waiting_pullback'
   | 'waiting_support_hold'
   | 'waiting_buyer_flow'
@@ -2057,8 +2263,8 @@ export interface SmartScalpSniperResult {
 
 /**
  * Analyzes a chosen scalping coin thoroughly before execution so the engine NEVER
- * blindly buys at market right away — instead waiting cleanly to snipe the optimal
- * technical entry zone once flow & strategy conditions align.
+ * blindly buys extended pumps — waiting for optimal pullback OR entering early (≤+1.25%)
+ * only when upward momentum, taker buy dominance, volume surge, and headroom are confirmed.
  */
 export function evaluateSmartScalpSniperEntry(params: {
   result: UnifiedScanResult;
@@ -2069,6 +2275,8 @@ export function evaluateSmartScalpSniperEntry(params: {
   opportunity?: PaperStrategyOpportunity | null;
   targetProfitPct?: number;
   feePct?: number;
+  earlyMomentumEntryEnabled?: boolean;
+  isVerifiedSignal?: boolean;
 }): SmartScalpSniperResult {
   const {
     result,
@@ -2079,6 +2287,8 @@ export function evaluateSmartScalpSniperEntry(params: {
     opportunity,
     targetProfitPct,
     feePct,
+    earlyMomentumEntryEnabled,
+    isVerifiedSignal,
   } = params;
   const sym = result.symbol.toUpperCase();
   const isAltcoin = sym !== 'BTCUSDT';
@@ -2188,8 +2398,10 @@ export function evaluateSmartScalpSniperEntry(params: {
     };
   }
 
+  let feasibilityHeadroom = 1.5;
   if (targetProfitPct !== undefined) {
     const feasibility = evaluateTargetProfitFeasibility(result, targetProfitPct, feePct);
+    feasibilityHeadroom = feasibility.headroomRatio;
     if (!feasibility.feasible) {
       return {
         ready: false,
@@ -2218,10 +2430,45 @@ export function evaluateSmartScalpSniperEntry(params: {
     };
   }
 
+  const takerBuy = result.ignition?.takerBuyPct ?? 50;
+  const obBuy = result.ignition?.orderbookBuyPct;
+  const rsiVal = ind?.rsi ?? 55;
+  const volRatioVal = ind?.volumeRatio20 ?? result.scalpingExplosion?.volumeSurgeRatio ?? 1;
+  const macdPositiveOrImproving = Boolean(
+    ind?.macd?.improving || (ind?.macd?.histogram !== undefined && ind.macd.histogram > 0)
+  );
+  const emaCrossPositive = Boolean(ind?.ema9 && ind?.ema21 && ind.ema9 >= ind.ema21);
+  const bestScalpScoreVal = Math.max(
+    result.scalping?.score ?? 0,
+    result.scalpingExplosion?.score ?? 0,
+    opportunity?.compositeScore ?? 0
+  );
+  const strongConfluence =
+    (result.ignition?.alignedStrategiesCount ?? 0) >= 2 ||
+    bestScalpScoreVal >= 64 ||
+    result.ignition?.stage === 'ignition_entry' ||
+    result.ignition?.stage === 'pre_ignition' ||
+    result.scalpingExplosion?.phase === 'exploding_now' ||
+    result.scalpingExplosion?.phase === 'ignition_starting' ||
+    result.breakout?.phase === 'confirmed_breakout' ||
+    Boolean(isVerifiedSignal);
+  const strongBuyFlow =
+    takerBuy >= 50.2 && (obBuy === null || obBuy === undefined || obBuy >= 47.5);
+  const confirmedUpwardMomentum =
+    Boolean(earlyMomentumEntryEnabled) &&
+    strongConfluence &&
+    strongBuyFlow &&
+    volRatioVal >= 0.9 &&
+    rsiVal < 70 &&
+    (macdPositiveOrImproving || emaCrossPositive) &&
+    feasibilityHeadroom >= 0.9;
+
   const priceTrigger = evaluateScalpEntryPriceTrigger({
     livePrice,
     targetEntryPrice,
     atrPct: ind?.atrPct,
+    allowMomentumPreEntry: confirmedUpwardMomentum,
+    maxMomentumChasePct: 1.25,
   });
   if (!priceTrigger.ready) {
     return {
@@ -2236,8 +2483,6 @@ export function evaluateSmartScalpSniperEntry(params: {
     };
   }
 
-  const takerBuy = result.ignition?.takerBuyPct ?? 50;
-  const obBuy = result.ignition?.orderbookBuyPct;
   const oversoldTurningUp = (ind?.rsi ?? 55) <= 48 && Boolean(ind?.macd?.improving);
   if (
     takerBuy < 48.5 &&
@@ -2256,15 +2501,21 @@ export function evaluateSmartScalpSniperEntry(params: {
     };
   }
 
+  const viaEarlyMomentum =
+    confirmedUpwardMomentum && priceTrigger.distancePct > priceTrigger.maxAllowedAbovePct;
   return {
     ready: true,
-    snipeState: 'sniper_triggered',
+    snipeState: viaEarlyMomentum ? 'momentum_ignition_entry' : 'sniper_triggered',
     targetEntryPrice: priceTrigger.targetEntryPrice,
     distancePct: priceTrigger.distancePct,
     timeframe: fallbackTf,
     score: Math.max(fallbackScore, opportunity?.compositeScore ?? 0),
-    reasonAr: `تم قنص نقطة الدخول المثالية (${priceTrigger.distancePct >= 0 ? '+' : ''}${priceTrigger.distancePct.toFixed(2)}%) بتأكيد إمكانية تحقيق الهدف`,
-    reasonEn: `Sniped optimal entry zone (${priceTrigger.distancePct >= 0 ? '+' : ''}${priceTrigger.distancePct.toFixed(2)}%) with target-profit & flow confirmation`,
+    reasonAr: viaEarlyMomentum
+      ? `زخم صعود مؤكد — دخول مبكر قبل الهدف (+${priceTrigger.distancePct.toFixed(2)}% مع شراء ${takerBuy.toFixed(0)}%)`
+      : `تم قنص نقطة الدخول المثالية (${priceTrigger.distancePct >= 0 ? '+' : ''}${priceTrigger.distancePct.toFixed(2)}%) بتأكيد إمكانية تحقيق الهدف`,
+    reasonEn: viaEarlyMomentum
+      ? `Confirmed upward momentum — early entry (+${priceTrigger.distancePct.toFixed(2)}%, Buy ${takerBuy.toFixed(0)}%)`
+      : `Sniped optimal entry zone (${priceTrigger.distancePct >= 0 ? '+' : ''}${priceTrigger.distancePct.toFixed(2)}%) with target-profit & flow confirmation`,
   };
 }
 
@@ -2289,6 +2540,9 @@ export interface ConditionBasedAutoScannerInput {
   btcRegime?: BtcRegimeSnapshot | null;
   respectBtcGuard?: boolean;
   pinnedSymbol?: string;
+  verifiedSignals?: VerifiedExternalSignalRef[];
+  prioritizeVerifiedSignals?: boolean;
+  earlyMomentumEntryEnabled?: boolean;
   maxTickerAgeMs?: number;
   nowMs?: number;
 }
@@ -2322,12 +2576,13 @@ export interface ConditionBasedAutoScannerResult {
 export function evaluateConditionBasedAutoScanner(
   input: ConditionBasedAutoScannerInput
 ): ConditionBasedAutoScannerResult {
-  const safeThreshold = Math.max(50, Math.min(95, Number(input.strategyThreshold) || 72));
+  const safeThreshold = Math.max(50, Math.min(95, Number(input.strategyThreshold) || 64));
   const safeTargetPct = Math.max(0.25, Math.min(20, Number(input.targetProfitPct) || 1.2));
   const feePct = Number.isFinite(input.feePct) ? Math.max(0, Number(input.feePct)) : 0.1;
   const nowMs = input.nowMs ?? Date.now();
-  const maxTickerAgeMs = input.maxTickerAgeMs ?? 25_000;
+  const maxTickerAgeMs = input.maxTickerAgeMs ?? 120_000;
   const respectBtcGuard = input.respectBtcGuard !== false;
+  const earlyMomentumEntryEnabled = input.earlyMomentumEntryEnabled !== false;
 
   // Condition 1: Strict USDT balance confirmation
   const balanceGate = validateAutoTradingBalanceGate(input.balance);
@@ -2364,6 +2619,8 @@ export function evaluateConditionBasedAutoScanner(
     lossCooldownMs: input.lossCooldownMs,
     btcRegime: input.btcRegime,
     respectBtcGuard,
+    verifiedSignals: input.verifiedSignals,
+    prioritizeVerifiedSignals: input.prioritizeVerifiedSignals,
     nowMs,
     limit: 20,
   });
@@ -2422,26 +2679,30 @@ export function evaluateConditionBasedAutoScanner(
 
   for (const cand of thresholdMet) {
     const liveEntry = input.liveTickers?.get(cand.symbol);
-    if (input.liveTickers) {
-      if (
-        !liveEntry ||
-        !Number.isFinite(liveEntry.lastPrice) ||
-        liveEntry.lastPrice <= 0 ||
-        nowMs - liveEntry.updatedAt > maxTickerAgeMs
-      ) {
-        continue;
-      }
+    const hasFreshWs =
+      Boolean(liveEntry) &&
+      Number.isFinite(liveEntry!.lastPrice) &&
+      liveEntry!.lastPrice > 0 &&
+      nowMs - liveEntry!.updatedAt <= maxTickerAgeMs;
+    const scanAgeMs = cand.scanResult.updatedAt ? nowMs - cand.scanResult.updatedAt : 0;
+    if (input.liveTickers && !hasFreshWs && scanAgeMs > 900_000) {
+      continue;
     }
-    const livePrice = liveEntry?.lastPrice ?? cand.price;
+    const livePrice = hasFreshWs ? liveEntry!.lastPrice : cand.price;
+    const isVerifiedSig = cand.signalOrigin !== 'smart_algorithm';
     const sniper = evaluateSmartScalpSniperEntry({
       result: cand.scanResult,
       livePrice,
-      liveSpreadPct: liveEntry?.spreadPct ?? cand.scanResult.ignition?.spreadPct ?? null,
+      liveSpreadPct: hasFreshWs
+        ? liveEntry?.spreadPct ?? cand.scanResult.ignition?.spreadPct ?? null
+        : cand.scanResult.ignition?.spreadPct ?? null,
       btcRegime: input.btcRegime,
       respectBtcGuard,
       opportunity: cand.opportunity,
       targetProfitPct: safeTargetPct,
       feePct,
+      earlyMomentumEntryEnabled,
+      isVerifiedSignal: isVerifiedSig,
     });
 
     if (sniper.ready) {
@@ -2510,6 +2771,249 @@ export function evaluateConditionBasedAutoScanner(
     reasonAr: 'تم رصد عملات متجاوزة للحد — بانتظار تحديث السعر الحي وزوال حواجز السبريد أو الحماية',
     reasonEn: 'Threshold-qualified coins found — awaiting fresh live prices and clear safety guards',
   };
+}
+
+/**
+ * Produces a transparent live inspection ledger of the top coins the Auto-Trader
+ * is currently evaluating: score vs threshold, live price vs entry anchor, target feasibility,
+ * and exact entry/wait/blocked verdict so the user sees why the bot enters or waits.
+ */
+export function evaluateAutoBotInspectionList(params: {
+  results: UnifiedScanResult[];
+  liveTickers?: Map<string, { lastPrice: number; updatedAt: number; spreadPct?: number | null }>;
+  config: Pick<
+    PaperPortfolioConfig,
+    | 'minEntryScore'
+    | 'feePct'
+    | 'respectBtcGuard'
+    | 'pinnedScalpEnabled'
+    | 'pinnedScalpProfitPct'
+    | 'targetProfitPct'
+    | 'prioritizeVerifiedSignals'
+    | 'earlyMomentumEntryEnabled'
+  >;
+  openSymbols?: Set<string>;
+  btcRegime?: BtcRegimeSnapshot | null;
+  verifiedSignals?: VerifiedExternalSignalRef[];
+  nowMs?: number;
+  limit?: number;
+}): AutoInspectedCoin[] {
+  const nowMs = params.nowMs ?? Date.now();
+  const limit = Math.max(1, Math.min(15, params.limit ?? 15));
+  const minThreshold = Math.max(50, Math.min(95, Number(params.config.minEntryScore ?? 64)));
+  const targetProfitPct = params.config.pinnedScalpEnabled
+    ? Math.max(0.25, Math.min(20, Number(params.config.pinnedScalpProfitPct ?? 1.2)))
+    : Math.max(0.5, Math.min(20, Number(params.config.targetProfitPct ?? 2.0)));
+  const feePct = Number.isFinite(params.config.feePct) ? Math.max(0, Number(params.config.feePct)) : 0.1;
+  const respectBtcGuard = params.config.respectBtcGuard !== false;
+  const earlyMomentumEntryEnabled = params.config.earlyMomentumEntryEnabled !== false;
+  const openSymbols = params.openSymbols ?? new Set<string>();
+  const verifiedMap = new Map((params.verifiedSignals ?? []).map((v) => [v.symbol.toUpperCase(), v]));
+
+  const ranked = rankSmartAutoScalpCandidates(params.results, {
+    feePct,
+    minScore: Math.max(50, minThreshold - 15),
+    targetProfitPct,
+    openSymbols,
+    btcRegime: params.btcRegime,
+    respectBtcGuard,
+    verifiedSignals: params.verifiedSignals,
+    prioritizeVerifiedSignals: params.config.prioritizeVerifiedSignals !== false,
+    nowMs,
+    limit: 30,
+  });
+  const rankedBySymbol = new Map(ranked.map((c) => [c.symbol, c]));
+
+  const pool = params.results
+    .filter(
+      (r) =>
+        Boolean(r.symbol?.endsWith('USDT')) &&
+        !isLeveragedTokenSymbol(r.symbol) &&
+        !openSymbols.has(r.symbol) &&
+        Number.isFinite(r.price) &&
+        r.price > 0 &&
+        Number.isFinite(r.quoteVolume) &&
+        r.quoteVolume >= 1_000_000
+    )
+    .sort((a, b) => {
+      const av = verifiedMap.has(a.symbol) ? 1 : 0;
+      const bv = verifiedMap.has(b.symbol) ? 1 : 0;
+      if (av !== bv) return bv - av;
+      const ra = rankedBySymbol.get(a.symbol)?.smartScore ?? Math.max(a.totalScore ?? 0, a.scalping?.score ?? 0);
+      const rb = rankedBySymbol.get(b.symbol)?.smartScore ?? Math.max(b.totalScore ?? 0, b.scalping?.score ?? 0);
+      if (rb !== ra) return rb - ra;
+      const af = isFamousVolatileScalpPair(a.symbol) ? 1 : 0;
+      const bf = isFamousVolatileScalpPair(b.symbol) ? 1 : 0;
+      if (bf !== af) return bf - af;
+      return b.quoteVolume - a.quoteVolume;
+    })
+    .slice(0, Math.max(limit * 2, 32));
+
+  const inspected: AutoInspectedCoin[] = [];
+  for (const r of pool) {
+    const rankedCand = rankedBySymbol.get(r.symbol);
+    const verifiedRef = verifiedMap.get(r.symbol);
+    const isFamousPair = isFamousVolatileScalpPair(r.symbol);
+    const ticker = params.liveTickers?.get(r.symbol);
+    const livePrice = ticker && ticker.lastPrice > 0 ? ticker.lastPrice : r.price;
+    const spread = ticker?.spreadPct ?? r.ignition?.spreadPct ?? null;
+    const score = Math.round(
+      rankedCand?.smartScore ??
+        verifiedRef?.score ??
+        Math.max(r.totalScore ?? 0, r.scalping?.score ?? 0, r.scalpingExplosion?.score ?? 0)
+    );
+    const signalOrigin: AutoInspectedCoin['signalOrigin'] =
+      rankedCand?.signalOrigin ??
+      (verifiedRef?.origin === 'telegram_verified'
+        ? 'telegram_verified'
+        : verifiedRef?.origin === 'intelligence_center'
+          ? 'intelligence_center'
+          : 'smart_algorithm');
+
+    const feas = evaluateTargetProfitFeasibility(r, targetProfitPct, feePct);
+    const timeframe: Timeframe =
+      rankedCand?.timeframe || verifiedRef?.timeframe || r.scalping?.timeframe || '5m';
+    const rsi = Number((r.primaryIndicators?.rsi ?? 50).toFixed(1));
+    const takerBuyPct = Number((r.ignition?.takerBuyPct ?? 50).toFixed(1));
+    const volumeRatio = Number(
+      (r.primaryIndicators?.volumeRatio20 ?? r.scalpingExplosion?.volumeSurgeRatio ?? 1).toFixed(2)
+    );
+
+    const sniper = evaluateSmartScalpSniperEntry({
+      result: r,
+      livePrice,
+      liveSpreadPct: spread,
+      btcRegime: params.btcRegime,
+      respectBtcGuard,
+      opportunity: rankedCand?.opportunity ?? null,
+      targetProfitPct,
+      feePct,
+      earlyMomentumEntryEnabled,
+      isVerifiedSignal: signalOrigin !== 'smart_algorithm',
+    });
+
+    const entryAnchorPrice =
+      sniper.targetEntryPrice > 0
+        ? sniper.targetEntryPrice
+        : rankedCand?.entryPrice && rankedCand.entryPrice > 0
+          ? rankedCand.entryPrice
+          : r.referenceLevels?.entryPrice && r.referenceLevels.entryPrice > 0
+            ? r.referenceLevels.entryPrice
+            : livePrice;
+    const distancePct =
+      entryAnchorPrice > 0
+        ? Number((((livePrice - entryAnchorPrice) / entryAnchorPrice) * 100).toFixed(2))
+        : 0;
+
+    let verdict: AutoInspectionVerdict = 'waiting_pullback';
+    let verdictLabelAr = 'ينتظر السعر';
+    let verdictLabelEn = 'Waiting Price';
+    let reasonAr = sniper.reasonAr;
+    let reasonEn = sniper.reasonEn;
+
+    if (
+      respectBtcGuard &&
+      params.btcRegime &&
+      (params.btcRegime.blockNewAltcoinAlerts || params.btcRegime.regime === 'risk_off') &&
+      r.symbol !== 'BTCUSDT'
+    ) {
+      verdict = 'blocked_btc';
+      verdictLabelAr = 'متوقف لحماية BTC';
+      verdictLabelEn = 'BTC Guard';
+      reasonAr = 'تذبذب البيتكوين أوقف دخول العملات البديلة مؤقتاً';
+      reasonEn = 'Paused until BTC Risk-Off clears';
+    } else if (!feas.feasible) {
+      verdict = 'blocked_room';
+      verdictLabelAr = 'المدى أضيق من الهدف';
+      verdictLabelEn = 'Low Room';
+      reasonAr = `حركة العملة أضيق حالياً من تحقيق ربح +${targetProfitPct}%`;
+      reasonEn = feas.reasonEn;
+    } else if (score < minThreshold) {
+      verdict = 'blocked_score';
+      verdictLabelAr = 'التقييم أقل من المطلوب';
+      verdictLabelEn = `< ${minThreshold}`;
+      reasonAr = `التقييم الحالي ${score} وأدنى حد للدخول هو ${minThreshold}`;
+      reasonEn = `Score ${score} below auto threshold (${minThreshold})`;
+    } else if (sniper.ready && sniper.snipeState === 'momentum_ignition_entry') {
+      verdict = 'momentum_pre_entry';
+      verdictLabelAr = 'دخول زخم صاعد';
+      verdictLabelEn = 'Momentum Entry';
+      reasonAr = `صعود مؤكد قبل الهدف (+${Math.max(0, distancePct).toFixed(2)}% مع شراء ${takerBuyPct.toFixed(0)}%)`;
+      reasonEn = sniper.reasonEn;
+    } else if (sniper.ready) {
+      verdict = 'enter_now';
+      verdictLabelAr = 'سيدخل الآن';
+      verdictLabelEn = 'Enter Now';
+      reasonAr = 'السعر عند نقطة الشراء والسيولة جاهزة للدخول الآلي';
+      reasonEn = sniper.reasonEn;
+    } else if (sniper.snipeState === 'waiting_buyer_flow') {
+      verdict = 'waiting_flow';
+      verdictLabelAr = 'ينتظر قوة الشراء';
+      verdictLabelEn = 'Need Flow';
+      reasonAr = `السعر مناسب لكن ضغط الشراء (${takerBuyPct.toFixed(0)}%) يحتاج تأكيداً`;
+    } else if (sniper.snipeState === 'blocked_guard') {
+      verdict = 'blocked_guard';
+      verdictLabelAr = 'حماية السيولة';
+      verdictLabelEn = 'Guard Hold';
+    } else {
+      verdict = 'waiting_pullback';
+      verdictLabelAr = 'ينتظر السعر';
+      verdictLabelEn = 'Wait Pullback';
+      reasonAr =
+        distancePct > 0
+          ? `السعر مرتفع (+${distancePct.toFixed(2)}%) وينتظر تراجعاً قرب $${entryAnchorPrice.toFixed(4)}`
+          : `ينتظر استقرار السعر قرب نقطة الشراء ($${entryAnchorPrice.toFixed(4)})`;
+    }
+
+    inspected.push({
+      symbol: r.symbol,
+      baseAsset: r.baseAsset,
+      timeframe,
+      signalOrigin,
+      isFamousScalpPair: isFamousPair,
+      livePrice,
+      entryAnchorPrice,
+      distancePct,
+      score,
+      minThreshold,
+      projectedMovePct: feas.projectedMovePct,
+      targetProfitPct,
+      rsi,
+      takerBuyPct,
+      volumeRatio,
+      verdict,
+      verdictLabelAr,
+      verdictLabelEn,
+      reasonAr,
+      reasonEn,
+    });
+  }
+
+  const verdictOrder: Record<AutoInspectionVerdict, number> = {
+    enter_now: 0,
+    momentum_pre_entry: 1,
+    waiting_flow: 2,
+    waiting_pullback: 3,
+    blocked_score: 4,
+    blocked_room: 5,
+    blocked_guard: 6,
+    blocked_btc: 7,
+  };
+
+  return inspected
+    .sort((a, b) => {
+      if (verdictOrder[a.verdict] !== verdictOrder[b.verdict]) {
+        return verdictOrder[a.verdict] - verdictOrder[b.verdict];
+      }
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      if (Boolean(b.isFamousScalpPair) !== Boolean(a.isFamousScalpPair)) {
+        return b.isFamousScalpPair ? 1 : -1;
+      }
+      return b.projectedMovePct - a.projectedMovePct;
+    })
+    .slice(0, limit);
 }
 
 export interface AnalysisAdvice {
@@ -2839,13 +3343,17 @@ export function evaluateQueuedAutoOpportunities(params: {
     | 'maxSingleOrderUsd'
     | 'useAdaptiveTargets'
     | 'targetMode'
+    | 'prioritizeVerifiedSignals'
+    | 'enforceTargetProfitForSignals'
   >;
-  openSymbols: Set<string>;
+  openSymbols?: Set<string>;
   btcRegime?: BtcRegimeSnapshot | null;
+  verifiedSignals?: VerifiedExternalSignalRef[];
   limit?: number;
   nowMs?: number;
 }): QueuedAutoOpportunity[] {
-  const { results, liveTickers, config, openSymbols, btcRegime } = params;
+  const { results, liveTickers, config, btcRegime } = params;
+  const openSymbols = params.openSymbols ?? new Set<string>();
   const nowMs = params.nowMs ?? Date.now();
   const limit = params.limit ?? 5;
   const feePct = Number.isFinite(config.feePct) ? Math.max(0, Number(config.feePct)) : 0.1;
@@ -2876,6 +3384,7 @@ export function evaluateQueuedAutoOpportunities(params: {
         timeframe: '5m' as Timeframe,
         strategyLabelAr: d.ar,
         strategyLabelEn: d.en,
+        signalOrigin: 'smart_algorithm',
         compositeScore: d.score,
         pillarsPassed: 5,
         pillarsTotal: 6,
@@ -2903,6 +3412,8 @@ export function evaluateQueuedAutoOpportunities(params: {
     openSymbols,
     btcRegime,
     respectBtcGuard,
+    verifiedSignals: params.verifiedSignals,
+    prioritizeVerifiedSignals: config.prioritizeVerifiedSignals,
     nowMs,
     limit: 14,
   });
@@ -2924,7 +3435,13 @@ export function evaluateQueuedAutoOpportunities(params: {
     });
 
     const entryAnchor = sniper.targetEntryPrice > 0 ? sniper.targetEntryPrice : cand.entryPrice || livePrice;
+    const strictConfiguredTarget =
+      config.enforceTargetProfitForSignals === true ||
+      config.targetMode === 'percentage' ||
+      Boolean(config.pinnedScalpEnabled) ||
+      (cand.signalOrigin !== 'smart_algorithm' && config.enforceTargetProfitForSignals !== false);
     const useTechnicalRoom =
+      !strictConfiguredTarget &&
       !config.pinnedScalpEnabled &&
       config.useAdaptiveTargets !== false &&
       config.targetMode !== 'percentage' &&
@@ -2932,7 +3449,7 @@ export function evaluateQueuedAutoOpportunities(params: {
     const grossPct = Number(
       (useTechnicalRoom
         ? Math.min(desiredPct * 2.2, cand.opportunity!.expectedTp1Pct)
-        : config.targetMode === 'percentage'
+        : config.targetMode === 'percentage' || strictConfiguredTarget
           ? desiredPct + roundTripFeePct
           : desiredPct
       ).toFixed(2)
@@ -2947,6 +3464,7 @@ export function evaluateQueuedAutoOpportunities(params: {
       timeframe: cand.timeframe,
       strategyLabelAr: cand.strategyLabelAr,
       strategyLabelEn: cand.strategyLabelEn,
+      signalOrigin: cand.signalOrigin,
       compositeScore: cand.smartScore,
       pillarsPassed: cand.pillarsPassed,
       pillarsTotal: cand.pillarsTotal,
@@ -3148,6 +3666,371 @@ export function extractMonitoredAutoWatchlist(params: {
 
   return out;
 }
+
+/**
+ * Enforces the user's configured profit percentage strictly for Telegram, Intelligence Center,
+ * and Auto-Scalp signals when enforceTargetProfitForSignals or percentage mode is enabled.
+ */
+export function computeConfiguredSignalExitLevels(
+  execEntryPrice: number,
+  opp: Pick<PaperStrategyOpportunity, 'riskPct' | 'expectedTp1Pct' | 'expectedTp3Pct'> | null,
+  config: Pick<
+    PaperPortfolioConfig,
+    | 'stopLossPct'
+    | 'targetProfitPct'
+    | 'pinnedScalpEnabled'
+    | 'pinnedScalpProfitPct'
+    | 'useAdaptiveTargets'
+    | 'stopLossEnabled'
+    | 'targetMode'
+    | 'enforceTargetProfitForSignals'
+  >,
+  options?: {
+    feePct?: number;
+    askWallPrice?: number | null;
+    isVerifiedSignal?: boolean;
+    forceDisableStopLoss?: boolean;
+  }
+): {
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  adaptiveApplied: boolean;
+  wallAdjusted?: boolean;
+  targetPctUsed: number;
+} {
+  const configuredPct = config.pinnedScalpEnabled
+    ? Math.max(0.25, Math.min(20, Number(config.pinnedScalpProfitPct) || 1.2))
+    : Math.max(0.5, Math.min(20, Number(config.targetProfitPct) || 2.0));
+  const strictSignalEnforcement =
+    Boolean(config.pinnedScalpEnabled) ||
+    config.targetMode === 'percentage' ||
+    config.enforceTargetProfitForSignals === true ||
+    (Boolean(options?.isVerifiedSignal) && config.enforceTargetProfitForSignals !== false);
+  const allowStopLoss = !options?.forceDisableStopLoss && config.stopLossEnabled === true;
+
+  if (strictSignalEnforcement) {
+    const fixed = computePinnedScalpExitLevels(
+      execEntryPrice,
+      configuredPct,
+      config.stopLossPct,
+      allowStopLoss,
+      {
+        feePct: options?.feePct,
+        targetMode: 'percentage',
+        askWallPrice: null,
+      }
+    );
+    return {
+      ...fixed,
+      adaptiveApplied: false,
+      targetPctUsed: configuredPct,
+    };
+  }
+
+  const adaptive = computeAdaptiveSpotExitLevels(
+    execEntryPrice,
+    opp,
+    { ...config, stopLossEnabled: allowStopLoss },
+    {
+      feePct: options?.feePct,
+      askWallPrice: options?.askWallPrice,
+    }
+  );
+  return {
+    ...adaptive,
+    targetPctUsed: configuredPct,
+  };
+}
+
+/**
+ * Dynamically scales Spot order size within [10, maxSingleOrderUsd] and free USDT balance
+ * based on signal confluence quality and ATR volatility when dynamicSizingEnabled is ON.
+ */
+export function computeDynamicOrderSizeUsd(params: {
+  baseOrderUsd: number;
+  maxSingleOrderUsd?: number;
+  availableBalanceUsd?: number | null;
+  dynamicSizingEnabled?: boolean;
+  score: number;
+  atrPct?: number | null;
+  isVerifiedSignal?: boolean;
+}): {
+  orderUsd: number;
+  multiplier: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  const maxCap = Math.max(10, Number(params.maxSingleOrderUsd) || 250);
+  const availCap =
+    params.availableBalanceUsd !== null &&
+    params.availableBalanceUsd !== undefined &&
+    Number.isFinite(params.availableBalanceUsd)
+      ? Math.max(0, params.availableBalanceUsd)
+      : maxCap;
+  const hardCeiling = Math.min(maxCap, availCap);
+  const baseUsd = Math.max(10, Math.min(maxCap, Number(params.baseOrderUsd) || 100));
+
+  if (!params.dynamicSizingEnabled) {
+    const fixed = Number(Math.min(baseUsd, hardCeiling).toFixed(2));
+    return {
+      orderUsd: fixed,
+      multiplier: 1,
+      reasonAr: `حجم ثابت ($${fixed.toFixed(0)})`,
+      reasonEn: `Fixed size ($${fixed.toFixed(0)})`,
+    };
+  }
+
+  const atr = Number(params.atrPct ?? 1.0);
+  const score = Number(params.score) || 72;
+  let multiplier = 1.0;
+
+  if ((score >= 86 || params.isVerifiedSignal) && atr >= 0.45 && atr <= 2.0) {
+    multiplier = 1.25;
+  } else if (score >= 80 && atr >= 0.35 && atr <= 2.4) {
+    multiplier = 1.1;
+  } else if (atr > 2.8 || score < 72) {
+    multiplier = 0.75;
+  }
+
+  const scaled = Math.max(10, Math.min(hardCeiling, baseUsd * multiplier));
+  const finalUsd = Number(scaled.toFixed(2));
+  return {
+    orderUsd: finalUsd,
+    multiplier,
+    reasonAr:
+      multiplier > 1
+        ? `تعزيز حجم ذكي (${multiplier}× → $${finalUsd.toFixed(0)}) لقوة الإشارة واستقرار التذبذب`
+        : multiplier < 1
+          ? `تخفيف حجم وقائي (${multiplier}× → $${finalUsd.toFixed(0)}) لارتفاع التذبذب`
+          : `حجم متوازن ($${finalUsd.toFixed(0)})`,
+    reasonEn:
+      multiplier > 1
+        ? `Scaled up (${multiplier}x → $${finalUsd.toFixed(0)}) for high confidence`
+        : multiplier < 1
+          ? `Scaled down (${multiplier}x → $${finalUsd.toFixed(0)}) for volatility guard`
+          : `Standard dynamic size ($${finalUsd.toFixed(0)})`,
+  };
+}
+
+export interface LiveProtectionGuardStatus {
+  allowed: boolean;
+  blockReason: 'none' | 'daily_loss_limit' | 'daily_profit_locked' | 'consecutive_loss_cooldown';
+  dailyNetProfitUsd: number;
+  dailyLossUsd: number;
+  dailyProfitTargetUsd: number;
+  dailyLossLimitUsd: number;
+  consecutiveLosses: number;
+  maxConsecutiveLosses: number;
+  cooldownRemainingMs: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+/**
+ * Evaluates live capital protection shields across closed trades for today (UTC):
+ * 1. Daily Loss Limit
+ * 2. Daily Profit Target Lock (locks auto-entries once daily net profit goal is hit)
+ * 3. Consecutive Loss Guard / Anti-Tilt Cooldown
+ */
+export function evaluateLiveProtectionGuards(
+  portfolio: Pick<PaperPortfolioState, 'config' | 'positions'>,
+  nowMs = Date.now()
+): LiveProtectionGuardStatus {
+  const isLive = portfolio.config.executionMode === 'live_binance';
+  const dailyLossLimitUsd = Math.max(5, Number(portfolio.config.dailyLossLimitUsd ?? 50));
+  const dailyProfitTargetUsd = Math.max(0, Number(portfolio.config.dailyProfitTargetUsd ?? 0));
+  const maxConsecutiveLosses = Math.max(0, Math.round(Number(portfolio.config.maxConsecutiveLosses ?? 2)));
+  const cooldownMs = Math.max(5, Number(portfolio.config.lossCooldownMinutes ?? 15)) * 60_000;
+
+  const startOfUtcDay = new Date(nowMs);
+  startOfUtcDay.setUTCHours(0, 0, 0, 0);
+  const dayStart = startOfUtcDay.getTime();
+
+  const relevantClosed = portfolio.positions
+    .filter((p) => {
+      const closed = p.status !== 'open' && p.status !== 'tp1_partial' && p.status !== 'tp2_partial';
+      if (!closed) return false;
+      if (isLive && p.executionMode !== 'live_binance') return false;
+      return true;
+    })
+    .sort((a, b) => (b.closedAt || b.updatedAt || 0) - (a.closedAt || a.updatedAt || 0));
+
+  const relevantOpen = portfolio.positions.filter((p) => {
+    const open = p.status === 'open' || p.status === 'tp1_partial' || p.status === 'tp2_partial';
+    if (!open) return false;
+    if (isLive && p.executionMode !== 'live_binance') return false;
+    return true;
+  });
+
+  let dailyNetProfitUsd = 0;
+  let dailyLossUsd = 0;
+  for (const pos of relevantClosed) {
+    const ts = pos.closedAt || pos.updatedAt || 0;
+    if (ts >= dayStart) {
+      dailyNetProfitUsd += pos.netPnlUsd || 0;
+      if ((pos.netPnlUsd || 0) < 0) {
+        dailyLossUsd += Math.abs(pos.netPnlUsd);
+      }
+    }
+  }
+  for (const pos of relevantOpen) {
+    const openLoss = Number(pos.unrealizedPnlUsd ?? 0);
+    if (Number.isFinite(openLoss) && openLoss < 0) {
+      dailyLossUsd += Math.abs(openLoss);
+      dailyNetProfitUsd += openLoss;
+    }
+  }
+  dailyNetProfitUsd = Number(dailyNetProfitUsd.toFixed(2));
+  dailyLossUsd = Number(dailyLossUsd.toFixed(2));
+
+  let consecutiveLosses = 0;
+  for (const pos of relevantClosed) {
+    if ((pos.netPnlUsd || 0) < 0) consecutiveLosses++;
+    else break;
+  }
+
+  if (dailyLossUsd >= dailyLossLimitUsd) {
+    return {
+      allowed: false,
+      blockReason: 'daily_loss_limit',
+      dailyNetProfitUsd,
+      dailyLossUsd,
+      dailyProfitTargetUsd,
+      dailyLossLimitUsd,
+      consecutiveLosses,
+      maxConsecutiveLosses,
+      cooldownRemainingMs: 0,
+      reasonAr: `تم إيقاف التشغيل التلقائي لبلوغ حد الخسارة اليومي ($${dailyLossUsd.toFixed(2)} / $${dailyLossLimitUsd.toFixed(0)})`,
+      reasonEn: `Paused: daily loss limit reached ($${dailyLossUsd.toFixed(2)} / $${dailyLossLimitUsd.toFixed(0)})`,
+    };
+  }
+
+  if (dailyProfitTargetUsd > 0 && dailyNetProfitUsd >= dailyProfitTargetUsd) {
+    return {
+      allowed: false,
+      blockReason: 'daily_profit_locked',
+      dailyNetProfitUsd,
+      dailyLossUsd,
+      dailyProfitTargetUsd,
+      dailyLossLimitUsd,
+      consecutiveLosses,
+      maxConsecutiveLosses,
+      cooldownRemainingMs: 0,
+      reasonAr: `تم تأمين هدف الربح اليومي بنجاح (+$${dailyNetProfitUsd.toFixed(2)} / +$${dailyProfitTargetUsd.toFixed(0)}) — تجميد الدخول لحفظ الأرباح`,
+      reasonEn: `Daily profit target locked (+$${dailyNetProfitUsd.toFixed(2)} / +$${dailyProfitTargetUsd.toFixed(0)})`,
+    };
+  }
+
+  if (maxConsecutiveLosses > 0 && consecutiveLosses >= maxConsecutiveLosses && relevantClosed[0]) {
+    const lastLossAt = relevantClosed[0].closedAt || relevantClosed[0].updatedAt || 0;
+    const elapsed = Math.max(0, nowMs - lastLossAt);
+    if (elapsed < cooldownMs) {
+      const remainingMs = cooldownMs - elapsed;
+      const mins = Math.max(1, Math.ceil(remainingMs / 60_000));
+      return {
+        allowed: false,
+        blockReason: 'consecutive_loss_cooldown',
+        dailyNetProfitUsd,
+        dailyLossUsd,
+        dailyProfitTargetUsd,
+        dailyLossLimitUsd,
+        consecutiveLosses,
+        maxConsecutiveLosses,
+        cooldownRemainingMs: remainingMs,
+        reasonAr: `تفعيل حارس الخسائر المتتالية (${consecutiveLosses}/${maxConsecutiveLosses}) — استراحة وقائية متبقية ${mins} دقيقة`,
+        reasonEn: `Consecutive loss guard (${consecutiveLosses}/${maxConsecutiveLosses}) — cooling down for ${mins}m`,
+      };
+    }
+  }
+
+  return {
+    allowed: true,
+    blockReason: 'none',
+    dailyNetProfitUsd,
+    dailyLossUsd,
+    dailyProfitTargetUsd,
+    dailyLossLimitUsd,
+    consecutiveLosses,
+    maxConsecutiveLosses,
+    cooldownRemainingMs: 0,
+    reasonAr: 'كافة دروع حماية رأس المال سليمة',
+    reasonEn: 'All capital protection guards clear',
+  };
+}
+
+export interface StagnantPositionDecision {
+  shouldExit: boolean;
+  heldMinutes: number;
+  currentNetPct: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+/**
+ * Detects stagnant/flat capital tied up past `stagnantExitMinutes` so the live auto-bot
+ * can rotate into stronger high-momentum opportunities cleanly.
+ */
+export function evaluateStagnantPositionExit(params: {
+  position: Pick<PaperTradePosition, 'symbol' | 'entryPrice' | 'openedAt' | 'tp1' | 'dcaCount'>;
+  livePrice: number;
+  stagnantExitMinutes?: number;
+  feePct?: number;
+  hasStrongerReadyCandidate: boolean;
+  nowMs?: number;
+}): StagnantPositionDecision {
+  const maxMins = Math.max(0, Number(params.stagnantExitMinutes ?? 0));
+  const nowMs = params.nowMs ?? Date.now();
+  const heldMinutes = Number(((nowMs - params.position.openedAt) / 60_000).toFixed(1));
+  const feePct = Number.isFinite(params.feePct) ? Math.max(0, Number(params.feePct)) : 0.1;
+  const grossPct =
+    params.position.entryPrice > 0
+      ? ((params.livePrice - params.position.entryPrice) / params.position.entryPrice) * 100
+      : 0;
+  const currentNetPct = Number((grossPct - feePct * 2).toFixed(2));
+
+  if (maxMins <= 0 || heldMinutes < maxMins) {
+    return {
+      shouldExit: false,
+      heldMinutes,
+      currentNetPct,
+      reasonAr: 'الصفقة ضمن الإطار الزمني الطبيعي',
+      reasonEn: 'Position within normal hold duration',
+    };
+  }
+
+  if (!params.hasStrongerReadyCandidate) {
+    return {
+      shouldExit: false,
+      heldMinutes,
+      currentNetPct,
+      reasonAr: 'لا توجد فرصة أقوى جاهزة للتدوير حالياً',
+      reasonEn: 'No stronger ready setup queued for rotation',
+    };
+  }
+
+  // Exit stagnant near-flat trades (-0.75% .. +0.45%) to avoid selling deep dips prematurely or cutting near-TP wins
+  const inStagnantBand = currentNetPct >= -0.75 && currentNetPct <= 0.45;
+  if (!inStagnantBand) {
+    return {
+      shouldExit: false,
+      heldMinutes,
+      currentNetPct,
+      reasonAr: 'العائد خارج نطاق التجميد الزمني',
+      reasonEn: 'PnL outside stagnant exit band',
+    };
+  }
+
+  return {
+    shouldExit: true,
+    heldMinutes,
+    currentNetPct,
+    reasonAr: `تدوير رأس المال الراكد على ${params.position.symbol} (${heldMinutes.toFixed(0)} دقيقة · ${currentNetPct >= 0 ? '+' : ''}${currentNetPct}%) لفرصة أقوى جاهزة`,
+    reasonEn: `Rotating stagnant ${params.position.symbol} (${heldMinutes.toFixed(0)}m, ${currentNetPct}%) into stronger setup`,
+  };
+}
+
 
 
 

@@ -109,9 +109,6 @@ export const platformApi = {
     setMemorySessionToken(null);
     return res;
   },
-  syncAdminCredentials() {
-    return apiJson<{ ok: boolean; message: string }>('/api/auth/sync-admin', 'POST', {});
-  },
 
   // ---- Member Portal (also used by Demo with server-enforced isolation) ----
   getMemberConfig() {

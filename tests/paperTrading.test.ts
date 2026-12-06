@@ -694,7 +694,262 @@ describe('6-upgrade live Spot execution: tick rounding, Maker Limit Sell, reconc
     expect(exitTick.portfolio.positions[0].status).toBe('closed_tp3');
     expect(exitTick.portfolio.positions[0].netPnlUsd).toBeGreaterThan(3.5);
   });
+
+  it('honors dynamic orderSizeUsdOverride when opening paper positions', () => {
+    const portfolio = createInitialPaperPortfolio({
+      startingBalanceUsd: 1000,
+      positionSizeUsd: 100,
+      maxSingleOrderUsd: 250,
+    });
+    const res = openPaperPosition(portfolio, {
+      symbol: 'SOLUSDT',
+      timeframe: '5m',
+      stageAtEntry: 'AUTO:TG_SCALP 5m',
+      scoreAtEntry: 92,
+      entryPrice: 100,
+      stopLoss: 0,
+      tp1: 102,
+      tp2: 104,
+      tp3: 106,
+      orderSizeUsdOverride: 125,
+      nowMs: 1_710_000_000_000,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.position?.initialNotionalUsd).toBe(125);
+    expect(res.portfolio.cashBalanceUsd).toBeCloseTo(874.88, 2);
+  });
+
+  it('attempts Maker-First LIMIT BUY at best bid, cancels unfilled remainder, and merges Market fallback fills', async () => {
+    vi.spyOn(storage, 'getBinanceCredentials').mockReturnValue(undefined);
+    process.env.BINANCE_API_KEY = 'test_api_key_value_123456';
+    process.env.BINANCE_API_SECRET = 'test_api_secret_value_123456';
+    process.env.BINANCE_USE_TESTNET = 'true';
+
+    let limitPosted = false;
+    let cancelled = false;
+    let marketPosted = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method || 'GET';
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'SOLUSDT',
+                filters: [
+                  { filterType: 'LOT_SIZE', stepSize: '0.01000000', minQty: '0.01' },
+                  { filterType: 'PRICE_FILTER', tickSize: '0.01000000' },
+                  { filterType: 'NOTIONAL', minNotional: '5' },
+                ],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/account')) {
+        return new Response(
+          JSON.stringify({
+            canTrade: true,
+            balances: [
+              { asset: 'USDT', free: '400.00', locked: '0.00' },
+              { asset: 'SOL', free: '0.00', locked: '0.00' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/depth')) {
+        return new Response(
+          JSON.stringify({
+            bids: [['100.00', '10.0']],
+            asks: [['100.05', '10.0']],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/order') && method === 'POST') {
+        const params = `${url} ${bodyStr}`;
+        if (params.includes('type=LIMIT')) {
+          limitPosted = true;
+          return new Response(
+            JSON.stringify({
+              orderId: 91001,
+              clientOrderId: 'sdz_mb_1',
+              symbol: 'SOLUSDT',
+              status: 'PARTIALLY_FILLED',
+              executedQty: '0.40',
+              cummulativeQuoteQty: '40.00',
+              fills: [
+                { price: '100.00', qty: '0.40', commission: '0.0004', commissionAsset: 'SOL' },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (params.includes('type=MARKET')) {
+          marketPosted = true;
+          return new Response(
+            JSON.stringify({
+              orderId: 91002,
+              clientOrderId: 'sdz_mf_1',
+              symbol: 'SOLUSDT',
+              status: 'FILLED',
+              executedQty: '0.599',
+              cummulativeQuoteQty: '60.00',
+              fills: [
+                { price: '100.10', qty: '0.599', commission: '0.0005', commissionAsset: 'SOL' },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      if (url.includes('/api/v3/order') && method === 'DELETE') {
+        cancelled = true;
+        return new Response(
+          JSON.stringify({
+            orderId: 91001,
+            status: 'CANCELED',
+            executedQty: '0.40',
+            cummulativeQuoteQty: '40.00',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ msg: 'Not mocked' }), { status: 404 });
+    });
+
+    const res = await binanceSpotTrader.placeSpotMakerLimitBuyWithFallback('SOLUSDT', 100, {
+      maxWaitMs: 0,
+    });
+    expect(limitPosted).toBe(true);
+    expect(cancelled).toBe(true);
+    expect(marketPosted).toBe(true);
+    expect(res.ok).toBe(true);
+    expect(res.status).toBe('FILLED');
+    expect(res.cummulativeQuoteQty).toBeCloseTo(100, 2);
+    expect(res.executedQty).toBeGreaterThan(0.99);
+    expect(res.commissionUsd).toBeGreaterThan(0);
+  });
+
+  it('enforces 45-minute time-stop when TREND_PULLBACK position fails to reach half target, and locks breakeven SL via Profit Ladder', () => {
+    const startMs = 1_710_000_000_000;
+    const portfolio = createInitialPaperPortfolio({
+      autoTradingEnabled: true,
+      stopLossEnabled: true,
+      ladderEnabled: true,
+      feePct: 0.1,
+    });
+    const opened = openPaperPosition(portfolio, {
+      symbol: 'ETHUSDT',
+      timeframe: '5m',
+      stageAtEntry: 'AUTO:TREND_PULLBACK_5M',
+      scoreAtEntry: 90,
+      entryPrice: 100,
+      stopLoss: 99.4,
+      tp1: 101.2,
+      tp2: 101.8,
+      tp3: 102.4,
+      nowMs: startMs,
+    });
+    expect(opened.ok).toBe(true);
+    expect(opened.position?.ladderEnabled).toBe(true);
+    expect(opened.position?.timeStopMinutes).toBe(45);
+
+    // Reaching >= 50% of TP1 span (entry ~100.04, halfTarget ~100.62) moves SL >= entry + fees
+    const halfStep = evaluatePaperPortfolioTick(
+      opened.portfolio,
+      new Map([['ETHUSDT', 100.7]]),
+      startMs + 20 * 60_000
+    );
+    expect(halfStep.portfolio.positions[0].currentStopLoss).toBeGreaterThan(100.1);
+    expect(halfStep.portfolio.positions[0].status).toBe('open');
+
+    // Separate stagnant Trend Pullback position closes unconditionally after 45m if < halfTarget
+    const openedSlow = openPaperPosition(portfolio, {
+      symbol: 'BTCUSDT',
+      timeframe: '5m',
+      stageAtEntry: 'AUTO:TREND_PULLBACK_5M',
+      scoreAtEntry: 88,
+      entryPrice: 100,
+      stopLoss: 99.4,
+      tp1: 101.2,
+      tp2: 101.8,
+      tp3: 102.4,
+      nowMs: startMs,
+    });
+    const stagnant45m = evaluatePaperPortfolioTick(
+      openedSlow.portfolio,
+      new Map([['BTCUSDT', 100.1]]),
+      startMs + 46 * 60_000
+    );
+    expect(stagnant45m.portfolio.positions[0].status).toBe('closed_manual');
+  });
+
+  it('submits Binance Spot OCO Sell combining LIMIT_MAKER TP and STOP_LOSS_LIMIT SL without asset lock conflicts', async () => {
+    vi.spyOn(storage, 'getBinanceCredentials').mockReturnValue(undefined);
+    process.env.BINANCE_API_KEY = 'test_api_key_value_123456';
+    process.env.BINANCE_API_SECRET = 'test_api_secret_value_123456';
+    process.env.BINANCE_USE_TESTNET = 'true';
+
+    let ocoPostedBody = '';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method || 'GET';
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'SOLUSDT',
+                filters: [
+                  { filterType: 'LOT_SIZE', stepSize: '0.01000000', minQty: '0.01' },
+                  { filterType: 'PRICE_FILTER', tickSize: '0.01000000' },
+                  { filterType: 'NOTIONAL', minNotional: '5' },
+                ],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/account')) {
+        return new Response(
+          JSON.stringify({
+            canTrade: true,
+            balances: [{ asset: 'SOL', free: '2.00', locked: '0.00' }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/v3/orderList/oco') && method === 'POST') {
+        ocoPostedBody = typeof init?.body === 'string' ? init.body : '';
+        return new Response(
+          JSON.stringify({
+            orderListId: 556677,
+            listOrderStatus: 'EXECUTING',
+            orderReports: [
+              { orderId: 111222, type: 'STOP_LOSS_LIMIT' },
+              { orderId: 333444, type: 'LIMIT_MAKER' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ msg: 'Not mocked' }), { status: 404 });
+    });
+
+    const oco = await binanceSpotTrader.placeSpotOcoSell('SOLUSDT', 'SOL', 1.5, 102.0, 99.3);
+    expect(oco.ok).toBe(true);
+    expect(oco.orderListId).toBe('556677');
+    expect(oco.slOrderId).toBe('111222');
+    expect(oco.tpOrderId).toBe('333444');
+    expect(ocoPostedBody).toContain('aboveType=LIMIT_MAKER');
+    expect(ocoPostedBody).toContain('belowType=STOP_LOSS_LIMIT');
+  });
 });
-
-
-

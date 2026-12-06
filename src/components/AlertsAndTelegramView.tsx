@@ -85,6 +85,7 @@ const STRATEGY_LABELS: Array<{ id: StrategyId; ar: string; en: string }> = [
   { id: 'momentum', ar: 'الزخم', en: 'Momentum' },
   { id: 'breakout', ar: 'الاختراق', en: 'Breakout' },
   { id: 'scalping', ar: 'السكالبينج', en: 'Scalping' },
+  { id: 'trendPullbackScalper', ar: 'Trend Pullback Scalper', en: 'Trend Pullback Scalper' },
 ];
 
 function decodeHtmlEntities(text: string): string {

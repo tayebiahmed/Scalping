@@ -1,11 +1,9 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import {
   platformDatabase,
   platformDatabaseConfigError,
-  platformDatabaseConfigured,
 } from './platformDatabase.ts';
 import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, isPaperPositionOpen, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
@@ -56,9 +54,7 @@ export interface PlatformPersistedState {
   paperPortfolio: PaperPortfolioState;
 }
 
-const DEFAULT_PLATFORM_DB = process.env.VERCEL
-  ? path.join(os.tmpdir(), 'cryptoscanner-data', 'platform-state.json')
-  : path.resolve(process.cwd(), 'data', 'platform-state.json');
+const DEFAULT_PLATFORM_DB = path.resolve(process.cwd(), 'data', 'platform-state.json');
 
 // Signals created before the Telegram-only member publishing rollout remain visible.
 // The cutoff is the merge time of PR #3; all newer real signals must prove Telegram delivery.
@@ -911,9 +907,6 @@ export class PlatformStore {
   private databaseEnabled: boolean = Boolean(platformDatabase);
   private persistenceQueue: Promise<void> = Promise.resolve();
   private persistenceError: Error | null = null;
-  private lastSyncedDbVersion = '';
-  private pendingSyncPromise: Promise<void> | null = null;
-  private localResetTokens = new Map<string, { userId: string; expiresAt: number }>();
 
   constructor(filePath = DEFAULT_PLATFORM_DB) {
     this.filePath = filePath;
@@ -968,9 +961,14 @@ export class PlatformStore {
     binanceExitOrderId?: string;
     binanceExitOrderPrice?: number;
     binanceExitOrderStatus?: PaperTradePosition['binanceExitOrderStatus'];
+    binanceSlOrderId?: string;
+    binanceOrderListId?: string;
+    ladderEnabled?: boolean;
+    timeStopMinutes?: number;
   }): { portfolio: PaperPortfolioState; position: PaperTradePosition } {
     const nowMs = Date.now();
     const sym = input.symbol.trim().toUpperCase();
+    const isTrendPullback = input.stageAtEntry.toUpperCase().includes('TREND_PULLBACK');
     const position: PaperTradePosition = {
       id: `live-${sym}-${nowMs}`,
       symbol: sym,
@@ -1007,6 +1005,10 @@ export class PlatformStore {
       binanceExitOrderId: input.binanceExitOrderId,
       binanceExitOrderPrice: input.binanceExitOrderPrice,
       binanceExitOrderStatus: input.binanceExitOrderStatus,
+      binanceSlOrderId: input.binanceSlOrderId,
+      binanceOrderListId: input.binanceOrderListId,
+      ladderEnabled: input.ladderEnabled ?? isTrendPullback,
+      timeStopMinutes: input.timeStopMinutes ?? (isTrendPullback ? 45 : undefined),
       dcaCount: 0,
       dcaHistory: [],
       openedAt: nowMs,
@@ -1030,6 +1032,8 @@ export class PlatformStore {
     exitOrder: {
       orderId?: string;
       price?: number;
+      slOrderId?: string;
+      orderListId?: string;
       status: NonNullable<PaperTradePosition['binanceExitOrderStatus']>;
     }
   ): { ok: boolean; position?: PaperTradePosition; portfolio: PaperPortfolioState } {
@@ -1039,18 +1043,17 @@ export class PlatformStore {
 
     const nowMs = Date.now();
     const target = prev.positions[idx];
+    const cleared = exitOrder.status === 'CANCELED' || exitOrder.status === 'FAILED';
     const updated: PaperTradePosition = {
       ...target,
       binanceExitOrderId:
-        exitOrder.orderId ??
-        (exitOrder.status === 'CANCELED' || exitOrder.status === 'FAILED'
-          ? undefined
-          : target.binanceExitOrderId),
+        exitOrder.orderId ?? (cleared ? undefined : target.binanceExitOrderId),
       binanceExitOrderPrice:
-        exitOrder.price ??
-        (exitOrder.status === 'CANCELED' || exitOrder.status === 'FAILED'
-          ? undefined
-          : target.binanceExitOrderPrice),
+        exitOrder.price ?? (cleared ? undefined : target.binanceExitOrderPrice),
+      binanceSlOrderId:
+        exitOrder.slOrderId ?? (cleared ? undefined : target.binanceSlOrderId),
+      binanceOrderListId:
+        exitOrder.orderListId ?? (cleared ? undefined : target.binanceOrderListId),
       binanceExitOrderStatus: exitOrder.status,
       updatedAt: nowMs,
     };
@@ -1107,6 +1110,8 @@ export class PlatformStore {
       netPnlPct: totalNotional > 0 ? Number(((netPnlUsd / totalNotional) * 100).toFixed(2)) : 0,
       binanceExitOrderId: undefined,
       binanceExitOrderPrice: undefined,
+      binanceSlOrderId: undefined,
+      binanceOrderListId: undefined,
       binanceExitOrderStatus: undefined,
       dcaCount: (target.dcaCount ?? 0) + 1,
       dcaHistory: [
@@ -1351,43 +1356,17 @@ export class PlatformStore {
   }
 
   async initialize(): Promise<void> {
-    const isStrictProduction =
-      process.env.NODE_ENV === 'production' &&
-      process.env.ALLOW_JSON_FALLBACK !== 'true';
-
     if (platformDatabaseConfigError) {
-      if (platformDatabaseConfigured) {
-        console.error(
-          `[platform-store] PostgreSQL configuration error: ${platformDatabaseConfigError}`
-        );
-        if (isStrictProduction) {
-          throw new Error(
-            `[platform-store] PostgreSQL is configured but its connection settings are invalid (${platformDatabaseConfigError}); refusing local JSON fallback.`
-          );
-        }
-        console.warn(
-          '[platform-store] Falling back to local JSON storage in non-production runtime because PostgreSQL configuration is invalid.'
-        );
-      }
+      console.warn(
+        `[platform-store] ${platformDatabaseConfigError}; using local JSON storage fallback.`
+      );
       this.databaseEnabled = false;
-      this.persistenceError = null;
       this.ensureEnvAdminSeeded();
       return;
     }
 
     if (!platformDatabase) {
-      if (platformDatabaseConfigured) {
-        if (isStrictProduction) {
-          throw new Error(
-            '[platform-store] PostgreSQL is configured but no database pool could be created; refusing local JSON fallback.'
-          );
-        }
-        console.warn(
-          '[platform-store] Falling back to local JSON storage in non-production runtime because no PostgreSQL pool could be created.'
-        );
-      }
       this.databaseEnabled = false;
-      this.persistenceError = null;
       this.ensureEnvAdminSeeded();
       return;
     }
@@ -1403,8 +1382,8 @@ export class PlatformStore {
         'CREATE INDEX IF NOT EXISTS cryptoscanner_password_reset_user_idx ON cryptoscanner_password_reset_tokens (user_id, created_at DESC)'
       );
 
-      const result = await platformDatabase.query<{ state: unknown; db_version: string | null }>(
-        'SELECT state, updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
+      const result = await platformDatabase.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1',
         ['primary']
       );
       const storedState = result.rows[0]?.state;
@@ -1415,19 +1394,13 @@ export class PlatformStore {
             ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
             : (storedState as Partial<PlatformPersistedState>);
         this.state = this.normalizeState(parsed);
-        if (result.rows[0]?.db_version) {
-          this.lastSyncedDbVersion = result.rows[0].db_version;
-        }
       } else {
         // First boot only: import the existing JSON state if it is present.
         this.state = this.load();
-        const inserted = await platformDatabase.query<{ db_version: string | null }>(
-          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb) RETURNING updated_at::text AS db_version',
+        await platformDatabase.query(
+          'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state) VALUES ($1, $2, $3::jsonb)',
           ['primary', this.state.schemaVersion, JSON.stringify(this.state)]
         );
-        if (inserted.rows[0]?.db_version) {
-          this.lastSyncedDbVersion = inserted.rows[0].db_version;
-        }
       }
 
       this.databaseEnabled = true;
@@ -1436,61 +1409,13 @@ export class PlatformStore {
       await this.flushPersistence();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (platformDatabaseConfigured && isStrictProduction) {
-        // Never authenticate against ephemeral local JSON when production PostgreSQL is configured.
-        // This prevents a database outage from silently creating a second, disconnected admin store.
-        console.error('[platform-store] Configured PostgreSQL is unavailable; startup must fail closed.');
-        throw new Error('Configured PostgreSQL database is unavailable; refusing local JSON fallback.');
-      }
-      console.warn(`[platform-store] PostgreSQL unavailable (${msg}); using local JSON storage fallback.`);
+      console.warn(
+        `[platform-store] PostgreSQL unavailable (${msg}); using local JSON storage fallback.`
+      );
       this.databaseEnabled = false;
       this.persistenceError = null;
       this.ensureEnvAdminSeeded();
     }
-  }
-
-  async syncFromDatabaseIfStale(): Promise<void> {
-    if (!this.databaseEnabled || !platformDatabase) return;
-    if (this.pendingSyncPromise) {
-      await this.pendingSyncPromise;
-      return;
-    }
-    this.pendingSyncPromise = (async () => {
-      await this.flushPersistence();
-      try {
-        const meta = await platformDatabase.query<{ db_version: string | null }>(
-          'SELECT updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
-          ['primary']
-        );
-        const dbVersion = meta.rows[0]?.db_version || '';
-        if (!dbVersion || dbVersion === this.lastSyncedDbVersion) {
-          return;
-        }
-        const rowRes = await platformDatabase.query<{ state: unknown; db_version: string | null }>(
-          'SELECT state, updated_at::text AS db_version FROM cryptoscanner_platform_state WHERE state_key = $1',
-          ['primary']
-        );
-        const storedState = rowRes.rows[0]?.state;
-        if (storedState !== undefined) {
-          const parsed =
-            typeof storedState === 'string'
-              ? (JSON.parse(storedState) as Partial<PlatformPersistedState>)
-              : (storedState as Partial<PlatformPersistedState>);
-          this.state = this.normalizeState(parsed);
-          this.lastSyncedDbVersion = rowRes.rows[0]?.db_version || dbVersion;
-          this.ensureEnvAdminSeeded();
-          await this.flushPersistence();
-        }
-      } catch (error) {
-        console.warn(
-          '[platform-store] Failed cross-instance PostgreSQL refresh check:',
-          error instanceof Error ? error.message : String(error)
-        );
-      }
-    })().finally(() => {
-      this.pendingSyncPromise = null;
-    });
-    await this.pendingSyncPromise;
   }
 
   private persist(): void {
@@ -1500,13 +1425,10 @@ export class PlatformStore {
       const schemaVersion = this.state.schemaVersion;
       this.persistenceQueue = this.persistenceQueue
         .then(async () => {
-          const res = await database.query<{ db_version: string | null }>(
-            'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW() RETURNING updated_at::text AS db_version',
+          await database.query(
+            'INSERT INTO cryptoscanner_platform_state (state_key, schema_version, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW()) ON CONFLICT (state_key) DO UPDATE SET schema_version = EXCLUDED.schema_version, state = EXCLUDED.state, updated_at = NOW()',
             ['primary', schemaVersion, snapshot]
           );
-          if (res.rows[0]?.db_version) {
-            this.lastSyncedDbVersion = res.rows[0].db_version;
-          }
           this.persistenceError = null;
         })
         .catch((error: unknown) => {
@@ -1594,15 +1516,9 @@ export class PlatformStore {
     if (seededAdmin) {
       const emailMatches = seededAdmin.email.toLowerCase() === resolvedEmail;
       const usernameMatches = !envUser || seededAdmin.username.toLowerCase() === resolvedUsername;
-      const passwordMatches = verifyPassword(envPass, seededAdmin.passwordHash);
       const isActive = seededAdmin.status === 'active';
-      const forceSync = ['true', '1', 'yes'].includes(
-        strip(process.env.ADMIN_SYNC_PASSWORD || process.env.ADMIN_FORCE_PASSWORD_SYNC).toLowerCase()
-      );
-      const shouldSyncPassword =
-        !passwordMatches && (forceSync || seededAdmin.lastLoginAt === null);
 
-      if (emailMatches && usernameMatches && passwordMatches && isActive) {
+      if (emailMatches && usernameMatches && isActive) {
         if (seededAdmin.adminNotes !== 'Seeded from environment variables') {
           seededAdmin.adminNotes = 'Seeded from environment variables';
           this.persist();
@@ -1612,16 +1528,13 @@ export class PlatformStore {
 
       seededAdmin.email = resolvedEmail;
       if (envUser) seededAdmin.username = resolvedUsername;
-      if (shouldSyncPassword) {
-        seededAdmin.passwordHash = hashPassword(envPass);
-        this.state.sessions = this.state.sessions.filter((s) => s.userId !== seededAdmin.id);
-      }
+      // Preserve existing administrator password hash across deployments/restarts.
       seededAdmin.status = 'active';
       seededAdmin.adminNotes = 'Seeded from environment variables';
       seededAdmin.updatedAt = Date.now();
       this.persist();
       console.log(
-        `[platform-store] Administrator credentials synchronized from environment variables (${seededAdmin.username} / ${seededAdmin.email}).`
+        `[platform-store] Administrator account metadata synchronized from environment variables (${seededAdmin.username} / ${seededAdmin.email}).`
       );
       return;
     }
@@ -1654,27 +1567,134 @@ export class PlatformStore {
     return structuredClone(safe);
   }
 
+  hasAnyAdmin(): boolean {
+    return this.state.users.some((u) => u.role === 'admin');
+  }
+
+  bootstrapFirstAdmin(input: {
+    displayName: string;
+    username: string;
+    email: string;
+    password: string;
+  }): { ok: true; user: PlatformUser } | { ok: false; error: string } {
+    if (this.hasAnyAdmin()) {
+      return { ok: false, error: 'Admin account already initialized' };
+    }
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
+    }
+    if (!email.includes('@') || email.length < 5) {
+      return { ok: false, error: 'Valid email is required' };
+    }
+    if (!input.password || input.password.length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters' };
+    }
+
+    const now = Date.now();
+    const admin: StoredPlatformUser = {
+      id: `usr-admin-${crypto.randomUUID().slice(0, 8)}`,
+      displayName: input.displayName.trim().slice(0, 64) || username,
+      username,
+      email,
+      passwordHash: hashPassword(input.password),
+      role: 'admin',
+      status: 'active',
+      groupId: null,
+      startsAt: now,
+      expiresAt: null,
+      lastLoginAt: now,
+      adminNotes: 'Initial administrator bootstrap',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.users.push(admin);
+    this.addAuditLog({
+      actorUserId: admin.id,
+      actorUsername: admin.username,
+      action: 'admin.bootstrap',
+      targetType: 'user',
+      targetId: admin.id,
+      summary: `Initial admin account created (${admin.username})`,
+      details: { role: 'admin' },
+      ipHash: 'bootstrap',
+    });
+    this.persist();
+    return { ok: true, user: this.sanitizeUser(admin) };
+  }
+
+
+  async bootstrapFirstAdminAtomic(input: {
+    displayName: string; username: string; email: string; password: string;
+  }): Promise<{ ok: true; user: PlatformUser } | { ok: false; error: string }> {
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) return { ok: false, error: 'Username must be 3-32 alphanumeric characters' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Valid email is required' };
+    if (!input.password || input.password.length < 8) return { ok: false, error: 'Password must be at least 8 characters' };
+    if (!platformDatabase || !this.databaseEnabled) return this.bootstrapFirstAdmin(input);
+
+    const client = await platformDatabase.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [731904221]);
+      const result = await client.query<{ state: unknown }>(
+        'SELECT state FROM cryptoscanner_platform_state WHERE state_key = $1 FOR UPDATE', ['primary']
+      );
+      if (!result.rows[0]) throw new Error('Platform state row is missing; refusing administrator bootstrap');
+      const raw = result.rows[0].state;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
+      if (nextState.users.some((u) => u.role === 'admin')) {
+        await client.query('ROLLBACK');
+        this.state = nextState;
+        return { ok: false, error: 'Administrator already initialized. Please sign in.' };
+      }
+      if (nextState.users.some((u) => u.username.toLowerCase() === username || u.email.toLowerCase() === email)) {
+        await client.query('ROLLBACK');
+        return { ok: false, error: 'Username or email already exists' };
+      }
+      const now = Date.now();
+      const admin: StoredPlatformUser = {
+        id: `usr-admin-${crypto.randomUUID().slice(0, 8)}`,
+        displayName: input.displayName.trim().slice(0, 64) || username,
+        username, email, passwordHash: hashPassword(input.password), role: 'admin',
+        status: 'active', groupId: null, startsAt: now, expiresAt: null,
+        lastLoginAt: now, adminNotes: 'Initial administrator bootstrap',
+        createdAt: now, updatedAt: now,
+      };
+      nextState.users.push(admin);
+      const audit: AuditLogEntry = {
+        id: `audit-${crypto.randomUUID().slice(0, 12)}`,
+        actorUserId: admin.id, actorUsername: admin.username, action: 'admin.bootstrap',
+        targetType: 'user', targetId: admin.id,
+        summary: `Initial admin account created (${admin.username})`,
+        details: { role: 'admin' }, ipHash: 'bootstrap', createdAt: now,
+      } as AuditLogEntry;
+      nextState.auditLogs.unshift(audit);
+      await client.query(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1',
+        ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
+      );
+      await client.query('COMMIT');
+      this.state = nextState;
+      return { ok: true, user: this.sanitizeUser(admin) };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async createAdminPasswordReset(emailInput: string): Promise<{ userId: string; rawToken: string } | null> {
+    if (!platformDatabase || !this.databaseEnabled) return null;
     const email = emailInput.trim().toLowerCase();
     const admin = this.state.users.find((u) => u.role === 'admin' && u.status === 'active' && u.email.toLowerCase() === email);
     if (!admin) return null;
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashTokenSha256(rawToken);
-
-    if (!platformDatabase || !this.databaseEnabled) {
-      const now = Date.now();
-      for (const [k, rec] of this.localResetTokens.entries()) {
-        if (rec.expiresAt <= now || rec.userId === admin.id) {
-          this.localResetTokens.delete(k);
-        }
-      }
-      this.localResetTokens.set(tokenHash, {
-        userId: admin.id,
-        expiresAt: now + 20 * 60_000,
-      });
-      return { userId: admin.id, rawToken };
-    }
-
     await platformDatabase.query('DELETE FROM cryptoscanner_password_reset_tokens WHERE expires_at <= NOW() OR used_at IS NOT NULL');
     await platformDatabase.query(
       'DELETE FROM cryptoscanner_password_reset_tokens WHERE user_id = $1 AND used_at IS NULL',
@@ -1688,35 +1708,12 @@ export class PlatformStore {
   }
 
   async completeAdminPasswordReset(rawToken: string, newPassword: string): Promise<boolean> {
-    if (rawToken.length < 32 || newPassword.length < 8) return false;
-    const tokenHash = hashTokenSha256(rawToken);
-
-    if (!platformDatabase || !this.databaseEnabled) {
-      const now = Date.now();
-      const rec = this.localResetTokens.get(tokenHash);
-      if (!rec || rec.expiresAt <= now) {
-        if (rec) this.localResetTokens.delete(tokenHash);
-        return false;
-      }
-      const admin = this.state.users.find((u) => u.id === rec.userId && u.role === 'admin' && u.status === 'active');
-      if (!admin) return false;
-      admin.passwordHash = hashPassword(newPassword);
-      admin.lastLoginAt = admin.lastLoginAt ?? now;
-      admin.updatedAt = now;
-      this.state.sessions = this.state.sessions.filter((s) => s.userId !== rec.userId);
-      for (const [k, entry] of this.localResetTokens.entries()) {
-        if (entry.userId === rec.userId || entry.expiresAt <= now) {
-          this.localResetTokens.delete(k);
-        }
-      }
-      this.persist();
-      return true;
-    }
-
+    if (!platformDatabase || !this.databaseEnabled || rawToken.length < 32 || newPassword.length < 10) return false;
     const client = await platformDatabase.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1)', [731904222]);
+      const tokenHash = hashTokenSha256(rawToken);
       const tokenResult = await client.query<{ user_id: string }>(
         'SELECT user_id FROM cryptoscanner_password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW() FOR UPDATE',
         [tokenHash]
@@ -1732,13 +1729,11 @@ export class PlatformStore {
       const nextState = this.normalizeState(parsed as Partial<PlatformPersistedState>);
       const admin = nextState.users.find((u) => u.id === userId && u.role === 'admin' && u.status === 'active');
       if (!admin) { await client.query('ROLLBACK'); return false; }
-      const now = Date.now();
       admin.passwordHash = hashPassword(newPassword);
-      admin.lastLoginAt = admin.lastLoginAt ?? now;
-      admin.updatedAt = now;
+      admin.updatedAt = Date.now();
       nextState.sessions = nextState.sessions.filter((s) => s.userId !== userId);
-      const updatedStateRes = await client.query<{ db_version: string | null }>(
-        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1 RETURNING updated_at::text AS db_version',
+      await client.query(
+        'UPDATE cryptoscanner_platform_state SET schema_version = $2, state = $3::jsonb, updated_at = NOW() WHERE state_key = $1',
         ['primary', nextState.schemaVersion, JSON.stringify(nextState)]
       );
       await client.query(
@@ -1747,9 +1742,6 @@ export class PlatformStore {
       );
       await client.query('COMMIT');
       this.state = nextState;
-      if (updatedStateRes.rows[0]?.db_version) {
-        this.lastSyncedDbVersion = updatedStateRes.rows[0].db_version;
-      }
       return true;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1766,14 +1758,13 @@ export class PlatformStore {
     | { ok: true; user: PlatformUser }
     | { ok: false; reason: 'invalid_credentials' | 'inactive' | 'expired'; status?: AccountStatus } {
     const norm = identifier.trim().toLowerCase();
-    const candidates = this.state.users.filter(
+    const user = this.state.users.find(
       (u) =>
         u.username.toLowerCase() === norm ||
         u.email.toLowerCase() === norm ||
         (norm === 'admin' && u.role === 'admin')
     );
-    const user = candidates.find((u) => verifyPassword(password, u.passwordHash));
-    if (!user) {
+    if (!user || !verifyPassword(password, user.passwordHash)) {
       return { ok: false, reason: 'invalid_credentials' };
     }
 

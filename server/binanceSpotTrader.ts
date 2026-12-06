@@ -59,6 +59,7 @@ export interface BinanceSpotReconciliationResult {
     | 'sold_externally_or_dust'
     | 'exit_order_canceled'
     | 'error';
+  exitReason?: 'tp' | 'sl';
   heldQty?: number;
   freeQty?: number;
   lockedQty?: number;
@@ -68,6 +69,19 @@ export interface BinanceSpotReconciliationResult {
   executedQty?: number;
   sellOrderId?: string;
   exitOrderStatus?: string;
+  error?: string;
+}
+
+export interface BinanceOcoSellResult {
+  ok: boolean;
+  orderListId?: string;
+  tpOrderId?: string;
+  slOrderId?: string;
+  tpPrice: number;
+  stopPrice: number;
+  stopLimitPrice: number;
+  quantity: number;
+  status?: string;
   error?: string;
 }
 
@@ -730,6 +744,37 @@ class BinanceSpotTrader {
     }
   }
 
+  async cancelOrderList(
+    symbol: string,
+    orderListId: string | number
+  ): Promise<{
+    ok: boolean;
+    alreadyClosedOrMissing?: boolean;
+    error?: string;
+  }> {
+    const upper = symbol.trim().toUpperCase();
+    if (!this.isConfigured()) {
+      return { ok: false, error: 'Binance API keys are not configured' };
+    }
+    try {
+      await this.signedRequest('DELETE', '/api/v3/orderList', {
+        symbol: upper,
+        orderListId: String(orderListId),
+      });
+      this.statusCache = null;
+      return { ok: true };
+    } catch (err) {
+      const code = (err as Error & { binanceCode?: number })?.binanceCode;
+      if (code === -2011) {
+        return { ok: true, alreadyClosedOrMissing: true };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to cancel Binance OCO order list',
+      };
+    }
+  }
+
   async placeSpotMarketBuy(
     symbol: string,
     quoteOrderUsd: number,
@@ -903,6 +948,209 @@ class BinanceSpotTrader {
     }
   }
 
+  /**
+   * Attempts a Maker-first LIMIT BUY at the top bid price for up to maxWaitMs (default 2000ms),
+   * cancels any unfilled remainder, and completes remaining balance via MARKET BUY if needed.
+   */
+  async placeSpotMakerLimitBuyWithFallback(
+    symbol: string,
+    quoteOrderUsd: number,
+    options?: { clientOrderId?: string; maxWaitMs?: number }
+  ): Promise<BinanceSpotFillResult> {
+    const upper = symbol.trim().toUpperCase();
+    const clientOrderId = options?.clientOrderId || generateClientOrderId('sdz_mb');
+    const maxWaitMs = Math.max(0, Math.min(8000, Number(options?.maxWaitMs ?? 2000)));
+
+    if (!isValidSpotUsdtSymbol(upper) || !this.isConfigured()) {
+      return this.placeSpotMarketBuy(upper, quoteOrderUsd, { clientOrderId });
+    }
+
+    try {
+      const [filters, acct, depth] = await Promise.all([
+        this.getSymbolFilters(upper),
+        this.signedRequest<{
+          canTrade?: boolean;
+          balances?: Array<{ asset: string; free: string }>;
+        }>('GET', '/api/v3/account'),
+        this.getOrderBookDepth(upper, 5),
+      ]);
+
+      if (!acct.canTrade) {
+        return {
+          ok: false,
+          symbol: upper,
+          side: 'BUY',
+          executedQty: 0,
+          cummulativeQuoteQty: 0,
+          avgPrice: 0,
+          commissionUsd: 0,
+          error: 'Spot trading permission is disabled on this Binance API key',
+        };
+      }
+
+      const freeUsdt = Number(acct.balances?.find((b) => b.asset === 'USDT')?.free || 0);
+      if (freeUsdt < quoteOrderUsd) {
+        return {
+          ok: false,
+          symbol: upper,
+          side: 'BUY',
+          executedQty: 0,
+          cummulativeQuoteQty: 0,
+          avgPrice: 0,
+          commissionUsd: 0,
+          error: `Insufficient free USDT balance ($${freeUsdt.toFixed(2)} < $${quoteOrderUsd.toFixed(2)})`,
+        };
+      }
+
+      const bestBid = depth.bids[0]?.[0] || 0;
+      if (!Number.isFinite(bestBid) || bestBid <= 0 || quoteOrderUsd < filters.minNotional) {
+        return this.placeSpotMarketBuy(upper, quoteOrderUsd, { clientOrderId });
+      }
+
+      const formattedPrice = roundToTickSize(bestBid, filters.tickSize);
+      const limitPrice = Number(formattedPrice);
+      const formattedQty = floorToStep(quoteOrderUsd / Math.max(limitPrice, 1e-12), filters.stepSize);
+      const buyQtyNum = Number(formattedQty);
+
+      if (
+        !Number.isFinite(limitPrice) ||
+        limitPrice <= 0 ||
+        !Number.isFinite(buyQtyNum) ||
+        buyQtyNum < filters.minQty ||
+        buyQtyNum * limitPrice < filters.minNotional
+      ) {
+        return this.placeSpotMarketBuy(upper, quoteOrderUsd, { clientOrderId });
+      }
+
+      const limitOrder = await this.signedRequest<{
+        orderId: number;
+        clientOrderId?: string;
+        symbol: string;
+        status?: string;
+        executedQty?: string;
+        cummulativeQuoteQty?: string;
+        fills?: Array<{
+          price: string;
+          qty: string;
+          commission: string;
+          commissionAsset: string;
+        }>;
+      }>('POST', '/api/v3/order', {
+        symbol: upper,
+        side: 'BUY',
+        type: 'LIMIT',
+        timeInForce: 'GTC',
+        quantity: formattedQty,
+        price: formattedPrice,
+        newClientOrderId: clientOrderId,
+        newOrderRespType: 'FULL',
+      });
+
+      let status = limitOrder.status || 'NEW';
+      let limitQty = Number(limitOrder.executedQty) || 0;
+      let limitQuote = Number(limitOrder.cummulativeQuoteQty) || 0;
+      const baseAsset = upper.replace(/USDT$/, '');
+      let limitComm = await this.computeCommissionUsd(
+        limitOrder.fills || [],
+        baseAsset,
+        limitQty > 0 ? limitQuote / limitQty : limitPrice
+      );
+
+      if (status !== 'FILLED' && maxWaitMs > 0) {
+        const pollInterval = Math.min(700, maxWaitMs);
+        const deadline = Date.now() + maxWaitMs;
+        while (Date.now() < deadline && status !== 'FILLED' && status !== 'CANCELED') {
+          await new Promise((r) => setTimeout(r, pollInterval));
+          const verified = await this.verifyOrderFill(upper, limitOrder.orderId);
+          status = verified.status;
+          limitQty = verified.executedQty;
+          limitQuote = verified.cummulativeQuoteQty;
+          if (status === 'FILLED') break;
+        }
+      }
+
+      if (status !== 'FILLED' && status !== 'CANCELED' && status !== 'REJECTED' && status !== 'EXPIRED') {
+        const cancelRes = await this.cancelOrder(upper, limitOrder.orderId);
+        if (cancelRes.executedQty && cancelRes.executedQty > limitQty) {
+          limitQty = cancelRes.executedQty;
+        }
+        if (cancelRes.cummulativeQuoteQty && cancelRes.cummulativeQuoteQty > limitQuote) {
+          limitQuote = cancelRes.cummulativeQuoteQty;
+        }
+      }
+
+      // Refresh base commission from myTrades if limit filled asynchronously
+      if (limitQty > 0 && limitComm.baseCommissionQty === 0 && limitComm.commissionUsd === 0) {
+        const trades = await this.getMyTrades(upper, 10);
+        const limitFills = trades.filter(
+          (t) => String(t.orderId) === String(limitOrder.orderId) && t.isBuyer
+        );
+        if (limitFills.length > 0) {
+          limitComm = await this.computeCommissionUsd(
+            limitFills.map((t) => ({
+              price: String(t.price),
+              qty: String(t.qty),
+              commission: t.commission,
+              commissionAsset: t.commissionAsset,
+            })),
+            baseAsset,
+            limitQuote / limitQty
+          );
+        }
+      }
+
+      const netLimitQty = Math.max(0, limitQty - limitComm.baseCommissionQty);
+      const remainingUsd = Number((quoteOrderUsd - limitQuote).toFixed(2));
+
+      if (remainingUsd >= Math.max(filters.minNotional, 10)) {
+        const mktFallback = await this.placeSpotMarketBuy(upper, remainingUsd, {
+          clientOrderId: generateClientOrderId('sdz_mf'),
+        });
+        if (mktFallback.ok) {
+          const totalQty = (netLimitQty > 0 ? netLimitQty : limitQty) + mktFallback.executedQty;
+          const totalQuote = limitQuote + mktFallback.cummulativeQuoteQty;
+          const totalComm = Number((limitComm.commissionUsd + mktFallback.commissionUsd).toFixed(4));
+          this.statusCache = null;
+          return {
+            ok: true,
+            orderId: mktFallback.orderId || String(limitOrder.orderId),
+            clientOrderId: limitOrder.clientOrderId || clientOrderId,
+            status: 'FILLED',
+            symbol: upper,
+            side: 'BUY',
+            executedQty: totalQty,
+            cummulativeQuoteQty: totalQuote,
+            avgPrice: totalQty > 0 ? totalQuote / totalQty : mktFallback.avgPrice,
+            commissionUsd: totalComm,
+          };
+        }
+        if (limitQty <= 0) {
+          return mktFallback;
+        }
+      }
+
+      if (limitQty > 0) {
+        this.statusCache = null;
+        return {
+          ok: true,
+          orderId: String(limitOrder.orderId),
+          clientOrderId: limitOrder.clientOrderId || clientOrderId,
+          status: 'FILLED',
+          symbol: upper,
+          side: 'BUY',
+          executedQty: netLimitQty > 0 ? netLimitQty : limitQty,
+          cummulativeQuoteQty: limitQuote > 0 ? limitQuote : limitQty * limitPrice,
+          avgPrice: limitQuote > 0 ? limitQuote / limitQty : limitPrice,
+          commissionUsd: limitComm.commissionUsd,
+        };
+      }
+
+      return this.placeSpotMarketBuy(upper, quoteOrderUsd, { clientOrderId });
+    } catch {
+      return this.placeSpotMarketBuy(upper, quoteOrderUsd, { clientOrderId });
+    }
+  }
+
   async placeSpotLimitSell(
     symbol: string,
     baseAsset: string,
@@ -1062,6 +1310,303 @@ class BinanceSpotTrader {
         avgPrice: 0,
         commissionUsd: 0,
         error: err instanceof Error ? err.message : 'Binance Spot LIMIT SELL failed',
+      };
+    }
+  }
+
+  /**
+   * Places a standalone STOP_LOSS_LIMIT sell order on Binance Spot so the position is protected on-exchange
+   * even if the server restarts.
+   */
+  async placeSpotStopLossLimitSell(
+    symbol: string,
+    baseAsset: string,
+    requestedQty: number,
+    stopPrice: number,
+    options?: { clientOrderId?: string }
+  ): Promise<BinanceLimitSellResult> {
+    const upper = symbol.trim().toUpperCase();
+    const asset = baseAsset.trim().toUpperCase();
+    const clientOrderId = options?.clientOrderId || generateClientOrderId('sdz_sl');
+
+    if (!isValidSpotUsdtSymbol(upper) || !Number.isFinite(stopPrice) || stopPrice <= 0) {
+      return {
+        ok: false,
+        symbol: upper,
+        limitPrice: 0,
+        quantity: 0,
+        executedQty: 0,
+        cummulativeQuoteQty: 0,
+        avgPrice: 0,
+        commissionUsd: 0,
+        error: `Invalid STOP_LOSS_LIMIT parameters for ${upper}`,
+      };
+    }
+
+    if (!this.isConfigured()) {
+      return {
+        ok: false,
+        symbol: upper,
+        limitPrice: stopPrice,
+        quantity: 0,
+        executedQty: 0,
+        cummulativeQuoteQty: 0,
+        avgPrice: 0,
+        commissionUsd: 0,
+        error: 'Binance API keys are not configured in server Secrets',
+      };
+    }
+
+    try {
+      const [filters, acct] = await Promise.all([
+        this.getSymbolFilters(upper),
+        this.signedRequest<{
+          balances?: Array<{ asset: string; free: string }>;
+        }>('GET', '/api/v3/account'),
+      ]);
+
+      const freeBalance = Number(
+        acct.balances?.find((b) => b.asset === asset)?.free || 0
+      );
+      if (!Number.isFinite(freeBalance) || freeBalance <= 0) {
+        return {
+          ok: false,
+          symbol: upper,
+          limitPrice: stopPrice,
+          quantity: 0,
+          executedQty: 0,
+          cummulativeQuoteQty: 0,
+          avgPrice: 0,
+          commissionUsd: 0,
+          error: `No free ${asset} balance available for STOP_LOSS_LIMIT`,
+        };
+      }
+
+      const rawQty = Math.min(requestedQty, freeBalance);
+      const formattedQty = floorToStep(rawQty, filters.stepSize);
+      const sellQtyNum = Number(formattedQty);
+      const formattedStopPrice = roundToTickSize(stopPrice, filters.tickSize);
+      const stopPriceNum = Number(formattedStopPrice);
+      const rawLimit = stopPriceNum * 0.9985;
+      const formattedLimitPrice = roundToTickSize(rawLimit, filters.tickSize);
+      const limitPriceNum = Number(formattedLimitPrice);
+
+      if (
+        !Number.isFinite(sellQtyNum) ||
+        sellQtyNum < filters.minQty ||
+        !Number.isFinite(limitPriceNum) ||
+        limitPriceNum <= 0 ||
+        sellQtyNum * limitPriceNum < filters.minNotional
+      ) {
+        return {
+          ok: false,
+          symbol: upper,
+          limitPrice: limitPriceNum,
+          quantity: sellQtyNum,
+          executedQty: 0,
+          cummulativeQuoteQty: 0,
+          avgPrice: 0,
+          commissionUsd: 0,
+          error: `STOP_LOSS_LIMIT order below Binance minQty/minNotional`,
+        };
+      }
+
+      const order = await this.signedRequest<{
+        orderId: number;
+        clientOrderId?: string;
+        symbol: string;
+        price?: string;
+        status?: string;
+      }>('POST', '/api/v3/order', {
+        symbol: upper,
+        side: 'SELL',
+        type: 'STOP_LOSS_LIMIT',
+        timeInForce: 'GTC',
+        quantity: formattedQty,
+        stopPrice: formattedStopPrice,
+        price: formattedLimitPrice,
+        newClientOrderId: clientOrderId,
+      });
+
+      this.statusCache = null;
+      return {
+        ok: true,
+        orderId: String(order.orderId),
+        clientOrderId: order.clientOrderId || clientOrderId,
+        status: order.status || 'NEW',
+        symbol: upper,
+        limitPrice: stopPriceNum,
+        quantity: sellQtyNum,
+        executedQty: 0,
+        cummulativeQuoteQty: 0,
+        avgPrice: 0,
+        commissionUsd: 0,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        clientOrderId,
+        symbol: upper,
+        limitPrice: stopPrice,
+        quantity: 0,
+        executedQty: 0,
+        cummulativeQuoteQty: 0,
+        avgPrice: 0,
+        commissionUsd: 0,
+        error: err instanceof Error ? err.message : 'Binance Spot STOP_LOSS_LIMIT failed',
+      };
+    }
+  }
+
+  /**
+   * Places a Binance Spot OCO Sell combining Take-Profit (LIMIT_MAKER) + Stop-Loss (STOP_LOSS_LIMIT)
+   * without double-locking the Spot asset balance.
+   */
+  async placeSpotOcoSell(
+    symbol: string,
+    baseAsset: string,
+    requestedQty: number,
+    tpPrice: number,
+    stopPrice: number
+  ): Promise<BinanceOcoSellResult> {
+    const upper = symbol.trim().toUpperCase();
+    const asset = baseAsset.trim().toUpperCase();
+    if (
+      !isValidSpotUsdtSymbol(upper) ||
+      !Number.isFinite(tpPrice) ||
+      tpPrice <= 0 ||
+      !Number.isFinite(stopPrice) ||
+      stopPrice <= 0 ||
+      stopPrice >= tpPrice
+    ) {
+      return {
+        ok: false,
+        tpPrice,
+        stopPrice,
+        stopLimitPrice: stopPrice,
+        quantity: 0,
+        error: `Invalid OCO prices for ${upper}`,
+      };
+    }
+
+    if (!this.isConfigured()) {
+      return {
+        ok: false,
+        tpPrice,
+        stopPrice,
+        stopLimitPrice: stopPrice,
+        quantity: 0,
+        error: 'Binance API keys are not configured',
+      };
+    }
+
+    try {
+      const [filters, acct] = await Promise.all([
+        this.getSymbolFilters(upper),
+        this.signedRequest<{
+          balances?: Array<{ asset: string; free: string }>;
+        }>('GET', '/api/v3/account'),
+      ]);
+
+      const freeBalance = Number(
+        acct.balances?.find((b) => b.asset === asset)?.free || 0
+      );
+      if (!Number.isFinite(freeBalance) || freeBalance <= 0) {
+        return {
+          ok: false,
+          tpPrice,
+          stopPrice,
+          stopLimitPrice: stopPrice,
+          quantity: 0,
+          error: `No free ${asset} balance available for OCO`,
+        };
+      }
+
+      const rawQty = Math.min(requestedQty, freeBalance);
+      const formattedQty = floorToStep(rawQty, filters.stepSize);
+      const qtyNum = Number(formattedQty);
+      const formattedTp = roundToTickSize(tpPrice, filters.tickSize);
+      const tpNum = Number(formattedTp);
+      const formattedStop = roundToTickSize(stopPrice, filters.tickSize);
+      const stopNum = Number(formattedStop);
+      const formattedStopLimit = roundToTickSize(stopNum * 0.9985, filters.tickSize);
+      const stopLimitNum = Number(formattedStopLimit);
+
+      if (
+        !Number.isFinite(qtyNum) ||
+        qtyNum < filters.minQty ||
+        qtyNum * stopLimitNum < filters.minNotional
+      ) {
+        return {
+          ok: false,
+          tpPrice: tpNum,
+          stopPrice: stopNum,
+          stopLimitPrice: stopLimitNum,
+          quantity: qtyNum,
+          error: `OCO order below Binance minQty/minNotional`,
+        };
+      }
+
+      const listClientOrderId = generateClientOrderId('sdz_oco');
+      let resp: {
+        orderListId?: number;
+        listOrderStatus?: string;
+        orders?: Array<{ orderId: number; clientOrderId?: string }>;
+        orderReports?: Array<{ orderId: number; type: string }>;
+      };
+      try {
+        resp = await this.signedRequest('POST', '/api/v3/orderList/oco', {
+          symbol: upper,
+          side: 'SELL',
+          quantity: formattedQty,
+          aboveType: 'LIMIT_MAKER',
+          abovePrice: formattedTp,
+          belowType: 'STOP_LOSS_LIMIT',
+          belowStopPrice: formattedStop,
+          belowPrice: formattedStopLimit,
+          belowTimeInForce: 'GTC',
+          listClientOrderId,
+        });
+      } catch {
+        // Fallback to classic /api/v3/order/oco if endpoint expects legacy fields
+        resp = await this.signedRequest('POST', '/api/v3/order/oco', {
+          symbol: upper,
+          side: 'SELL',
+          quantity: formattedQty,
+          price: formattedTp,
+          stopPrice: formattedStop,
+          stopLimitPrice: formattedStopLimit,
+          stopLimitTimeInForce: 'GTC',
+          listClientOrderId,
+        });
+      }
+
+      const reports = resp.orderReports || [];
+      const tpReport = reports.find((o) => o.type === 'LIMIT_MAKER' || o.type === 'LIMIT');
+      const slReport = reports.find((o) => o.type === 'STOP_LOSS_LIMIT');
+      const fallbackFirst = resp.orders?.[0]?.orderId;
+      const fallbackSecond = resp.orders?.[1]?.orderId;
+
+      this.statusCache = null;
+      return {
+        ok: true,
+        orderListId: resp.orderListId !== undefined ? String(resp.orderListId) : undefined,
+        tpOrderId: tpReport?.orderId ? String(tpReport.orderId) : fallbackSecond ? String(fallbackSecond) : undefined,
+        slOrderId: slReport?.orderId ? String(slReport.orderId) : fallbackFirst ? String(fallbackFirst) : undefined,
+        tpPrice: tpNum,
+        stopPrice: stopNum,
+        stopLimitPrice: stopLimitNum,
+        quantity: qtyNum,
+        status: resp.listOrderStatus || 'EXECUTING',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        tpPrice,
+        stopPrice,
+        stopLimitPrice: stopPrice,
+        quantity: 0,
+        error: err instanceof Error ? err.message : 'Binance Spot OCO SELL failed',
       };
     }
   }
@@ -1237,6 +1782,8 @@ class BinanceSpotTrader {
     baseAsset: string;
     expectedQty: number;
     binanceExitOrderId?: string;
+    binanceSlOrderId?: string;
+    binanceOrderListId?: string;
     openedAt: number;
   }): Promise<BinanceSpotReconciliationResult> {
     if (!this.isConfigured()) {
@@ -1248,15 +1795,17 @@ class BinanceSpotTrader {
     try {
       let exitOrderStatus: string | undefined;
 
-      if (params.binanceExitOrderId) {
+      const checkOrderFill = async (orderId: string, exitReason: 'tp' | 'sl'): Promise<BinanceSpotReconciliationResult | null> => {
         try {
-          const order = await this.verifyOrderFill(upper, params.binanceExitOrderId);
-          exitOrderStatus = order.status;
+          const order = await this.verifyOrderFill(upper, orderId);
+          if (exitReason === 'tp') {
+            exitOrderStatus = order.status;
+          }
           if (order.status === 'FILLED' && order.executedQty > 0) {
             const avgPrice = order.cummulativeQuoteQty / order.executedQty;
             const trades = await this.getMyTrades(upper, 15);
             const matchingFills = trades.filter(
-              (t) => String(t.orderId) === String(params.binanceExitOrderId) && !t.isBuyer
+              (t) => String(t.orderId) === String(orderId) && !t.isBuyer
             );
             const commInfo = await this.computeCommissionUsd(
               matchingFills.map((t) => ({
@@ -1270,17 +1819,28 @@ class BinanceSpotTrader {
             );
             return {
               state: 'exit_order_filled',
+              exitReason,
               exitPrice: Number(avgPrice.toFixed(8)),
               proceedsUsd: order.cummulativeQuoteQty,
               commissionUsd: commInfo.commissionUsd,
               executedQty: order.executedQty,
-              sellOrderId: String(params.binanceExitOrderId),
+              sellOrderId: String(orderId),
               exitOrderStatus: 'FILLED',
             };
           }
         } catch {
-          // Proceed to inspect account balances
+          // Proceed
         }
+        return null;
+      };
+
+      if (params.binanceExitOrderId) {
+        const tpFilled = await checkOrderFill(params.binanceExitOrderId, 'tp');
+        if (tpFilled) return tpFilled;
+      }
+      if (params.binanceSlOrderId) {
+        const slFilled = await checkOrderFill(params.binanceSlOrderId, 'sl');
+        if (slFilled) return slFilled;
       }
 
       const [acct, filters, tickerPrice] = await Promise.all([
@@ -1302,7 +1862,7 @@ class BinanceSpotTrader {
         heldQty < filters.minQty ||
         (tickerPrice > 0 && estimatedUsd < Math.min(2.0, filters.minNotional * 0.45))
       ) {
-        // Asset is no longer held in Spot wallet (sold manually on Binance or via TP/other order)
+        // Asset is no longer held in Spot wallet (sold manually on Binance or via TP/SL/other order)
         const trades = await this.getMyTrades(upper, 20);
         const sellTrades = trades.filter(
           (t) => !t.isBuyer && t.time >= Math.max(0, params.openedAt - 10_000)
@@ -1323,8 +1883,11 @@ class BinanceSpotTrader {
             asset,
             avgPrice
           );
+          const isSlOrder =
+            params.binanceSlOrderId && String(latestOrderId) === String(params.binanceSlOrderId);
           return {
             state: 'sold_externally_or_dust',
+            exitReason: isSlOrder ? 'sl' : 'tp',
             heldQty,
             freeQty,
             lockedQty,

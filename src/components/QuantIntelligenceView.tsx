@@ -186,7 +186,7 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
       ledger,
       experiments,
       currentWeights: preExplosionWeights ?? DEFAULT_PRE_EXPLOSION_WEIGHTS,
-      currentMinEntryScore: paperPortfolio.config.minEntryScore ?? 72,
+      currentMinEntryScore: paperPortfolio.config.minEntryScore ?? 64,
     });
   }, [
     serverData?.adaptiveState,

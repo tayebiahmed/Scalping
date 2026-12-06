@@ -1,27 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeAdaptiveSpotExitLevels,
+  computeConfiguredSignalExitLevels,
+  computeDynamicOrderSizeUsd,
   computePinnedScalpExitLevels,
+  evaluateAutoBotInspectionList,
   evaluateConditionBasedAutoScanner,
+  evaluateLiveProtectionGuards,
   evaluatePinnedCoinScalpSetup,
   evaluatePreExecutionLiquidity,
   evaluateQueuedAutoOpportunities,
   evaluateScalpEntryPriceTrigger,
   evaluateSmartConditionalDca,
   evaluateSmartScalpSniperEntry,
+  evaluateStagnantPositionExit,
   evaluateTargetProfitFeasibility,
   extractMonitoredAutoWatchlist,
   extractSuggestedScalpingCoins,
   extractTopStrategyOpportunities,
+  FAMOUS_VOLATILE_SCALP_SYMBOLS,
+  isFamousVolatileScalpPair,
   normalizeUsdtSymbol,
   rankSmartAutoScalpCandidates,
+  resolveAdaptiveOrderSizeForBalance,
   selectBestPaperScalpingSetup,
   selectBestSuggestedScalpRotationTarget,
   selectSingleStrongestSpotOpportunity,
   selectSmartAutoScalpCandidate,
   summarizeOpportunityFilterDiagnostics,
   validateAutoTradingBalanceGate,
+  type VerifiedExternalSignalRef,
 } from '../src/engine/scalpingAuto.ts';
+import { createInitialPaperPortfolio, openPaperPosition } from '../src/engine/paperTrading.ts';
 import type { BtcRegimeSnapshot, UnifiedScanResult } from '../src/engine/types.ts';
 
 function makeResult(overrides: Record<string, unknown> = {}) {
@@ -1248,7 +1258,602 @@ describe('extractTopStrategyOpportunities', () => {
     });
     expect(guardedWatch.every((c) => c.state === 'btc_guard')).toBe(true);
   });
+
+  it('prioritizes verified Telegram & Intelligence signals and strictly enforces configured profit percentage on exits', () => {
+    const now = Date.now();
+    const algoTop = makeFullScanResult('SOLUSDT', {
+      totalScore: 91,
+      reliabilityScore: 92,
+      quoteVolume: 120_000_000,
+      primaryIndicators: { volumeRatio20: 2.2, atrPct: 1.0, ema21SlopePct: 0.25, rsi: 55, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+    const intelCoin = makeFullScanResult('AVAXUSDT', {
+      totalScore: 80,
+      reliabilityScore: 81,
+      quoteVolume: 45_000_000,
+      primaryIndicators: { volumeRatio20: 1.8, atrPct: 0.9, ema21SlopePct: 0.18, rsi: 54, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+    const tgCoin = makeFullScanResult('LINKUSDT', {
+      totalScore: 76,
+      reliabilityScore: 78,
+      quoteVolume: 35_000_000,
+      primaryIndicators: { volumeRatio20: 1.6, atrPct: 0.85, ema21SlopePct: 0.14, rsi: 52, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+
+    const smartOnly = makeFullScanResult('XRPUSDT', {
+      totalScore: 68,
+      reliabilityScore: 71,
+      quoteVolume: 25_000_000,
+      mtf: { aligned: false },
+      primaryIndicators: { volumeRatio20: 1.1, atrPct: 0.85, ema21SlopePct: 0.08, rsi: 52 },
+      ignition: { stage: 'neutral', alignedStrategiesCount: 1, totalStrategies: 7, takerBuyPct: 52, prevTakerBuyPct: 50, tradesSurgeRatio: 1.0, spreadPct: 0.05, orderbookBuyPct: 52 },
+      scalping: { timeframe: '5m', score: 62, metConditions: [], reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 58, phase: 'consolidating', phaseAr: '', phaseEn: '' },
+      scalpingByTimeframe: {},
+      scalpingExplosionByTimeframe: {},
+    });
+
+    const verifiedSignals: VerifiedExternalSignalRef[] = [
+      {
+        symbol: 'LINKUSDT',
+        origin: 'telegram_verified',
+        timeframe: '5m',
+        score: 84,
+        entryPrice: 100,
+        createdAt: now - 60_000,
+      },
+      {
+        symbol: 'AVAXUSDT',
+        origin: 'intelligence_center',
+        timeframe: '15m',
+        score: 82,
+        entryPrice: 100,
+        createdAt: now - 120_000,
+      },
+    ];
+
+    const ranked = rankSmartAutoScalpCandidates([algoTop, intelCoin, tgCoin, smartOnly], {
+      verifiedSignals,
+      prioritizeVerifiedSignals: true,
+      feePct: 0.1,
+    });
+    expect(ranked[0].symbol).toBe('LINKUSDT');
+    expect(ranked[0].signalOrigin).toBe('telegram_verified');
+    expect(ranked[1].symbol).toBe('AVAXUSDT');
+    expect(ranked[1].signalOrigin).toBe('intelligence_center');
+    expect(ranked.find((c) => c.symbol === 'XRPUSDT')?.signalOrigin).toBe('smart_algorithm');
+
+    const queue = evaluateQueuedAutoOpportunities({
+      results: [algoTop, intelCoin, tgCoin],
+      config: {
+        autoStrategyMode: 'smart_confluence',
+        minEntryScore: 70,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.6,
+        targetProfitPct: 2.2,
+        positionSizeUsd: 100,
+        maxSingleOrderUsd: 250,
+        useAdaptiveTargets: false,
+        targetMode: 'percentage',
+        prioritizeVerifiedSignals: true,
+      },
+      openSymbols: new Set(),
+      verifiedSignals,
+      limit: 6,
+    });
+    expect(queue[0].symbol).toBe('LINKUSDT');
+    expect(queue[0].signalOrigin).toBe('telegram_verified');
+    expect(queue[1].symbol).toBe('AVAXUSDT');
+    expect(queue[1].signalOrigin).toBe('intelligence_center');
+
+    // Enforce configured target profit % (+ round-trip fees) even when adaptive/technical ask wall sits lower
+    const enforced = computeConfiguredSignalExitLevels(
+      100,
+      { riskPct: 2, expectedTp1Pct: 1.1, expectedTp3Pct: 3.5 },
+      {
+        stopLossPct: 1.5,
+        targetProfitPct: 2.5,
+        pinnedScalpEnabled: false,
+        pinnedScalpProfitPct: 1.2,
+        useAdaptiveTargets: true,
+        stopLossEnabled: false,
+        targetMode: 'technical',
+        enforceTargetProfitForSignals: true,
+      },
+      {
+        feePct: 0.1,
+        askWallPrice: 101.2,
+        isVerifiedSignal: true,
+      }
+    );
+    expect(enforced.adaptiveApplied).toBe(false);
+    expect(enforced.targetPctUsed).toBe(2.5);
+    expect(enforced.tp1).toBeCloseTo(102.7, 3);
+    expect(enforced.stopLoss).toBe(0);
+  });
+
+  it('computes dynamic order sizing, enforces live protection guards, and detects stagnant capital rotation', () => {
+    const highConf = computeDynamicOrderSizeUsd({
+      baseOrderUsd: 100,
+      maxSingleOrderUsd: 200,
+      availableBalanceUsd: 300,
+      dynamicSizingEnabled: true,
+      score: 90,
+      atrPct: 1.1,
+      isVerifiedSignal: true,
+    });
+    expect(highConf.multiplier).toBe(1.25);
+    expect(highConf.orderUsd).toBe(125);
+
+    const cappedByAvail = computeDynamicOrderSizeUsd({
+      baseOrderUsd: 100,
+      maxSingleOrderUsd: 200,
+      availableBalanceUsd: 112,
+      dynamicSizingEnabled: true,
+      score: 92,
+      atrPct: 1.0,
+    });
+    expect(cappedByAvail.orderUsd).toBe(112);
+
+    const highVol = computeDynamicOrderSizeUsd({
+      baseOrderUsd: 100,
+      maxSingleOrderUsd: 200,
+      availableBalanceUsd: 300,
+      dynamicSizingEnabled: true,
+      score: 82,
+      atrPct: 3.4,
+    });
+    expect(highVol.multiplier).toBe(0.75);
+    expect(highVol.orderUsd).toBe(75);
+
+    const now = Date.UTC(2026, 5, 1, 14, 0, 0);
+    const basePortfolio = createInitialPaperPortfolio({
+      executionMode: 'live_binance',
+      dailyLossLimitUsd: 50,
+      dailyProfitTargetUsd: 30,
+      maxConsecutiveLosses: 2,
+      lossCooldownMinutes: 20,
+    });
+
+    const profitLockedPortfolio = {
+      ...basePortfolio,
+      positions: [
+        {
+          ...openPaperPosition(createInitialPaperPortfolio(), {
+            symbol: 'SOLUSDT',
+            timeframe: '5m',
+            stageAtEntry: 'LIVE:TG_TEST',
+            scoreAtEntry: 88,
+            entryPrice: 100,
+            stopLoss: 0,
+            tp1: 103,
+            tp2: 105,
+            tp3: 108,
+            nowMs: now - 120_000,
+          }).position!,
+          executionMode: 'live_binance' as const,
+          status: 'closed_tp3' as const,
+          netPnlUsd: 34.5,
+          closedAt: now - 30_000,
+          updatedAt: now - 30_000,
+        },
+      ],
+    };
+    const lockGuard = evaluateLiveProtectionGuards(profitLockedPortfolio, now);
+    expect(lockGuard.allowed).toBe(false);
+    expect(lockGuard.blockReason).toBe('daily_profit_locked');
+
+    const consecLossPortfolio = {
+      ...basePortfolio,
+      positions: [1, 2].map((i) => ({
+        ...openPaperPosition(createInitialPaperPortfolio(), {
+          symbol: i === 1 ? 'SOLUSDT' : 'ETHUSDT',
+          timeframe: '5m',
+          stageAtEntry: 'LIVE:TEST',
+          scoreAtEntry: 85,
+          entryPrice: 100,
+          stopLoss: 98,
+          tp1: 103,
+          tp2: 105,
+          tp3: 108,
+          nowMs: now - i * 120_000,
+        }).position!,
+        executionMode: 'live_binance' as const,
+        status: 'closed_sl' as const,
+        netPnlUsd: -4.2,
+        closedAt: now - i * 60_000,
+        updatedAt: now - i * 60_000,
+      })),
+    };
+    const streakGuard = evaluateLiveProtectionGuards(consecLossPortfolio, now);
+    expect(streakGuard.allowed).toBe(false);
+    expect(streakGuard.blockReason).toBe('consecutive_loss_cooldown');
+    expect(streakGuard.consecutiveLosses).toBe(2);
+
+    const stagnantDecision = evaluateStagnantPositionExit({
+      position: {
+        symbol: 'ADAUSDT',
+        entryPrice: 100,
+        openedAt: now - 60 * 60_000,
+        tp1: 102,
+        dcaCount: 0,
+      },
+      livePrice: 100.1,
+      stagnantExitMinutes: 45,
+      feePct: 0.1,
+      hasStrongerReadyCandidate: true,
+      nowMs: now,
+    });
+    expect(stagnantDecision.shouldExit).toBe(true);
+
+    const deepDipNoExit = evaluateStagnantPositionExit({
+      position: {
+        symbol: 'ADAUSDT',
+        entryPrice: 100,
+        openedAt: now - 60 * 60_000,
+        tp1: 102,
+        dcaCount: 0,
+      },
+      livePrice: 97,
+      stagnantExitMinutes: 45,
+      feePct: 0.1,
+      hasStrongerReadyCandidate: true,
+      nowMs: now,
+    });
+    expect(deepDipNoExit.shouldExit).toBe(false);
+  });
+
+  it('supports confirmed-momentum early entry up to +1.25% while keeping extended prices (>1.25%) in pullback wait and producing live inspection verdicts', () => {
+    const confirmedMomentumCoin = makeFullScanResult('SOLUSDT', {
+      price: 100.9,
+      totalScore: 86,
+      reliabilityScore: 88,
+      quoteVolume: 95_000_000,
+      referenceLevels: {
+        entryPrice: 100.0,
+        stopLoss: 97.5,
+        tp1: 103.8,
+        tp2: 106.0,
+        tp3: 109.0,
+        riskRewardRatio: 2.3,
+      },
+      ignition: {
+        stage: 'ignition_entry',
+        alignedStrategiesCount: 4,
+        totalStrategies: 7,
+        takerBuyPct: 58,
+        prevTakerBuyPct: 52,
+        tradesSurgeRatio: 1.5,
+        spreadPct: 0.04,
+        orderbookBuyPct: 57,
+      },
+      primaryIndicators: {
+        volumeRatio20: 1.9,
+        atrPct: 1.1,
+        ema21SlopePct: 0.28,
+        rsi: 57,
+        ema9: 100.0,
+        vwap: 99.8,
+        ema21: 99.1,
+        macd: { value: 0.5, signal: 0.2, histogram: 0.3, improving: true },
+      },
+    });
+
+    // Without earlyMomentumEntryEnabled -> +0.9% waits for tighter pullback
+    const waitDefault = evaluateSmartScalpSniperEntry({
+      result: confirmedMomentumCoin,
+      livePrice: 100.9,
+      targetProfitPct: 1.5,
+      feePct: 0.1,
+      earlyMomentumEntryEnabled: false,
+    });
+    expect(waitDefault.ready).toBe(false);
+    expect(waitDefault.snipeState).toBe('waiting_pullback');
+
+    // With earlyMomentumEntryEnabled -> enters early on confirmed upward momentum at +0.9%
+    const earlyEnter = evaluateSmartScalpSniperEntry({
+      result: confirmedMomentumCoin,
+      livePrice: 100.9,
+      targetProfitPct: 1.5,
+      feePct: 0.1,
+      earlyMomentumEntryEnabled: true,
+    });
+    expect(earlyEnter.ready).toBe(true);
+    expect(earlyEnter.snipeState).toBe('momentum_ignition_entry');
+
+    // Extended +1.6% still waits even when earlyMomentumEntryEnabled is ON
+    const tooHighWait = evaluateSmartScalpSniperEntry({
+      result: confirmedMomentumCoin,
+      livePrice: 101.6,
+      targetProfitPct: 1.5,
+      feePct: 0.1,
+      earlyMomentumEntryEnabled: true,
+    });
+    expect(tooHighWait.ready).toBe(false);
+    expect(tooHighWait.snipeState).toBe('waiting_pullback');
+
+    // Inspection ledger accurately classifies coins for transparent UI display
+    const lowScoreCoin = makeFullScanResult('DOTUSDT', {
+      totalScore: 54,
+      reliabilityScore: 56,
+      quoteVolume: 20_000_000,
+      scalping: { timeframe: '5m', score: 52, metConditions: [], reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 50, phase: 'consolidating', phaseAr: '', phaseEn: '' },
+      breakout: { timeframe: '15m', score: 50, phase: 'range', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      momentum: { timeframe: '1h', score: 52, phase: 'neutral', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      preBreakout: { timeframe: '15m', score: 50, reasonsAr: [], reasonsEn: [] },
+      preExplosion: { preExplosionScore: 50, dataQuality: 'complete', closedCandlesOnly: true, mtfMatrix: { hasConflict: false, alignmentScore: 60 } },
+      ignition: { stage: 'neutral', alignedStrategiesCount: 1, totalStrategies: 7, takerBuyPct: 51, prevTakerBuyPct: 50, tradesSurgeRatio: 1.0, spreadPct: 0.05, orderbookBuyPct: 50 },
+      scalpingByTimeframe: {
+        '5m': { timeframe: '5m', score: 52, metConditions: Array(2).fill({}) },
+      },
+      scalpingExplosionByTimeframe: {
+        '5m': { timeframe: '5m', score: 50, phase: 'consolidating', volumeSurgeRatio: 1.0, impulseAtrMultiple: 0.4, rsi: 51, macdHistogram: 0.05, brokeMicroResistance: false, brokeUpperBand: false },
+      },
+    });
+    const overheatedCoin = makeFullScanResult('AVAXUSDT', {
+      price: 103.5,
+      totalScore: 84,
+      quoteVolume: 55_000_000,
+      referenceLevels: { entryPrice: 100.0, stopLoss: 97.5, tp1: 105.0, tp2: 107.0, tp3: 110.0, riskRewardRatio: 2.0 },
+      primaryIndicators: { volumeRatio20: 1.6, atrPct: 1.0, rsi: 75, ema9: 100.2 },
+    });
+
+    const inspection = evaluateAutoBotInspectionList({
+      results: [lowScoreCoin, overheatedCoin, confirmedMomentumCoin],
+      config: {
+        minEntryScore: 70,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.5,
+        targetProfitPct: 2.0,
+        prioritizeVerifiedSignals: true,
+        earlyMomentumEntryEnabled: true,
+      },
+      limit: 6,
+    });
+    expect(inspection[0].symbol).toBe('SOLUSDT');
+    expect(inspection[0].verdict).toBe('momentum_pre_entry');
+    expect(inspection.find((c) => c.symbol === 'AVAXUSDT')?.verdict).toBe('waiting_pullback');
+    expect(inspection.find((c) => c.symbol === 'DOTUSDT')?.verdict).toBe('blocked_score');
+  });
+
+  it('prioritizes famous volatile scalping pairs, adapts $100 default size for $70 balance, triggers relaxed momentum entry, enforces 15 inspection cards, and strips stop-loss when forceDisableStopLoss is true', () => {
+    // 1. Famous volatile scalping set & ranking boost (while preserving Telegram/Intel priority)
+    expect(FAMOUS_VOLATILE_SCALP_SYMBOLS.length).toBeGreaterThanOrEqual(20);
+    expect(isFamousVolatileScalpPair('SOLUSDT')).toBe(true);
+    expect(isFamousVolatileScalpPair('dogeusdt')).toBe(true);
+    expect(isFamousVolatileScalpPair('RAREUNKNOWNUSDT')).toBe(false);
+
+    const obscureCoin = makeFullScanResult('RARECOINUSDT', {
+      totalScore: 82,
+      reliabilityScore: 82,
+      quoteVolume: 40_000_000,
+      primaryIndicators: { volumeRatio20: 1.7, atrPct: 1.0, ema21SlopePct: 0.15, rsi: 55, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+    const famousCoin = makeFullScanResult('SOLUSDT', {
+      totalScore: 81,
+      reliabilityScore: 82,
+      quoteVolume: 40_000_000,
+      primaryIndicators: { volumeRatio20: 1.7, atrPct: 1.0, ema21SlopePct: 0.15, rsi: 55, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+    const tgObscure = makeFullScanResult('ANOTHERUSDT', {
+      totalScore: 76,
+      reliabilityScore: 78,
+      quoteVolume: 35_000_000,
+      primaryIndicators: { volumeRatio20: 1.5, atrPct: 0.95, ema21SlopePct: 0.12, rsi: 54, ema9: 99.8, vwap: 99.6, ema21: 99.0 },
+    });
+
+    const rankedWithFamous = rankSmartAutoScalpCandidates([obscureCoin, famousCoin, tgObscure], {
+      verifiedSignals: [
+        {
+          symbol: 'ANOTHERUSDT',
+          origin: 'telegram_verified',
+          timeframe: '5m',
+          score: 79,
+          entryPrice: 100,
+          createdAt: Date.now() - 30_000,
+        },
+      ],
+      prioritizeVerifiedSignals: true,
+      feePct: 0.1,
+    });
+    expect(rankedWithFamous[0].symbol).toBe('ANOTHERUSDT'); // Telegram signal still takes priority #1
+    expect(rankedWithFamous[1].symbol).toBe('SOLUSDT'); // Famous scalping pair edges out equal/near-equal obscure pair
+    expect(rankedWithFamous[1].isFamousScalpPair).toBe(true);
+    expect(rankedWithFamous[2].isFamousScalpPair).toBe(false);
+
+    // 2. Balance adaptation on $70 account with $100 default configured size
+    const adapted70 = resolveAdaptiveOrderSizeForBalance({
+      configuredOrderUsd: 100,
+      maxSingleOrderUsd: 250,
+      availableBalanceUsd: 70,
+    });
+    expect(adapted70.clampedToBalance).toBe(true);
+    expect(adapted70.effectiveOrderUsd).toBe(69.5);
+
+    const normal200 = resolveAdaptiveOrderSizeForBalance({
+      configuredOrderUsd: 100,
+      maxSingleOrderUsd: 250,
+      availableBalanceUsd: 200,
+    });
+    expect(normal200.clampedToBalance).toBe(false);
+    expect(normal200.effectiveOrderUsd).toBe(100);
+
+    // 3. Relaxed upward momentum early entry (52% takerBuy, 1.0x volume, score 68) triggers under +1.25% while >1.25% waits
+    const practicalMomentumCoin = makeFullScanResult('DOGEUSDT', {
+      price: 100.85,
+      totalScore: 69,
+      reliabilityScore: 76,
+      quoteVolume: 65_000_000,
+      referenceLevels: {
+        entryPrice: 100.0,
+        stopLoss: 97.5,
+        tp1: 103.5,
+        tp2: 105.5,
+        tp3: 108.5,
+        riskRewardRatio: 2.0,
+      },
+      scalping: { timeframe: '5m', score: 68, metConditions: Array(4).fill({}), reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 66, phase: 'ignition_starting', phaseAr: '', phaseEn: '' },
+      ignition: {
+        stage: 'pre_ignition',
+        alignedStrategiesCount: 2,
+        totalStrategies: 7,
+        takerBuyPct: 52,
+        prevTakerBuyPct: 50,
+        tradesSurgeRatio: 1.1,
+        spreadPct: 0.04,
+        orderbookBuyPct: 51,
+      },
+      primaryIndicators: {
+        volumeRatio20: 1.0,
+        atrPct: 0.95,
+        ema21SlopePct: 0.14,
+        rsi: 58,
+        ema9: 100.0,
+        vwap: 99.7,
+        ema21: 99.4,
+        macd: { value: 0.25, signal: 0.15, histogram: 0.1, improving: true },
+      },
+    });
+    const earlyTrigger = evaluateSmartScalpSniperEntry({
+      result: practicalMomentumCoin,
+      livePrice: 100.85,
+      targetProfitPct: 1.5,
+      feePct: 0.1,
+      earlyMomentumEntryEnabled: true,
+    });
+    expect(earlyTrigger.ready).toBe(true);
+    expect(earlyTrigger.snipeState).toBe('momentum_ignition_entry');
+
+    const stretchedWait = evaluateSmartScalpSniperEntry({
+      result: practicalMomentumCoin,
+      livePrice: 101.6,
+      targetProfitPct: 1.5,
+      feePct: 0.1,
+      earlyMomentumEntryEnabled: true,
+    });
+    expect(stretchedWait.ready).toBe(false);
+    expect(stretchedWait.snipeState).toBe('waiting_pullback');
+
+    // 4. Inspection list returns up to 15 priority items & sets isFamousScalpPair
+    const pool = Array.from({ length: 22 }, (_, i) => {
+      const sym = i < FAMOUS_VOLATILE_SCALP_SYMBOLS.length ? FAMOUS_VOLATILE_SCALP_SYMBOLS[i] : `PAIR${i}USDT`;
+      return makeFullScanResult(sym, {
+        totalScore: 88 - i,
+        reliabilityScore: 84,
+        quoteVolume: 30_000_000,
+      });
+    });
+    const inspection15 = evaluateAutoBotInspectionList({
+      results: pool,
+      config: {
+        minEntryScore: 64,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.5,
+        targetProfitPct: 1.8,
+        earlyMomentumEntryEnabled: true,
+      },
+      limit: 15,
+    });
+    expect(inspection15.length).toBe(15);
+    expect(inspection15[0].isFamousScalpPair).toBe(true);
+
+    // 5. forceDisableStopLoss forces stopLoss === 0 even when config.stopLossEnabled is true
+    const forcedNoSl = computeConfiguredSignalExitLevels(
+      100,
+      { riskPct: 2.5, expectedTp1Pct: 2.0, expectedTp3Pct: 4.5 },
+      {
+        stopLossPct: 2.0,
+        targetProfitPct: 1.8,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.6,
+        useAdaptiveTargets: false,
+        stopLossEnabled: true,
+        targetMode: 'percentage',
+        enforceTargetProfitForSignals: true,
+      },
+      {
+        feePct: 0.1,
+        forceDisableStopLoss: true,
+      }
+    );
+    expect(forcedNoSl.stopLoss).toBe(0);
+    expect(forcedNoSl.tp1).toBeCloseTo(101.8, 3);
+  });
+
+  it('includes open unrealized losses in evaluateLiveProtectionGuards dailyLossUsd and blocks weak choppy Tier-2 coins', () => {
+    const now = Date.now();
+    const portfolioWithUnrealizedLoss = {
+      ...createInitialPaperPortfolio({
+        executionMode: 'live_binance',
+        dailyLossLimitUsd: 25,
+        dailyProfitTargetUsd: 100,
+      }),
+      positions: [
+        {
+          ...openPaperPosition(createInitialPaperPortfolio(), {
+            symbol: 'SOLUSDT',
+            timeframe: '5m',
+            stageAtEntry: 'LIVE:TREND_PULLBACK_5M',
+            scoreAtEntry: 90,
+            entryPrice: 100,
+            stopLoss: 99,
+            tp1: 101.2,
+            tp2: 102,
+            tp3: 103,
+            nowMs: now - 60_000,
+          }).position!,
+          executionMode: 'live_binance' as const,
+          status: 'open' as const,
+          unrealizedPnlUsd: -26.5,
+        },
+      ],
+    };
+
+    const guard = evaluateLiveProtectionGuards(portfolioWithUnrealizedLoss, now);
+    expect(guard.allowed).toBe(false);
+    expect(guard.blockReason).toBe('daily_loss_limit');
+    expect(guard.dailyLossUsd).toBeGreaterThanOrEqual(25);
+
+    const weakChopCoin = makeFullScanResult('WEAKUSDT', {
+      quoteVolume: 5_000_000,
+      totalScore: 47,
+      reliabilityScore: 52,
+      mtf: { aligned: false },
+      primaryIndicators: { volumeRatio20: 0.75, atrPct: 0.35, rsi: 49, ema21SlopePct: 0.01 },
+      referenceLevels: { entryPrice: 100, stopLoss: 99.2, tp1: 101.1, tp2: 102, tp3: 103, riskRewardRatio: 1.3 },
+      ignition: {
+        stage: 'neutral',
+        alignedStrategiesCount: 1,
+        totalStrategies: 7,
+        takerBuyPct: 47,
+        prevTakerBuyPct: 47,
+        tradesSurgeRatio: 0.7,
+        spreadPct: 0.12,
+        orderbookBuyPct: 49,
+      },
+      scalping: { timeframe: '5m', score: 49, metConditions: [], reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 46, phase: 'consolidating', phaseAr: '', phaseEn: '' },
+      scalpingByTimeframe: {},
+      scalpingExplosionByTimeframe: {},
+    });
+    const ranked = rankSmartAutoScalpCandidates([weakChopCoin], {
+      targetProfitPct: 1.2,
+      feePct: 0.1,
+    });
+    expect(ranked.length).toBe(0);
+  });
 });
+
+
+
 
 
 

@@ -1,5 +1,4 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import {
   closePaperPositionManually,
@@ -113,9 +112,7 @@ export {
   DEFAULT_TELEGRAM_FORMAT,
 };
 
-const DATA_DIR = process.env.VERCEL
-  ? path.join(os.tmpdir(), 'cryptoscanner-data')
-  : path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'scanner-state.json');
 
 export class StateStorage {

@@ -74,10 +74,17 @@ export const STRATEGY_META_MAP: Record<
     labelAr: 'رادار ما قبل الانفجار المؤسسي',
     labelEn: 'Pre-Explosion Radar',
   },
+  trendPullbackScalper: {
+    labelAr: 'سكالبينغ التراجع مع الاتجاه',
+    labelEn: 'Trend Pullback Scalper',
+  },
 };
 
 export function inferStrategyKeyFromStage(stageText: string | undefined): string {
   const s = (stageText || '').toLowerCase();
+  if (s.includes('trend_pullback') || s.includes('trendpullback')) {
+    return 'trendPullbackScalper';
+  }
   if (s.includes('pre_explosion') || s.includes('pre-explosion') || s.includes('preexplosion')) {
     return 'preBreakout';
   }

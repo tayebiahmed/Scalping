@@ -24,7 +24,8 @@ export type StrategyId =
   | 'momentum'
   | 'scalping'
   | 'breakout'
-  | 'mtf';
+  | 'mtf'
+  | 'trendPullbackScalper';
 
 export type Language = 'ar' | 'en';
 
@@ -606,6 +607,16 @@ export interface UnifiedScanResult {
   negativeFactorsEn: string[];
   referenceLevels: TechnicalReferenceLevels;
   unusualVolume: boolean;
+  trendPullbackScalper?: {
+    ok: boolean;
+    reasonAr: string;
+    reasonEn: string;
+    entryPrice: number;
+    stopLoss: number;
+    targetPrice: number;
+    riskRewardRatio: number;
+    score: number;
+  };
 }
 
 export interface ExplosionConfig {
@@ -992,7 +1003,7 @@ export interface SignalHistoryEntry {
   timeframe: Timeframe;
 }
 
-export type BacktestStrategyId = Exclude<StrategyId, 'mtf'> | 'preExplosion';
+export type BacktestStrategyId = Exclude<StrategyId, 'mtf' | 'trendPullbackScalper'> | 'preExplosion';
 
 export interface BacktestConfig {
   symbol: string;
@@ -1219,6 +1230,10 @@ export interface PaperTradePosition {
   binanceExitOrderId?: string;
   binanceExitOrderPrice?: number;
   binanceExitOrderStatus?: 'NEW' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELED' | 'EXPIRED' | 'FAILED';
+  binanceSlOrderId?: string;
+  binanceOrderListId?: string;
+  ladderEnabled?: boolean;
+  timeStopMinutes?: number;
   clientOrderId?: string;
   dcaCount?: number;
   dcaHistory?: Array<{
@@ -1242,6 +1257,7 @@ export interface QueuedAutoOpportunity {
   timeframe: Timeframe;
   strategyLabelAr: string;
   strategyLabelEn: string;
+  signalOrigin?: 'telegram_verified' | 'intelligence_center' | 'smart_algorithm';
   compositeScore: number;
   pillarsPassed: number;
   pillarsTotal: number;
@@ -1283,6 +1299,39 @@ export interface MonitoredAutoCoin {
   entryPrice: number;
 }
 
+export type AutoInspectionVerdict =
+  | 'enter_now'
+  | 'momentum_pre_entry'
+  | 'waiting_pullback'
+  | 'waiting_flow'
+  | 'blocked_btc'
+  | 'blocked_score'
+  | 'blocked_room'
+  | 'blocked_guard';
+
+export interface AutoInspectedCoin {
+  symbol: string;
+  baseAsset: string;
+  timeframe: Timeframe;
+  signalOrigin: 'telegram_verified' | 'intelligence_center' | 'smart_algorithm';
+  isFamousScalpPair?: boolean;
+  livePrice: number;
+  entryAnchorPrice: number;
+  distancePct: number;
+  score: number;
+  minThreshold: number;
+  projectedMovePct: number;
+  targetProfitPct: number;
+  rsi: number;
+  takerBuyPct: number;
+  volumeRatio: number;
+  verdict: AutoInspectionVerdict;
+  verdictLabelAr: string;
+  verdictLabelEn: string;
+  reasonAr: string;
+  reasonEn: string;
+}
+
 export type PaperExecutionMode = 'paper' | 'live_binance';
 
 export type PaperAutoStrategyMode =
@@ -1306,6 +1355,7 @@ export interface PaperStrategyOpportunity {
   strategyKey: string;
   strategyLabelAr: string;
   strategyLabelEn: string;
+  signalOrigin?: 'telegram_verified' | 'intelligence_center' | 'smart_algorithm';
   score: number;
   compositeScore: number;
   reliabilityScore: number;
@@ -1382,6 +1432,14 @@ export interface PaperPortfolioConfig {
   executionMode?: PaperExecutionMode;
   maxSingleOrderUsd?: number;
   dailyLossLimitUsd?: number;
+  dailyProfitTargetUsd?: number;
+  maxConsecutiveLosses?: number;
+  stagnantExitMinutes?: number;
+  makerEntryChaseEnabled?: boolean;
+  dynamicSizingEnabled?: boolean;
+  prioritizeVerifiedSignals?: boolean;
+  enforceTargetProfitForSignals?: boolean;
+  earlyMomentumEntryEnabled?: boolean;
   autoStrategyMode?: PaperAutoStrategyMode;
   minEntryScore?: number;
   feePct: number;
@@ -1404,6 +1462,9 @@ export interface PaperPortfolioConfig {
   smartDcaTriggerPct?: number;
   smartDcaMaxAdds?: number;
   preExecOrderbookGuardEnabled?: boolean;
+  trendPullbackScalperEnabled?: boolean;
+  trendPullbackTargetPct?: 1 | 2;
+  ladderEnabled?: boolean;
 }
 
 export interface IntelligentRotationLog {

@@ -58,6 +58,7 @@ export const DEFAULT_ENABLED_STRATEGIES: Record<StrategyId, boolean> = {
   scalping: true,
   breakout: true,
   mtf: true,
+  trendPullbackScalper: false,
 };
 
 export const DEFAULT_TELEGRAM_FORMAT: TelegramMessageFormatSettings = {

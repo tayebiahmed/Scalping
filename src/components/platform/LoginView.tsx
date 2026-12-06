@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, ArrowLeft, ArrowUpRight, Eye, EyeOff, Globe, KeyRound, Lock, Mail, Play, Sparkles, TrendingUp } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowUpRight, Eye, EyeOff, Globe, KeyRound, Lock, Mail, Play, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react';
 import { platformApi } from '../../engine/platformClient.ts';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
@@ -15,10 +15,15 @@ interface LoginViewProps {
 export const LoginView: React.FC<LoginViewProps> = ({
   lang,
   onToggleLang,
+  needsAdminSetup,
   demoEnabled,
   onAuthenticated,
 }) => {
   const isAr = lang === 'ar';
+  const [adminDisplayName, setAdminDisplayName] = useState('مدير المنصة');
+  const [adminUsername, setAdminUsername] = useState('admin');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -30,23 +35,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(
+      isAr
+        ? 'تهيئة المدير الأولى تتم عبر متغيرات البيئة (ADMIN_EMAIL و ADMIN_PASSWORD) فقط.'
+        : 'Initial administrator provisioning is configured via server environment variables.'
+    );
+  };
+
   const localizeAuthError = (raw: string | undefined, status: number): string => {
-    const lower = (raw || '').toLowerCase();
-    if (!isAr) {
-      if (status === 404 || lower.startsWith('html response')) {
-        return 'Server API endpoint (/api) is unreachable on this host.';
-      }
-      return raw || 'Invalid username/email or password.';
-    }
+    if (!isAr) return raw || 'Invalid username/email or password.';
     if (status === 429) return 'محاولات دخول متكررة؛ انتظر بضع دقائق ثم أعد المحاولة.';
-    if (status === 404 || lower.startsWith('html response')) {
-      return 'نقطة الاتصال بالخادم (/api) غير متاحة؛ تأكد من نشر الخادم الخلفي.';
-    }
-    if (status === 503) return 'تعذر الاتصال بقاعدة البيانات مؤقتاً؛ حاول مرة أخرى بعد قليل.';
-    if (status === 403 && lower.includes('csrf')) return 'تم رفض الطلب بسبب عدم تطابق النطاق (CSRF).';
-    if (lower.includes('expired')) return 'انتهت صلاحية العضوية؛ تواصل مع مدير المنصة.';
-    if (lower.includes('inactive')) return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
-    if (status === 401 || lower.includes('invalid')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+    if (raw?.toLowerCase().includes('expired')) return 'انتهت صلاحية العضوية؛ تواصل مع مدير المنصة.';
+    if (raw?.toLowerCase().includes('inactive')) return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
+    if (status === 401 || raw?.toLowerCase().includes('invalid')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
     return raw || 'تعذر تسجيل الدخول؛ تحقق من البيانات.';
   };
 
@@ -55,15 +58,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
     e.preventDefault(); setError(null); setNotice(null); setBusy(true);
     try {
       const res = await platformApi.requestPasswordReset(recoveryEmail.trim());
-      if (!res.ok) {
-        if (isAr && res.status === 503) {
-          setError('تعذر إرسال رابط الاستعادة عبر البريد أو تيليجرام؛ تأكد من توثيق النطاق في Resend أو إعدادات البوت.');
-        } else {
-          setError(res.error || (isAr ? 'تعذر إرسال الطلب حالياً.' : 'Unable to submit request.'));
-        }
-        return;
-      }
-      setNotice(isAr ? 'تم إرسال رابط الاستعادة عبر البريد الإلكتروني أو تيليجرام المدير إن طابق البريد المسجل.' : 'If the email belongs to the administrator, a recovery link has been dispatched.');
+      if (!res.ok) { setError(res.error || (isAr ? 'تعذر إرسال الطلب حالياً.' : 'Unable to submit request.')); return; }
+      setNotice(isAr ? 'إذا كان البريد مرتبطاً بحساب المدير فسيصلك رابط الاستعادة.' : 'If the email belongs to the administrator, a recovery link will be sent.');
     } finally { setBusy(false); }
   };
 
@@ -78,20 +74,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setAuthMode('login'); setResetToken(''); setNewPassword(''); setPassword('');
       setNotice(isAr ? 'تم تغيير كلمة المرور. يمكنك تسجيل الدخول الآن.' : 'Password updated. You can sign in now.');
     } finally { setBusy(false); }
-  };
-
-  const handleSyncAdmin = async () => {
-    setError(null); setNotice(null); setBusy(true);
-    try {
-      const res = await platformApi.syncAdminCredentials();
-      if (!res.ok) {
-        setError(res.error || (isAr ? 'تعذر مزامنة بيانات المدير.' : 'Unable to sync admin credentials.'));
-        return;
-      }
-      setNotice(isAr ? 'تمت مزامنة بيانات المدير بنجاح من متغيرات البيئة. يمكنك تسجيل الدخول الآن.' : 'Admin credentials successfully synchronized from environment variables. You can sign in now.');
-    } finally {
-      setBusy(false);
-    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -201,11 +183,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <Sparkles className="absolute end-[16%] top-5 h-4 w-4 animate-pulse text-amber-200/80" />
           </div>
 
-          <p className="mb-5 text-center text-xs leading-6 text-slate-300 sm:text-sm">
+          {!needsAdminSetup && (
+            <p className="mb-5 text-center text-xs leading-6 text-slate-300 sm:text-sm">
               {isAr
                 ? 'تسجيل الدخول مخصص للمدير والأعضاء المعتمدين من لوحة الإدارة فقط.'
                 : 'Sign-in is reserved for the administrator and members approved through the admin panel only.'}
-          </p>
+            </p>
+          )}
 
           {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-400/25 bg-emerald-400/10 p-3 text-xs leading-6 text-emerald-200">{notice}</div>}
 
@@ -215,7 +199,45 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
           )}
 
-          {authMode === 'forgot' ? (
+          {needsAdminSetup ? (
+            <form onSubmit={handleBootstrap} className="space-y-3.5">
+              <div className="mb-4 flex items-center gap-2 border-b border-white/10 pb-3">
+                <ShieldCheck className="h-5 w-5 text-emerald-300" />
+                <div>
+                  <h2 className="text-sm font-bold text-white">{isAr ? 'إعداد حساب المدير الأول' : 'Initialize Primary Admin'}</h2>
+                  <p className="mt-1 text-[11px] text-slate-400">{isAr ? 'هذه الخطوة تظهر عند التهيئة الأولى فقط.' : 'This step is available only during first-time setup.'}</p>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">{isAr ? 'الاسم المعروض' : 'Display Name'}</label>
+                <input type="text" required value={adminDisplayName} onChange={(e) => setAdminDisplayName(e.target.value)} className="login-field" />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">{isAr ? 'اسم المستخدم' : 'Username'}</label>
+                  <input type="text" required value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} placeholder="admin" className="login-field" />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">{isAr ? 'البريد الإلكتروني' : 'Email'}</label>
+                  <input type="email" required value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="admin@domain.com" className="login-field" />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">{isAr ? 'كلمة المرور' : 'Password'}</label>
+                <div className="relative">
+                  <input type={showPassword ? 'text' : 'password'} required minLength={8} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="••••••••••••" className="login-field pe-11" />
+                  <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute inset-y-0 end-3 flex items-center text-slate-400 hover:text-white" aria-label={isAr ? 'إظهار كلمة المرور' : 'Toggle password visibility'}>
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <button type="submit" disabled={busy} className="login-submit">
+                {busy ? (isAr ? 'جاري الإنشاء...' : 'Initializing...') : (isAr ? 'إنشاء حساب المدير والدخول' : 'Create Administrator & Enter')}
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </form>
+
+          ) : authMode === 'forgot' ? (
             <form onSubmit={handleForgotPassword} className="space-y-4">
               <div className="mb-4 text-center"><Mail className="mx-auto mb-3 h-7 w-7 text-emerald-300" /><h2 className="text-base font-bold text-white">{isAr ? 'استعادة كلمة المرور' : 'Password recovery'}</h2><p className="mt-2 text-[11px] leading-6 text-slate-400">{isAr ? 'أدخل بريد المدير المسجل لإرسال رابط استعادة آمن.' : 'Enter the administrator email to receive a secure recovery link.'}</p></div>
               <input type="email" required autoComplete="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder={isAr ? 'البريد الإلكتروني للمدير' : 'Administrator email'} className="login-field" />
@@ -258,16 +280,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <ArrowUpRight className="h-4 w-4" />
               </button>
               <button type="button" onClick={() => { setAuthMode('forgot'); setError(null); setNotice(null); }} className="w-full pt-1 text-center text-xs font-semibold text-emerald-300 transition hover:text-emerald-200 hover:underline">{isAr ? 'نسيت كلمة المرور؟' : 'Forgot password?'}</button>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSyncAdmin}
-                className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-amber-300" />
-                <span>{isAr ? 'مزامنة بيانات المدير من البيئة (ADMIN_SYNC_PASSWORD)' : 'Sync Admin Credentials from Env'}</span>
-              </button>
             </form>
           )}
 

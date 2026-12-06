@@ -1,0 +1,563 @@
+{
+  "days": 90,
+  "target1Pct": {
+    "generatedAt": "2026-12-06T16:34:18.148Z",
+    "targetPct": 1,
+    "feePctPerSide": 0.1,
+    "slippagePctPerSide": 0.05,
+    "ladderEnabled": true,
+    "timeStopMinutes": 45,
+    "symbolsTested": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "ZECUSDT",
+      "XRPUSDT",
+      "STRKUSDT",
+      "BNBUSDT",
+      "NEARUSDT",
+      "HYPEUSDT",
+      "DOGEUSDT",
+      "NVDABUSDT",
+      "TRXUSDT",
+      "SUIUSDT",
+      "UNIUSDT",
+      "HBARUSDT",
+      "LTCUSDT",
+      "LINKUSDT",
+      "XPLUSDT",
+      "INJUSDT",
+      "AVAXUSDT",
+      "CRCLBUSDT",
+      "AAVEUSDT",
+      "MSTRBUSDT",
+      "WLDUSDT",
+      "PUMPUSDT"
+    ],
+    "totalBarsPerSymbolAvg": 25726,
+    "inSample": {
+      "totalTrades": 198,
+      "winsCount": 42,
+      "lossesCount": 156,
+      "winRatePct": 21.21,
+      "avgWinPct": 0.24,
+      "avgLossPct": -0.472,
+      "netProfitPct": -47.14,
+      "profitFactor": 0.14,
+      "maxDrawdownPct": 47.14,
+      "expectancyPct": -0.321
+    },
+    "outOfSample": {
+      "totalTrades": 75,
+      "winsCount": 15,
+      "lossesCount": 60,
+      "winRatePct": 20,
+      "avgWinPct": 0.46,
+      "avgLossPct": -0.546,
+      "netProfitPct": -22.91,
+      "profitFactor": 0.21,
+      "maxDrawdownPct": 22.91,
+      "expectancyPct": -0.345
+    },
+    "symbolDistribution": [
+      {
+        "symbol": "DOGEUSDT",
+        "totalTrades": 24,
+        "oosTrades": 9,
+        "oosWinRatePct": 44.44,
+        "oosNetProfitPct": -1.65,
+        "oosProfitFactor": 0.43
+      },
+      {
+        "symbol": "LINKUSDT",
+        "totalTrades": 10,
+        "oosTrades": 7,
+        "oosWinRatePct": 14.29,
+        "oosNetProfitPct": -2.95,
+        "oosProfitFactor": 0.18
+      },
+      {
+        "symbol": "BNBUSDT",
+        "totalTrades": 14,
+        "oosTrades": 6,
+        "oosWinRatePct": 16.67,
+        "oosNetProfitPct": -1.69,
+        "oosProfitFactor": 0.28
+      },
+      {
+        "symbol": "BTCUSDT",
+        "totalTrades": 26,
+        "oosTrades": 5,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.8,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "TRXUSDT",
+        "totalTrades": 12,
+        "oosTrades": 5,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.14,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "SOLUSDT",
+        "totalTrades": 13,
+        "oosTrades": 4,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": -0.85,
+        "oosProfitFactor": 0.04
+      },
+      {
+        "symbol": "HBARUSDT",
+        "totalTrades": 11,
+        "oosTrades": 4,
+        "oosWinRatePct": 25,
+        "oosNetProfitPct": -1.97,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "CRCLBUSDT",
+        "totalTrades": 13,
+        "oosTrades": 4,
+        "oosWinRatePct": 25,
+        "oosNetProfitPct": -1.07,
+        "oosProfitFactor": 0.38
+      },
+      {
+        "symbol": "WLDUSDT",
+        "totalTrades": 4,
+        "oosTrades": 4,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": 0.27,
+        "oosProfitFactor": 1.29
+      },
+      {
+        "symbol": "LTCUSDT",
+        "totalTrades": 19,
+        "oosTrades": 3,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.82,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "XPLUSDT",
+        "totalTrades": 5,
+        "oosTrades": 3,
+        "oosWinRatePct": 33.33,
+        "oosNetProfitPct": -0.4,
+        "oosProfitFactor": 0.76
+      },
+      {
+        "symbol": "AAVEUSDT",
+        "totalTrades": 14,
+        "oosTrades": 3,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -2.02,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "ETHUSDT",
+        "totalTrades": 11,
+        "oosTrades": 2,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.16,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "NEARUSDT",
+        "totalTrades": 2,
+        "oosTrades": 2,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.29,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "NVDABUSDT",
+        "totalTrades": 17,
+        "oosTrades": 2,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": -0.55,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "SUIUSDT",
+        "totalTrades": 9,
+        "oosTrades": 2,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.28,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "AVAXUSDT",
+        "totalTrades": 8,
+        "oosTrades": 2,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.49,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "MSTRBUSDT",
+        "totalTrades": 20,
+        "oosTrades": 2,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.59,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "XRPUSDT",
+        "totalTrades": 15,
+        "oosTrades": 1,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -0.01,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "STRKUSDT",
+        "totalTrades": 4,
+        "oosTrades": 1,
+        "oosWinRatePct": 100,
+        "oosNetProfitPct": 1.23,
+        "oosProfitFactor": 1.23
+      },
+      {
+        "symbol": "HYPEUSDT",
+        "totalTrades": 8,
+        "oosTrades": 1,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -0.86,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "UNIUSDT",
+        "totalTrades": 3,
+        "oosTrades": 1,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -0.24,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "INJUSDT",
+        "totalTrades": 5,
+        "oosTrades": 1,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -0.61,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "PUMPUSDT",
+        "totalTrades": 3,
+        "oosTrades": 1,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -0.84,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "ZECUSDT",
+        "totalTrades": 3,
+        "oosTrades": 0,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": 0,
+        "oosProfitFactor": 0
+      }
+    ],
+    "passedActivation": false,
+    "activationCriteria": {
+      "minOosTrades": 100,
+      "minOosProfitFactor": 1.3,
+      "minOosExpectancyPct": 0,
+      "maxOosDrawdownPct": 10
+    },
+    "failureReasonsAr": [
+      "عدد الصفقات على بيانات الاختبار الخارجي (75) أقل من الحد المطلوب (100)",
+      "Profit Factor على الاختبار الخارجي (0.21) أقل من 1.3",
+      "التوقع الرياضي الصافي بعد الرسوم والانزلاق (-0.345%) غير موجب",
+      "أقصى تراجع على الاختبار الخارجي (22.91%) >= 10%"
+    ],
+    "failureReasonsEn": [
+      "Out-of-sample trades (75) < required 100",
+      "Out-of-sample Profit Factor (0.21) < 1.3",
+      "Out-of-sample expectancy after fees & slippage (-0.345%) <= 0",
+      "Out-of-sample max drawdown (22.91%) >= 10%"
+    ]
+  },
+  "target2Pct": {
+    "generatedAt": "2026-12-06T16:34:24.899Z",
+    "targetPct": 2,
+    "feePctPerSide": 0.1,
+    "slippagePctPerSide": 0.05,
+    "ladderEnabled": true,
+    "timeStopMinutes": 45,
+    "symbolsTested": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "ZECUSDT",
+      "XRPUSDT",
+      "STRKUSDT",
+      "BNBUSDT",
+      "NEARUSDT",
+      "HYPEUSDT",
+      "DOGEUSDT",
+      "NVDABUSDT",
+      "TRXUSDT",
+      "SUIUSDT",
+      "UNIUSDT",
+      "HBARUSDT",
+      "LTCUSDT",
+      "LINKUSDT",
+      "XPLUSDT",
+      "INJUSDT",
+      "AVAXUSDT",
+      "CRCLBUSDT",
+      "AAVEUSDT",
+      "MSTRBUSDT",
+      "WLDUSDT",
+      "PUMPUSDT"
+    ],
+    "totalBarsPerSymbolAvg": 25726,
+    "inSample": {
+      "totalTrades": 479,
+      "winsCount": 125,
+      "lossesCount": 354,
+      "winRatePct": 26.1,
+      "avgWinPct": 0.623,
+      "avgLossPct": -0.64,
+      "netProfitPct": -77.75,
+      "profitFactor": 0.34,
+      "maxDrawdownPct": 77.75,
+      "expectancyPct": -0.31
+    },
+    "outOfSample": {
+      "totalTrades": 177,
+      "winsCount": 42,
+      "lossesCount": 135,
+      "winRatePct": 23.73,
+      "avgWinPct": 0.642,
+      "avgLossPct": -0.642,
+      "netProfitPct": -45.25,
+      "profitFactor": 0.31,
+      "maxDrawdownPct": 45.25,
+      "expectancyPct": -0.337
+    },
+    "symbolDistribution": [
+      {
+        "symbol": "LINKUSDT",
+        "totalTrades": 24,
+        "oosTrades": 12,
+        "oosWinRatePct": 33.33,
+        "oosNetProfitPct": -4.08,
+        "oosProfitFactor": 0.18
+      },
+      {
+        "symbol": "AAVEUSDT",
+        "totalTrades": 40,
+        "oosTrades": 12,
+        "oosWinRatePct": 16.67,
+        "oosNetProfitPct": -3.69,
+        "oosProfitFactor": 0.4
+      },
+      {
+        "symbol": "DOGEUSDT",
+        "totalTrades": 36,
+        "oosTrades": 11,
+        "oosWinRatePct": 18.18,
+        "oosNetProfitPct": -3.53,
+        "oosProfitFactor": 0.16
+      },
+      {
+        "symbol": "XPLUSDT",
+        "totalTrades": 31,
+        "oosTrades": 11,
+        "oosWinRatePct": 9.09,
+        "oosNetProfitPct": -7.81,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "ZECUSDT",
+        "totalTrades": 27,
+        "oosTrades": 10,
+        "oosWinRatePct": 40,
+        "oosNetProfitPct": -1.77,
+        "oosProfitFactor": 0.69
+      },
+      {
+        "symbol": "NEARUSDT",
+        "totalTrades": 27,
+        "oosTrades": 10,
+        "oosWinRatePct": 20,
+        "oosNetProfitPct": -4.71,
+        "oosProfitFactor": 0.22
+      },
+      {
+        "symbol": "SOLUSDT",
+        "totalTrades": 28,
+        "oosTrades": 8,
+        "oosWinRatePct": 37.5,
+        "oosNetProfitPct": -2.56,
+        "oosProfitFactor": 0.17
+      },
+      {
+        "symbol": "HYPEUSDT",
+        "totalTrades": 23,
+        "oosTrades": 8,
+        "oosWinRatePct": 37.5,
+        "oosNetProfitPct": 0.04,
+        "oosProfitFactor": 1.02
+      },
+      {
+        "symbol": "WLDUSDT",
+        "totalTrades": 24,
+        "oosTrades": 8,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": -1.47,
+        "oosProfitFactor": 0.55
+      },
+      {
+        "symbol": "BTCUSDT",
+        "totalTrades": 29,
+        "oosTrades": 7,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -3.4,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "BNBUSDT",
+        "totalTrades": 18,
+        "oosTrades": 7,
+        "oosWinRatePct": 14.29,
+        "oosNetProfitPct": -3.54,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "SUIUSDT",
+        "totalTrades": 29,
+        "oosTrades": 7,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -5.36,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "AVAXUSDT",
+        "totalTrades": 26,
+        "oosTrades": 7,
+        "oosWinRatePct": 14.29,
+        "oosNetProfitPct": -2.52,
+        "oosProfitFactor": 0.35
+      },
+      {
+        "symbol": "PUMPUSDT",
+        "totalTrades": 32,
+        "oosTrades": 7,
+        "oosWinRatePct": 28.57,
+        "oosNetProfitPct": -3.05,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "ETHUSDT",
+        "totalTrades": 25,
+        "oosTrades": 6,
+        "oosWinRatePct": 33.33,
+        "oosNetProfitPct": 1.69,
+        "oosProfitFactor": 2.16
+      },
+      {
+        "symbol": "INJUSDT",
+        "totalTrades": 34,
+        "oosTrades": 6,
+        "oosWinRatePct": 33.33,
+        "oosNetProfitPct": -0.16,
+        "oosProfitFactor": 0.9
+      },
+      {
+        "symbol": "CRCLBUSDT",
+        "totalTrades": 22,
+        "oosTrades": 6,
+        "oosWinRatePct": 33.33,
+        "oosNetProfitPct": 0.49,
+        "oosProfitFactor": 1.27
+      },
+      {
+        "symbol": "TRXUSDT",
+        "totalTrades": 12,
+        "oosTrades": 5,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -1.14,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "HBARUSDT",
+        "totalTrades": 23,
+        "oosTrades": 5,
+        "oosWinRatePct": 20,
+        "oosNetProfitPct": -3.03,
+        "oosProfitFactor": 0.05
+      },
+      {
+        "symbol": "LTCUSDT",
+        "totalTrades": 26,
+        "oosTrades": 5,
+        "oosWinRatePct": 20,
+        "oosNetProfitPct": -0.81,
+        "oosProfitFactor": 0.63
+      },
+      {
+        "symbol": "XRPUSDT",
+        "totalTrades": 27,
+        "oosTrades": 4,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": -0.13,
+        "oosProfitFactor": 0.83
+      },
+      {
+        "symbol": "STRKUSDT",
+        "totalTrades": 19,
+        "oosTrades": 4,
+        "oosWinRatePct": 25,
+        "oosNetProfitPct": -0.95,
+        "oosProfitFactor": 0.28
+      },
+      {
+        "symbol": "NVDABUSDT",
+        "totalTrades": 21,
+        "oosTrades": 4,
+        "oosWinRatePct": 50,
+        "oosNetProfitPct": -1.46,
+        "oosProfitFactor": 0.19
+      },
+      {
+        "symbol": "MSTRBUSDT",
+        "totalTrades": 32,
+        "oosTrades": 4,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -3.89,
+        "oosProfitFactor": 0
+      },
+      {
+        "symbol": "UNIUSDT",
+        "totalTrades": 21,
+        "oosTrades": 3,
+        "oosWinRatePct": 0,
+        "oosNetProfitPct": -2.13,
+        "oosProfitFactor": 0
+      }
+    ],
+    "passedActivation": false,
+    "activationCriteria": {
+      "minOosTrades": 100,
+      "minOosProfitFactor": 1.3,
+      "minOosExpectancyPct": 0,
+      "maxOosDrawdownPct": 10
+    },
+    "failureReasonsAr": [
+      "Profit Factor على الاختبار الخارجي (0.31) أقل من 1.3",
+      "التوقع الرياضي الصافي بعد الرسوم والانزلاق (-0.337%) غير موجب",
+      "أقصى تراجع على الاختبار الخارجي (45.25%) >= 10%"
+    ],
+    "failureReasonsEn": [
+      "Out-of-sample Profit Factor (0.31) < 1.3",
+      "Out-of-sample expectancy after fees & slippage (-0.337%) <= 0",
+      "Out-of-sample max drawdown (45.25%) >= 10%"
+    ]
+  }
+}

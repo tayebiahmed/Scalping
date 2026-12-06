@@ -12,7 +12,9 @@ import { evaluatePreExplosionEngine } from '../src/engine/preExplosion.ts';
 import {
   computeAdaptiveSpotExitLevels,
   evaluateAnalysisAdvice,
+  evaluateQueuedAutoOpportunities,
   evaluateSmartConditionalDca,
+  evaluateStagnantPositionExit,
   extractTopStrategyOpportunities,
   selectBestSuggestedScalpRotationTarget,
   selectSingleStrongestSpotOpportunity,
@@ -41,6 +43,7 @@ import {
   evaluateScalping,
   evaluateScalpingExplosion,
 } from '../src/engine/strategies.ts';
+import { evaluateTrendPullback } from '../src/engine/strategies/trendPullbackScalper.ts';
 import type {
   BinanceTicker24h,
   BtcRegimeSnapshot,
@@ -249,9 +252,11 @@ export class ScannerRunner {
       profitUsd: number;
     }) => void
   >();
+  private telegramSignalDispatchedListeners = new Set<(symbol: string) => void>();
   private lastOutcomeEvalAt = 0;
   private lastReconcileAt = 0;
   private lastDcaEvalAt = 0;
+  private lastStagnantEvalAt = 0;
   private lastReconcileNote: string | null = null;
   private dcaCooldown = new Map<string, number>();
   private limitSellRetryCooldown = new Map<string, number>();
@@ -307,6 +312,13 @@ export class ScannerRunner {
     this.generalHarvestListeners.add(listener);
     return () => {
       this.generalHarvestListeners.delete(listener);
+    };
+  }
+
+  onTelegramSignalDispatched(listener: (symbol: string) => void): () => void {
+    this.telegramSignalDispatchedListeners.add(listener);
+    return () => {
+      this.telegramSignalDispatchedListeners.delete(listener);
     };
   }
 
@@ -618,6 +630,92 @@ export class ScannerRunner {
       return pos;
     }
     const cfg = platformStore.getPaperPortfolio().config;
+    const isTrendPullback = pos.stageAtEntry.toUpperCase().includes('TREND_PULLBACK');
+    const hasMandatorySl = pos.currentStopLoss > 0 && (isTrendPullback || cfg.stopLossEnabled === true);
+
+    // When a mandatory Stop-Loss is present, place a Binance Spot OCO (TP LIMIT_MAKER + SL STOP_LOSS_LIMIT)
+    // so both orders coexist on Binance without asset balance lock conflicts, or standalone STOP_LOSS_LIMIT if needed.
+    if (hasMandatorySl) {
+      if (cfg.useMakerLimitExit !== false && !cfg.trailingTakeProfitEnabled) {
+        const ocoRes = await binanceSpotTrader.placeSpotOcoSell(
+          pos.symbol,
+          pos.baseAsset,
+          pos.remainingQty,
+          pos.tp1,
+          pos.currentStopLoss
+        );
+        if (ocoRes.ok) {
+          const updated = platformStore.setLiveBinanceExitOrder(pos.id, {
+            orderId: ocoRes.tpOrderId,
+            price: ocoRes.tpPrice,
+            slOrderId: ocoRes.slOrderId,
+            orderListId: ocoRes.orderListId,
+            status: 'NEW',
+          });
+          platformStore.addAuditLog({
+            actorUserId: 'system-auto',
+            actorUsername: 'auto-spot-engine',
+            action: 'live_binance.oco_sell_placed',
+            targetType: 'paper_position',
+            targetId: pos.id,
+            summary: `Placed Binance OCO SELL for ${pos.symbol} (TP $${ocoRes.tpPrice} / SL $${ocoRes.stopPrice})`,
+            details: {
+              symbol: pos.symbol,
+              tpPrice: ocoRes.tpPrice,
+              stopPrice: ocoRes.stopPrice,
+              orderListId: ocoRes.orderListId,
+              tpOrderId: ocoRes.tpOrderId,
+              slOrderId: ocoRes.slOrderId,
+            },
+            ipHash: 'system',
+          });
+          this.emitPaperUpdate();
+          return updated.position || pos;
+        }
+      }
+
+      const slRes = await binanceSpotTrader.placeSpotStopLossLimitSell(
+        pos.symbol,
+        pos.baseAsset,
+        pos.remainingQty,
+        pos.currentStopLoss
+      );
+      if (slRes.ok) {
+        const updated = platformStore.setLiveBinanceExitOrder(pos.id, {
+          slOrderId: slRes.orderId,
+          status: 'NEW',
+        });
+        platformStore.addAuditLog({
+          actorUserId: 'system-auto',
+          actorUsername: 'auto-spot-engine',
+          action: 'live_binance.stop_loss_limit_placed',
+          targetType: 'paper_position',
+          targetId: pos.id,
+          summary: `Placed Binance STOP_LOSS_LIMIT for ${pos.symbol} @ $${slRes.limitPrice} (#${slRes.orderId})`,
+          details: {
+            symbol: pos.symbol,
+            stopPrice: slRes.limitPrice,
+            quantity: slRes.quantity,
+            binanceSlOrderId: slRes.orderId,
+          },
+          ipHash: 'system',
+        });
+        this.emitPaperUpdate();
+        return updated.position || pos;
+      }
+
+      platformStore.addAuditLog({
+        actorUserId: 'system-auto',
+        actorUsername: 'auto-spot-engine',
+        action: 'live_binance.stop_loss_limit_deferred',
+        targetType: 'paper_position',
+        targetId: pos.id,
+        summary: `STOP_LOSS_LIMIT skipped for ${pos.symbol} (${slRes.error || 'unknown'}); server SL polling active`,
+        details: { symbol: pos.symbol, stopLoss: pos.currentStopLoss, error: slRes.error },
+        ipHash: 'system',
+      });
+    }
+
     if (cfg.useMakerLimitExit === false || cfg.trailingTakeProfitEnabled) {
       return pos;
     }
@@ -1450,6 +1548,30 @@ export class ScannerRunner {
 
           const binanceUrl = `https://www.binance.com/en/trade/${ticker.baseAsset}_${ticker.quoteAsset}?type=spot`;
 
+          let trendPullbackScalper: UnifiedScanResult['trendPullbackScalper'];
+          if (settings.enabledStrategies.trendPullbackScalper) {
+            const c5m = candleMap.get('5m');
+            const c15m = candleMap.get('15m');
+            if (c5m && c15m) {
+              const tpRes = evaluateTrendPullback(c5m, c15m, {
+                symbol: ticker.symbol,
+                targetPct: 1,
+                feePct: 0.1,
+                btcRegime: this.btcRegime,
+              });
+              trendPullbackScalper = {
+                ok: tpRes.ok,
+                reasonAr: tpRes.reasonAr,
+                reasonEn: tpRes.reasonEn,
+                entryPrice: tpRes.entryPrice,
+                stopLoss: tpRes.stopLoss,
+                targetPrice: tpRes.targetPrice,
+                riskRewardRatio: tpRes.riskRewardRatio,
+                score: tpRes.score,
+              };
+            }
+          }
+
           collected.push({
             symbol: ticker.symbol,
             baseAsset: ticker.baseAsset,
@@ -1479,6 +1601,7 @@ export class ScannerRunner {
             ...unified,
             ...reliability,
             unusualVolume,
+            trendPullbackScalper,
           });
           nextCandlesCache.set(ticker.symbol, {
             scalp: scalpCandles.slice(-45),
@@ -1698,6 +1821,13 @@ export class ScannerRunner {
             telegramMessageId: entry.telegramMessageId,
             telegramMessageIdsByChat: entry.telegramMessageIdsByChat,
           });
+        }
+        for (const fn of this.telegramSignalDispatchedListeners) {
+          try {
+            fn(payload.symbol);
+          } catch {
+            // Non-fatal listener callback error
+          }
         }
         return true;
       }
@@ -2468,34 +2598,44 @@ export class ScannerRunner {
                 baseAsset: pos.baseAsset,
                 expectedQty: pos.remainingQty,
                 binanceExitOrderId: pos.binanceExitOrderId,
+                binanceSlOrderId: pos.binanceSlOrderId,
+                binanceOrderListId: pos.binanceOrderListId,
                 openedAt: pos.openedAt,
               });
 
               if (rec.state === 'exit_order_filled') {
-                const exitPrice = rec.exitPrice || pos.binanceExitOrderPrice || pos.tp1;
+                const exitPrice = rec.exitPrice || (rec.exitReason === 'sl' ? pos.currentStopLoss : pos.binanceExitOrderPrice) || pos.tp1;
                 const proceedsUsd = rec.proceedsUsd || pos.remainingQty * exitPrice;
+                const filledStatus = rec.exitReason === 'sl' ? 'closed_sl' : 'closed_tp3';
                 const closedRes = platformStore.closeLiveBinanceTrade({
                   positionId: pos.id,
                   exitPrice,
                   proceedsUsd,
                   sellCommissionUsd: rec.commissionUsd ?? 0,
-                  binanceSellOrderId: rec.sellOrderId || pos.binanceExitOrderId || '',
-                  status: 'closed_tp3',
+                  binanceSellOrderId: rec.sellOrderId || pos.binanceExitOrderId || pos.binanceSlOrderId || '',
+                  status: filledStatus,
                 });
                 const closedPos = closedRes.portfolio.positions.find((p) => p.id === pos.id);
-                this.lastReconcileNote = `تم تنفيذ أمر البيع المعلق تلقائياً على ${pos.symbol} (#${rec.sellOrderId})`;
+                this.lastReconcileNote =
+                  rec.exitReason === 'sl'
+                    ? `تم تنفيذ أمر وقف الخسارة STOP_LOSS_LIMIT على ${pos.symbol} (#${rec.sellOrderId})`
+                    : `تم تنفيذ أمر البيع المعلق تلقائياً على ${pos.symbol} (#${rec.sellOrderId})`;
                 platformStore.addAuditLog({
                   actorUserId: 'system-auto',
                   actorUsername: 'binance-reconciler',
-                  action: 'live_binance.limit_sell_filled',
+                  action: rec.exitReason === 'sl' ? 'live_binance.stop_loss_filled' : 'live_binance.limit_sell_filled',
                   targetType: 'paper_position',
                   targetId: pos.id,
-                  summary: `Binance Maker LIMIT SELL filled on ${pos.symbol} @ $${exitPrice}`,
+                  summary:
+                    rec.exitReason === 'sl'
+                      ? `Binance STOP_LOSS_LIMIT filled on ${pos.symbol} @ $${exitPrice}`
+                      : `Binance Maker LIMIT SELL filled on ${pos.symbol} @ $${exitPrice}`,
                   details: {
                     symbol: pos.symbol,
                     exitPrice,
                     proceedsUsd,
                     sellOrderId: rec.sellOrderId,
+                    exitReason: rec.exitReason,
                   },
                   ipHash: 'system',
                 });
@@ -2513,7 +2653,7 @@ export class ScannerRunner {
                     ? rec.proceedsUsd
                     : pos.remainingQty * exitPrice;
                 const estNet = proceedsUsd - pos.initialNotionalUsd - pos.feesPaidUsd - (rec.commissionUsd ?? 0);
-                const status = estNet > 0 ? 'closed_tp3' : 'closed_manual';
+                const status = rec.exitReason === 'sl' ? 'closed_sl' : estNet > 0 ? 'closed_tp3' : 'closed_manual';
                 const closedRes = platformStore.closeLiveBinanceTrade({
                   positionId: pos.id,
                   exitPrice,
@@ -2575,6 +2715,7 @@ export class ScannerRunner {
           this.lastDcaEvalAt = now;
           for (const pos of latestBeforeDca.positions) {
             if (!isPaperPositionOpen(pos.status) || pos.executionMode !== 'live_binance') continue;
+            if (pos.stageAtEntry.toUpperCase().includes('TREND_PULLBACK') || pos.currentStopLoss > 0) continue;
             if (liveCloseInFlight.has(pos.id)) continue;
             if ((this.dcaCooldown.get(pos.id) || 0) > now) continue;
             const livePrice = liveTickers.get(pos.symbol);
@@ -2700,7 +2841,19 @@ export class ScannerRunner {
             }
           }
 
-          const hitStop = pos.currentStopLoss > 0 && livePrice <= pos.currentStopLoss;
+          const isTrendPullbackPos = pos.stageAtEntry.toUpperCase().includes('TREND_PULLBACK');
+          const hitStop =
+            (isTrendPullbackPos || latestPortfolio.config.stopLossEnabled === true) &&
+            pos.currentStopLoss > 0 &&
+            livePrice <= pos.currentStopLoss;
+          const timeStopMs = Math.max(15, pos.timeStopMinutes ?? 45) * 60_000;
+          const tpSpan = pos.tp1 - pos.entryPrice;
+          const halfTargetPrice = tpSpan > 0 ? pos.entryPrice + tpSpan * 0.5 : pos.tp1;
+          const peakReached = Math.max(livePrice, pos.peakProfitPrice || pos.entryPrice);
+          const hitTimeStop =
+            isTrendPullbackPos &&
+            now - pos.openedAt >= timeStopMs &&
+            peakReached < halfTargetPrice;
           const trailingPullback = Math.max(
             0.2,
             Math.min(3, Number(latestPortfolio.config.trailingTakeProfitPullbackPct) || 0.45)
@@ -2717,25 +2870,24 @@ export class ScannerRunner {
             livePrice >= pos.tp1 &&
             (pos.binanceExitOrderStatus !== 'NEW' || now - pos.openedAt > 8_000);
 
-          if (!hitStop && !hitTrailingTpExit && !hitStaticTargetFallback) continue;
+          if (!hitStop && !hitTimeStop && !hitTrailingTpExit && !hitStaticTargetFallback) continue;
 
           liveCloseInFlight.add(pos.id);
           try {
-            // CRITICAL: Check & cancel any open Binance LIMIT SELL before MARKET SELL so we never double-sell or fail on locked balance
-            if (pos.binanceExitOrderId) {
-              const verifiedExit = await binanceSpotTrader.verifyOrderFill(
-                pos.symbol,
-                pos.binanceExitOrderId
-              );
+            // CRITICAL: Check & cancel any open Binance OCO / LIMIT / STOP_LOSS_LIMIT before MARKET SELL
+            let alreadyClosedOnExchange = false;
+            for (const checkOrderId of [pos.binanceExitOrderId, pos.binanceSlOrderId].filter(Boolean) as string[]) {
+              const verifiedExit = await binanceSpotTrader.verifyOrderFill(pos.symbol, checkOrderId);
               if (verifiedExit.status === 'FILLED' && verifiedExit.executedQty > 0) {
                 const limitAvg = verifiedExit.cummulativeQuoteQty / verifiedExit.executedQty;
+                const filledStatus = checkOrderId === pos.binanceSlOrderId ? 'closed_sl' : 'closed_tp3';
                 const closedRes = platformStore.closeLiveBinanceTrade({
                   positionId: pos.id,
                   exitPrice: limitAvg,
                   proceedsUsd: verifiedExit.cummulativeQuoteQty,
                   sellCommissionUsd: 0,
-                  binanceSellOrderId: pos.binanceExitOrderId,
-                  status: 'closed_tp3',
+                  binanceSellOrderId: checkOrderId,
+                  status: filledStatus,
                 });
                 const closedPos = closedRes.portfolio.positions.find((p) => p.id === pos.id);
                 if (closedPos) {
@@ -2744,10 +2896,25 @@ export class ScannerRunner {
                   this.emitPaperUpdate();
                   await this.recordUnifiedSpotTradeClosed(closedPos);
                 }
-                continue;
+                alreadyClosedOnExchange = true;
+                break;
               }
-              await binanceSpotTrader.cancelOrder(pos.symbol, pos.binanceExitOrderId);
+            }
+            if (alreadyClosedOnExchange) continue;
+
+            if (pos.binanceOrderListId) {
+              await binanceSpotTrader.cancelOrderList(pos.symbol, pos.binanceOrderListId);
               platformStore.setLiveBinanceExitOrder(pos.id, { status: 'CANCELED' });
+            } else {
+              if (pos.binanceExitOrderId) {
+                await binanceSpotTrader.cancelOrder(pos.symbol, pos.binanceExitOrderId);
+              }
+              if (pos.binanceSlOrderId) {
+                await binanceSpotTrader.cancelOrder(pos.symbol, pos.binanceSlOrderId);
+              }
+              if (pos.binanceExitOrderId || pos.binanceSlOrderId) {
+                platformStore.setLiveBinanceExitOrder(pos.id, { status: 'CANCELED' });
+              }
             }
 
             const sellRes = await binanceSpotTrader.placeSpotMarketSell(
@@ -2761,7 +2928,9 @@ export class ScannerRunner {
                 ? pos.currentStopLoss >= pos.entryPrice
                   ? 'closed_breakeven'
                   : 'closed_sl'
-                : 'closed_tp3';
+                : hitTimeStop
+                  ? 'closed_manual'
+                  : 'closed_tp3';
               const closedRes = platformStore.closeLiveBinanceTrade({
                 positionId: pos.id,
                 exitPrice: sellRes.avgPrice || livePrice,
@@ -2774,10 +2943,16 @@ export class ScannerRunner {
               platformStore.addAuditLog({
                 actorUserId: 'system-auto',
                 actorUsername: 'auto-spot-engine',
-                action: hitTrailingTpExit ? 'live_binance.trailing_tp_sell' : 'live_binance.auto_market_sell',
+                action: hitTimeStop
+                  ? 'live_binance.time_stop_45m_sell'
+                  : hitTrailingTpExit
+                    ? 'live_binance.trailing_tp_sell'
+                    : 'live_binance.auto_market_sell',
                 targetType: 'paper_position',
                 targetId: pos.id,
-                summary: `Executed automated Binance Spot MARKET SELL for ${pos.symbol} (${closeStatus})`,
+                summary: hitTimeStop
+                  ? `Executed 45m time-stop Binance Spot MARKET SELL for ${pos.symbol}`
+                  : `Executed automated Binance Spot MARKET SELL for ${pos.symbol} (${closeStatus})`,
                 details: {
                   symbol: pos.symbol,
                   exitPrice: sellRes.avgPrice || livePrice,
@@ -2810,6 +2985,150 @@ export class ScannerRunner {
             }
           } finally {
             liveCloseInFlight.delete(pos.id);
+          }
+        }
+
+        // 4. Stagnant Capital Time-Stop Rotation (every 30s when stagnantExitMinutes > 0 & stronger ready setup exists)
+        const latestBeforeStagnant = platformStore.getPaperPortfolio();
+        const stagnantMaxMins = Math.max(0, Number(latestBeforeStagnant.config.stagnantExitMinutes ?? 0));
+        if (
+          stagnantMaxMins > 0 &&
+          latestBeforeStagnant.config.autoTradingEnabled &&
+          now - this.lastStagnantEvalAt >= 30_000 &&
+          this.results.length > 0
+        ) {
+          this.lastStagnantEvalAt = now;
+          const openSyms = new Set(
+            latestBeforeStagnant.positions
+              .filter((p) => isPaperPositionOpen(p.status))
+              .map((p) => p.symbol)
+          );
+          const tickerObjs = new Map(
+            binanceService.getLiveTickersSnapshot().map((t) => [t.symbol, t])
+          );
+          const queued = evaluateQueuedAutoOpportunities({
+            results: this.results,
+            liveTickers: tickerObjs.size > 0 ? tickerObjs : undefined,
+            config: latestBeforeStagnant.config,
+            openSymbols: openSyms,
+            btcRegime: this.btcRegime,
+            nowMs: now,
+            limit: 6,
+          });
+
+          for (const pos of latestBeforeStagnant.positions) {
+            if (!isPaperPositionOpen(pos.status)) continue;
+            if (pos.stageAtEntry.toUpperCase().includes('TREND_PULLBACK')) continue;
+            if (liveCloseInFlight.has(pos.id)) continue;
+            const livePrice = liveTickers.get(pos.symbol) || pos.currentPrice;
+            if (!livePrice || livePrice <= 0) continue;
+
+            const hasStrongerReadyCandidate = queued.some(
+              (q) => !openSyms.has(q.symbol) && q.symbol !== pos.symbol && q.readyToEnter
+            );
+            const decision = evaluateStagnantPositionExit({
+              position: pos,
+              livePrice,
+              stagnantExitMinutes: stagnantMaxMins,
+              feePct: latestBeforeStagnant.config.feePct,
+              hasStrongerReadyCandidate,
+              nowMs: now,
+            });
+            if (!decision.shouldExit) continue;
+
+            if (pos.executionMode === 'live_binance') {
+              liveCloseInFlight.add(pos.id);
+              try {
+                if (pos.binanceOrderListId) {
+                  await binanceSpotTrader.cancelOrderList(pos.symbol, pos.binanceOrderListId);
+                  platformStore.setLiveBinanceExitOrder(pos.id, { status: 'CANCELED' });
+                } else {
+                  if (pos.binanceExitOrderId) {
+                    const verifiedExit = await binanceSpotTrader.verifyOrderFill(pos.symbol, pos.binanceExitOrderId);
+                    if (verifiedExit.status === 'FILLED' && verifiedExit.executedQty > 0) {
+                      const limitAvg = verifiedExit.cummulativeQuoteQty / verifiedExit.executedQty;
+                      const closedRes = platformStore.closeLiveBinanceTrade({
+                        positionId: pos.id,
+                        exitPrice: limitAvg,
+                        proceedsUsd: verifiedExit.cummulativeQuoteQty,
+                        sellCommissionUsd: 0,
+                        binanceSellOrderId: pos.binanceExitOrderId,
+                        status: 'closed_tp3',
+                      });
+                      const closedPos = closedRes.portfolio.positions.find((p) => p.id === pos.id);
+                      this.emitPaperUpdate();
+                      if (closedPos) await this.recordUnifiedSpotTradeClosed(closedPos);
+                      continue;
+                    }
+                    await binanceSpotTrader.cancelOrder(pos.symbol, pos.binanceExitOrderId);
+                    platformStore.setLiveBinanceExitOrder(pos.id, { status: 'CANCELED' });
+                  }
+                  if (pos.binanceSlOrderId) {
+                    await binanceSpotTrader.cancelOrder(pos.symbol, pos.binanceSlOrderId);
+                  }
+                }
+
+                const sellRes = await binanceSpotTrader.placeSpotMarketSell(
+                  pos.symbol,
+                  pos.baseAsset,
+                  pos.remainingQty
+                );
+                if (sellRes.ok) {
+                  const closedRes = platformStore.closeLiveBinanceTrade({
+                    positionId: pos.id,
+                    exitPrice: sellRes.avgPrice || livePrice,
+                    proceedsUsd: sellRes.cummulativeQuoteQty || pos.remainingQty * livePrice,
+                    sellCommissionUsd: sellRes.commissionUsd,
+                    binanceSellOrderId: sellRes.orderId || '',
+                    status: 'closed_manual',
+                  });
+                  const closedPos = closedRes.portfolio.positions.find((p) => p.id === pos.id);
+                  platformStore.addAuditLog({
+                    actorUserId: 'system-auto',
+                    actorUsername: 'stagnant-capital-rotator',
+                    action: 'live_binance.stagnant_rotation',
+                    targetType: 'paper_position',
+                    targetId: pos.id,
+                    summary: decision.reasonEn,
+                    details: {
+                      symbol: pos.symbol,
+                      heldMinutes: decision.heldMinutes,
+                      currentNetPct: decision.currentNetPct,
+                    },
+                    ipHash: 'system',
+                  });
+                  this.emitPaperUpdate();
+                  if (closedPos) {
+                    await this.recordUnifiedSpotTradeClosed(closedPos);
+                  }
+                }
+              } finally {
+                liveCloseInFlight.delete(pos.id);
+              }
+            } else {
+              const closedRes = platformStore.closePaperTrade(pos.id, livePrice);
+              if (closedRes.ok) {
+                const closedPos = closedRes.portfolio.positions.find((p) => p.id === pos.id);
+                platformStore.addAuditLog({
+                  actorUserId: 'system-auto',
+                  actorUsername: 'stagnant-capital-rotator',
+                  action: 'paper_trade.stagnant_rotation',
+                  targetType: 'paper_position',
+                  targetId: pos.id,
+                  summary: decision.reasonEn,
+                  details: {
+                    symbol: pos.symbol,
+                    heldMinutes: decision.heldMinutes,
+                    currentNetPct: decision.currentNetPct,
+                  },
+                  ipHash: 'system',
+                });
+                this.emitPaperUpdate();
+                if (closedPos) {
+                  await this.recordUnifiedSpotTradeClosed(closedPos);
+                }
+              }
+            }
           }
         }
       }

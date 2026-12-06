@@ -22,12 +22,20 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   executionMode: 'paper',
   maxSingleOrderUsd: 250,
   dailyLossLimitUsd: 50,
+  dailyProfitTargetUsd: 0,
+  maxConsecutiveLosses: 2,
+  stagnantExitMinutes: 45,
+  makerEntryChaseEnabled: false,
+  dynamicSizingEnabled: false,
+  prioritizeVerifiedSignals: true,
+  enforceTargetProfitForSignals: true,
+  earlyMomentumEntryEnabled: true,
   autoStrategyMode: 'smart_confluence',
-  minEntryScore: 72,
+  minEntryScore: 64,
   feePct: 0.1,
   maxOpenPositions: 1,
   autoEnterPreBreakout: false,
-  trailingStopEnabled: true,
+  trailingStopEnabled: false,
   respectBtcGuard: true,
   useAdaptiveTargets: true,
   lossCooldownMinutes: 15,
@@ -44,6 +52,9 @@ export const DEFAULT_PAPER_CONFIG: PaperPortfolioConfig = {
   smartDcaTriggerPct: 5,
   smartDcaMaxAdds: 1,
   preExecOrderbookGuardEnabled: true,
+  trendPullbackScalperEnabled: false,
+  trendPullbackTargetPct: 1,
+  ladderEnabled: true,
 };
 
 export function createInitialPaperPortfolio(
@@ -79,6 +90,7 @@ export interface OpenPaperTradeInput {
   tp1: number;
   tp2: number;
   tp3: number;
+  orderSizeUsdOverride?: number;
   nowMs?: number;
 }
 
@@ -130,10 +142,15 @@ export function openPaperPosition(
   }
 
   const configuredNotional = Number(portfolio.config.positionSizeUsd);
-  const targetNotional = portfolio.config.autoTradingEnabled &&
-    Number.isFinite(configuredNotional) && configuredNotional >= 10
-    ? configuredNotional
-    : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
+  const overrideNotional = Number(input.orderSizeUsdOverride);
+  const targetNotional =
+    Number.isFinite(overrideNotional) && overrideNotional >= 10
+      ? overrideNotional
+      : portfolio.config.autoTradingEnabled &&
+          Number.isFinite(configuredNotional) &&
+          configuredNotional >= 10
+        ? configuredNotional
+        : (portfolio.config.startingBalanceUsd * portfolio.config.positionSizePct) / 100;
   const feeRate = portfolio.config.feePct / 100;
   const affordableNotional = portfolio.cashBalanceUsd / (1 + feeRate);
   const notionalUsd = Number(Math.min(targetNotional, affordableNotional).toFixed(2));
@@ -172,6 +189,12 @@ export function openPaperPosition(
     netPnlPct: Number(((-entryFeeUsd + (input.entryPrice - entryFillPrice) * initialQty) / notionalUsd * 100).toFixed(2)),
     feesPaidUsd: entryFeeUsd,
     status: 'open',
+    ladderEnabled:
+      input.stageAtEntry.toUpperCase().includes('TREND_PULLBACK')
+        ? portfolio.config.ladderEnabled !== false
+        : undefined,
+    timeStopMinutes:
+      input.stageAtEntry.toUpperCase().includes('TREND_PULLBACK') ? 45 : undefined,
     openedAt: nowMs,
     updatedAt: nowMs,
   };
@@ -264,13 +287,14 @@ export function evaluatePaperPortfolioTick(
           localChanged = true;
         }
       }
+      if (live > (next.peakProfitPrice || 0)) {
+        next.peakProfitPrice = live;
+        localChanged = true;
+      }
       if (portfolio.config.trailingTakeProfitEnabled) {
         if (live >= next.tp1 && !next.trailingTpArmed) {
           next.trailingTpArmed = true;
           next.peakProfitPrice = Math.max(next.peakProfitPrice || 0, live);
-          localChanged = true;
-        } else if (next.trailingTpArmed && live > (next.peakProfitPrice || 0)) {
-          next.peakProfitPrice = live;
           localChanged = true;
         }
       }
@@ -313,11 +337,59 @@ export function evaluatePaperPortfolioTick(
       }
     }
 
+    if (live > (next.peakProfitPrice || 0)) {
+      next.peakProfitPrice = live;
+      localChanged = true;
+    }
+
+    const isTrendPullback = next.stageAtEntry.toUpperCase().includes('TREND_PULLBACK');
+    const ladderActiveForPos = isTrendPullback && (next.ladderEnabled ?? portfolio.config.ladderEnabled !== false);
+    const timeStopMins = isTrendPullback ? next.timeStopMinutes ?? 45 : 0;
+
+    // 45-minute time-stop for Trend Pullback Scalper if < half target reached
+    if (timeStopMins > 0 && nowMs - next.openedAt >= timeStopMins * 60_000 && next.remainingQty > 0) {
+      const halfTarget = next.entryPrice + (next.tp1 - next.entryPrice) * 0.5;
+      const peakSeen = Math.max(live, next.peakProfitPrice || 0);
+      if (peakSeen < halfTarget && !next.tp1Hit) {
+        const tsFillPrice = live * (1 - PAPER_SLIPPAGE_RATE);
+        const proceeds = next.remainingQty * tsFillPrice;
+        const exitFee = proceeds * feeRate;
+        const netDelta = (tsFillPrice - next.entryPrice) * next.remainingQty - exitFee;
+        cash += proceeds - exitFee;
+        next.realizedPnlUsd = Number((next.realizedPnlUsd + netDelta).toFixed(4));
+        next.feesPaidUsd = Number((next.feesPaidUsd + exitFee).toFixed(4));
+        next.remainingQty = 0;
+        next.unrealizedPnlUsd = 0;
+        next.netPnlUsd = next.realizedPnlUsd;
+        next.netPnlPct = Number(((next.netPnlUsd / next.initialNotionalUsd) * 100).toFixed(2));
+        next.status = next.netPnlUsd >= 0 ? 'closed_breakeven' : 'closed_manual';
+        next.closedAt = nowMs;
+        next.updatedAt = nowMs;
+        changed = true;
+        return next;
+      }
+    }
+
+    // Profit ladder ratchet at >= 50% of TP1 for Trend Pullback Scalper
+    if (ladderActiveForPos && !next.tp1Hit && next.currentStopLoss > 0) {
+      const halfTarget = next.entryPrice + (next.tp1 - next.entryPrice) * 0.5;
+      if (live >= halfTarget) {
+        const beStop = Number(
+          ((next.entryPrice * (1 + feeRate + 0.0005)) / Math.max(1e-9, 1 - feeRate)).toFixed(8)
+        );
+        if (beStop > next.currentStopLoss) {
+          next.currentStopLoss = beStop;
+          localChanged = true;
+        }
+      }
+    }
+
     // Optional Trailing Take-Profit for auto-managed paper trades: let winners run above TP1 until pullback
     const isFullTargetClose =
-      next.stageAtEntry.startsWith('AUTO:') ||
-      next.stageAtEntry.startsWith('INTEL_ROTATION') ||
-      Boolean(portfolio.config.intelligentRotationEnabled);
+      !ladderActiveForPos &&
+      (next.stageAtEntry.startsWith('AUTO:') ||
+        next.stageAtEntry.startsWith('INTEL_ROTATION') ||
+        Boolean(portfolio.config.intelligentRotationEnabled));
     if (isFullTargetClose && portfolio.config.trailingTakeProfitEnabled && next.remainingQty > 0) {
       const pullbackPct = Math.max(0.2, Math.min(3, Number(portfolio.config.trailingTakeProfitPullbackPct) || 0.45));
       if (live >= next.tp1 && !next.trailingTpArmed) {
@@ -534,6 +606,13 @@ function classifyStrategyFromStage(stageAtEntry: string): {
   labelEn: string;
 } {
   const upper = (stageAtEntry || '').toUpperCase();
+  if (upper.includes('TREND_PULLBACK') || upper.includes('TRENDPULLBACK')) {
+    return {
+      strategyKey: 'trendPullbackScalper',
+      labelAr: 'سكالبينغ التراجع مع الاتجاه',
+      labelEn: 'Trend Pullback Scalper',
+    };
+  }
   if (upper.includes('PREEXPLOSION') || upper.includes('PRE_EXPLOSION') || upper.includes('PREBREAKOUT')) {
     return {
       strategyKey: 'preExplosion',
