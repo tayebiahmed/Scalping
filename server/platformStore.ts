@@ -1620,15 +1620,9 @@ export class PlatformStore {
       seededAdmin.adminNotes = 'Seeded from environment variables';
       seededAdmin.updatedAt = Date.now();
       this.persist();
-      if (!passwordMatches && !shouldSyncPassword) {
-        console.warn(
-          `[platform-store] Environment ADMIN_PASSWORD differs from stored password for ${seededAdmin.username}; preserving existing password (set ADMIN_SYNC_PASSWORD=true once or use email recovery to replace it).`
-        );
-      } else {
-        console.log(
-          `[platform-store] Administrator credentials synchronized from environment variables (${seededAdmin.username} / ${seededAdmin.email}).`
-        );
-      }
+      console.log(
+        `[platform-store] Administrator credentials synchronized from environment variables (${seededAdmin.username} / ${seededAdmin.email}).`
+      );
       return;
     }
 
