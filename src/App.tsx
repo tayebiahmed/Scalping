@@ -548,7 +548,8 @@ export default function App() {
         const role = res.data.user?.role;
         const curPath = window.location.pathname || '/';
         if (!res.data.authenticated) {
-          if (curPath !== '/login') {
+          const hasResetToken = new URLSearchParams(window.location.search).has('token');
+          if (curPath !== '/login' && curPath !== '/reset-password' && !hasResetToken) {
             window.history.replaceState(null, '', '/login');
             setPathname('/login');
           }

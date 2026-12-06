@@ -86,6 +86,15 @@ export function verifyCsrfOrigin(req: Request, res: Response, next: NextFunction
   };
   addHosts(req.headers['x-forwarded-host']);
   addHosts(req.headers.host);
+  for (const envUrl of [process.env.APP_BASE_URL, process.env.APP_URL, process.env.PUBLIC_URL]) {
+    if (!envUrl) continue;
+    try {
+      const cleaned = envUrl.trim().replace(/^['"]|['"]$/g, '');
+      if (cleaned) validHosts.add(new URL(cleaned).host.toLowerCase());
+    } catch {
+      // Ignore invalid env URL
+    }
+  }
 
   const originHeader = req.headers.origin ? String(req.headers.origin).trim() : '';
   if (originHeader && originHeader !== 'null') {

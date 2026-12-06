@@ -908,6 +908,7 @@ export class PlatformStore {
   private databaseEnabled: boolean = Boolean(platformDatabase);
   private persistenceQueue: Promise<void> = Promise.resolve();
   private persistenceError: Error | null = null;
+  private localResetTokens = new Map<string, { userId: string; expiresAt: number }>();
 
   constructor(filePath = DEFAULT_PLATFORM_DB) {
     this.filePath = filePath;
@@ -1345,20 +1346,43 @@ export class PlatformStore {
   }
 
   async initialize(): Promise<void> {
+    const isStrictProduction =
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_JSON_FALLBACK !== 'true';
+
     if (platformDatabaseConfigError) {
       if (platformDatabaseConfigured) {
-        throw new Error('[platform-store] PostgreSQL is configured but its connection settings are invalid; refusing local JSON fallback.');
+        console.error(
+          `[platform-store] PostgreSQL configuration error: ${platformDatabaseConfigError}`
+        );
+        if (isStrictProduction) {
+          throw new Error(
+            `[platform-store] PostgreSQL is configured but its connection settings are invalid (${platformDatabaseConfigError}); refusing local JSON fallback.`
+          );
+        }
+        console.warn(
+          '[platform-store] Falling back to local JSON storage in non-production runtime because PostgreSQL configuration is invalid.'
+        );
       }
       this.databaseEnabled = false;
+      this.persistenceError = null;
       this.ensureEnvAdminSeeded();
       return;
     }
 
     if (!platformDatabase) {
       if (platformDatabaseConfigured) {
-        throw new Error('[platform-store] PostgreSQL is configured but no database pool could be created; refusing local JSON fallback.');
+        if (isStrictProduction) {
+          throw new Error(
+            '[platform-store] PostgreSQL is configured but no database pool could be created; refusing local JSON fallback.'
+          );
+        }
+        console.warn(
+          '[platform-store] Falling back to local JSON storage in non-production runtime because no PostgreSQL pool could be created.'
+        );
       }
       this.databaseEnabled = false;
+      this.persistenceError = null;
       this.ensureEnvAdminSeeded();
       return;
     }
@@ -1401,7 +1425,7 @@ export class PlatformStore {
       await this.flushPersistence();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (platformDatabaseConfigured) {
+      if (platformDatabaseConfigured && isStrictProduction) {
         // Never authenticate against ephemeral local JSON when production PostgreSQL is configured.
         // This prevents a database outage from silently creating a second, disconnected admin store.
         console.error('[platform-store] Configured PostgreSQL is unavailable; startup must fail closed.');
@@ -1514,6 +1538,11 @@ export class PlatformStore {
       const usernameMatches = !envUser || seededAdmin.username.toLowerCase() === resolvedUsername;
       const passwordMatches = verifyPassword(envPass, seededAdmin.passwordHash);
       const isActive = seededAdmin.status === 'active';
+      const forceSync = ['true', '1', 'yes'].includes(
+        strip(process.env.ADMIN_SYNC_PASSWORD || process.env.ADMIN_FORCE_PASSWORD_SYNC).toLowerCase()
+      );
+      const shouldSyncPassword =
+        !passwordMatches && (forceSync || seededAdmin.lastLoginAt === null);
 
       if (emailMatches && usernameMatches && passwordMatches && isActive) {
         if (seededAdmin.adminNotes !== 'Seeded from environment variables') {
@@ -1525,8 +1554,10 @@ export class PlatformStore {
 
       seededAdmin.email = resolvedEmail;
       if (envUser) seededAdmin.username = resolvedUsername;
-      // Never replace an existing administrator password during startup or deployment.
-      // Password changes must use the explicit, verified recovery flow.
+      if (shouldSyncPassword) {
+        seededAdmin.passwordHash = hashPassword(envPass);
+        this.state.sessions = this.state.sessions.filter((s) => s.userId !== seededAdmin.id);
+      }
       seededAdmin.status = 'active';
       seededAdmin.adminNotes = 'Seeded from environment variables';
       seededAdmin.updatedAt = Date.now();
@@ -1566,12 +1597,26 @@ export class PlatformStore {
   }
 
   async createAdminPasswordReset(emailInput: string): Promise<{ userId: string; rawToken: string } | null> {
-    if (!platformDatabase || !this.databaseEnabled) return null;
     const email = emailInput.trim().toLowerCase();
     const admin = this.state.users.find((u) => u.role === 'admin' && u.status === 'active' && u.email.toLowerCase() === email);
     if (!admin) return null;
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashTokenSha256(rawToken);
+
+    if (!platformDatabase || !this.databaseEnabled) {
+      const now = Date.now();
+      for (const [k, rec] of this.localResetTokens.entries()) {
+        if (rec.expiresAt <= now || rec.userId === admin.id) {
+          this.localResetTokens.delete(k);
+        }
+      }
+      this.localResetTokens.set(tokenHash, {
+        userId: admin.id,
+        expiresAt: now + 20 * 60_000,
+      });
+      return { userId: admin.id, rawToken };
+    }
+
     await platformDatabase.query('DELETE FROM cryptoscanner_password_reset_tokens WHERE expires_at <= NOW() OR used_at IS NOT NULL');
     await platformDatabase.query(
       'DELETE FROM cryptoscanner_password_reset_tokens WHERE user_id = $1 AND used_at IS NULL',
@@ -1585,12 +1630,34 @@ export class PlatformStore {
   }
 
   async completeAdminPasswordReset(rawToken: string, newPassword: string): Promise<boolean> {
-    if (!platformDatabase || !this.databaseEnabled || rawToken.length < 32 || newPassword.length < 10) return false;
+    if (rawToken.length < 32 || newPassword.length < 8) return false;
+    const tokenHash = hashTokenSha256(rawToken);
+
+    if (!platformDatabase || !this.databaseEnabled) {
+      const now = Date.now();
+      const rec = this.localResetTokens.get(tokenHash);
+      if (!rec || rec.expiresAt <= now) {
+        if (rec) this.localResetTokens.delete(tokenHash);
+        return false;
+      }
+      const admin = this.state.users.find((u) => u.id === rec.userId && u.role === 'admin' && u.status === 'active');
+      if (!admin) return false;
+      admin.passwordHash = hashPassword(newPassword);
+      admin.updatedAt = now;
+      this.state.sessions = this.state.sessions.filter((s) => s.userId !== rec.userId);
+      for (const [k, entry] of this.localResetTokens.entries()) {
+        if (entry.userId === rec.userId || entry.expiresAt <= now) {
+          this.localResetTokens.delete(k);
+        }
+      }
+      this.persist();
+      return true;
+    }
+
     const client = await platformDatabase.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1)', [731904222]);
-      const tokenHash = hashTokenSha256(rawToken);
       const tokenResult = await client.query<{ user_id: string }>(
         'SELECT user_id FROM cryptoscanner_password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW() FOR UPDATE',
         [tokenHash]

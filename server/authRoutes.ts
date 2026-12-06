@@ -1,11 +1,70 @@
-import express from 'express';
+import express, { type Request } from 'express';
 import {
   clearSessionCookie,
   createAuthMiddlewares,
+  isHttpsRequest,
   setSessionCookie,
   type AuthenticatedRequest,
 } from './authMiddleware.ts';
 import { PlatformStore, platformStore } from './platformStore.ts';
+
+function stripQuotes(val?: string | null): string {
+  if (!val) return '';
+  let s = val.trim();
+  while (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+export function resolvePublicBaseUrl(req: Request): string | null {
+  const candidates = [
+    process.env.APP_BASE_URL,
+    process.env.APP_URL,
+    process.env.PUBLIC_URL,
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    process.env.RAILWAY_PUBLIC_DOMAIN,
+  ];
+
+  for (const raw of candidates) {
+    const cleaned = stripQuotes(raw);
+    if (!cleaned) continue;
+    const withScheme = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    try {
+      const parsed = new URL(withScheme);
+      if (parsed.hostname) return parsed.origin;
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  // Fallback safely to validated proxy/host headers when APP_BASE_URL isn't explicitly set
+  const rawHostHeader = String(
+    req.headers['x-forwarded-host'] || req.headers.host || ''
+  )
+    .split(',')[0]
+    .trim();
+
+  if (
+    rawHostHeader &&
+    rawHostHeader.length <= 253 &&
+    /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHostHeader)
+  ) {
+    const proto = isHttpsRequest(req) ? 'https' : 'http';
+    try {
+      return new URL(`${proto}://${rawHostHeader}`).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
 
 export function createAuthRouter(store: PlatformStore = platformStore) {
   const router = express.Router();
@@ -40,59 +99,88 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
   });
 
   router.post('/forgot-password', mw.rateLimitAuth, async (req, res) => {
-    const generic = { ok: true, message: 'If an administrator account matches that email, a recovery link will be sent.' };
+    const generic = {
+      ok: true,
+      message: 'If an administrator account matches that email, a recovery link will be sent.',
+    };
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.json(generic); return;
+      res.json(generic);
+      return;
     }
     try {
       const reset = await store.createAdminPasswordReset(email);
-      const apiKey = process.env.RESEND_API_KEY;
-      const from = process.env.AUTH_EMAIL_FROM;
-      const baseUrl = process.env.APP_BASE_URL;
+      const apiKey = stripQuotes(process.env.RESEND_API_KEY);
+      const from = stripQuotes(process.env.AUTH_EMAIL_FROM);
+      const baseUrl = resolvePublicBaseUrl(req);
       if (reset && apiKey && from && baseUrl) {
         const link = new URL('/reset-password', baseUrl);
         link.searchParams.set('token', reset.rawToken);
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
           body: JSON.stringify({
-            from, to: email, subject: 'ScalpingDZ — Password recovery',
-            html: `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`
-          })
+            from,
+            to: email,
+            subject: 'ScalpingDZ — Password recovery',
+            html: `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`,
+          }),
         });
-        if (!response.ok) console.error('[auth] Password recovery email provider rejected the request:', response.status);
+        if (!response.ok) {
+          const detail = await response.text().catch(() => '');
+          console.error(
+            `[auth] Password recovery email provider rejected the request (HTTP ${response.status}): ${detail.slice(0, 200)}`
+          );
+        }
       } else if (reset) {
-        console.warn('[auth] Password recovery email is not configured; required environment variables are missing.');
+        console.warn(
+          `[auth] Password recovery email is not configured (hasKey=${Boolean(apiKey)}, hasFrom=${Boolean(from)}, hasBaseUrl=${Boolean(baseUrl)}).`
+        );
       }
     } catch (error) {
-      console.error('[auth] Password recovery request failed:', error instanceof Error ? error.message : 'unknown error');
+      console.error(
+        '[auth] Password recovery request failed:',
+        error instanceof Error ? error.message : 'unknown error'
+      );
     }
     res.json(generic);
   });
 
   router.post('/reset-password', mw.rateLimitAuth, async (req, res) => {
-    const token = String(req.body?.token || '');
+    const token = String(req.body?.token || '').trim();
     const password = String(req.body?.password || '');
-    if (password.length < 10 || password.length > 200) {
-      res.status(400).json({ ok: false, error: 'Password must be at least 10 characters.' }); return;
+    if (password.length < 8 || password.length > 200) {
+      res.status(400).json({ ok: false, error: 'Password must be at least 8 characters.' });
+      return;
     }
     try {
       const changed = await store.completeAdminPasswordReset(token, password);
       if (!changed) {
-        res.status(400).json({ ok: false, error: 'This recovery link is invalid, expired, or already used.' }); return;
+        res.status(400).json({
+          ok: false,
+          error: 'This recovery link is invalid, expired, or already used.',
+        });
+        return;
       }
       clearSessionCookie(req, res);
       res.json({ ok: true });
     } catch (error) {
-      console.error('[auth] Password reset failed:', error instanceof Error ? error.message : 'unknown error');
+      console.error(
+        '[auth] Password reset failed:',
+        error instanceof Error ? error.message : 'unknown error'
+      );
       res.status(503).json({ ok: false, error: 'Password recovery is temporarily unavailable.' });
     }
   });
 
   // Private Admin / Member Login (generic invalid credentials message, no public signup)
   router.post('/login', mw.rateLimitAuth, (req: AuthenticatedRequest, res) => {
-    const identifier = String(req.body?.identifier || req.body?.username || req.body?.email || '');
+    const identifier = String(
+      req.body?.identifier || req.body?.username || req.body?.email || ''
+    );
     const password = String(req.body?.password || '');
 
     if (!identifier.trim() || !password) {
@@ -105,7 +193,9 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
 
     const auth = store.authenticateUser(identifier, password);
     if (!auth.ok) {
-      console.warn(`[auth] Login failed for identifier "${identifier.trim().slice(0, 40)}" (reason: ${auth.reason})`);
+      console.warn(
+        `[auth] Login failed for identifier "${identifier.trim().slice(0, 40)}" (reason: ${auth.reason})`
+      );
       store.addAuditLog({
         actorUserId: null,
         actorUsername: identifier.trim().slice(0, 40) || 'unknown',
@@ -150,7 +240,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
   });
 
   // Isolated Demo session entry (when enabled by Admin)
-  router.post('/demo-login', mw.rateLimitAuth, (req: AuthenticatedRequest, res) => {
+  router.post('/demo-login', mw.rateLimitAuth, (_req: AuthenticatedRequest, res) => {
     const demoCfg = store.getDemoConfig();
     if (!demoCfg.enabled) {
       res.status(403).json({
@@ -161,7 +251,7 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
 
     const { rawToken } = store.createSession('usr-demo-guest', 'demo', 6 * 3_600_000);
-    setSessionCookie(req, res, rawToken, 6 * 3600);
+    setSessionCookie(_req, res, rawToken, 6 * 3600);
 
     res.json({
       ok: true,
@@ -204,6 +294,10 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     }
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  router.use((_req, res) => {
+    res.status(404).json({ ok: false, error: 'Auth endpoint not found' });
   });
 
   return router;
