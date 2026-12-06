@@ -3804,8 +3804,9 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ ok: false, error: 'API route not found' });
 });
 
-// Vite dev middleware or static production assets
-async function bootstrap() {
+let initPromise: Promise<void> | null = null;
+
+async function initializeStoresOnly(): Promise<void> {
   await platformStore.initialize();
   await trainingCollector.initDatabase();
 
@@ -3826,9 +3827,28 @@ async function bootstrap() {
     }
   };
   syncTrainingCollectorSafely();
-  scannerRunner.onScanComplete(syncTrainingCollectorSafely);
-  scannerRunner.onOutcomesUpdate(syncTrainingCollectorSafely);
-  scannerRunner.onPaperUpdate(syncTrainingCollectorSafely);
+  if (!process.env.VERCEL) {
+    scannerRunner.onScanComplete(syncTrainingCollectorSafely);
+    scannerRunner.onOutcomesUpdate(syncTrainingCollectorSafely);
+    scannerRunner.onPaperUpdate(syncTrainingCollectorSafely);
+  }
+}
+
+export async function ensureServerReady(): Promise<void> {
+  if (!initPromise) {
+    initPromise = initializeStoresOnly().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  await initPromise;
+}
+
+export { app };
+
+// Vite dev middleware or static production assets
+async function bootstrap() {
+  await ensureServerReady();
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
 
@@ -3892,7 +3912,9 @@ process.on('unhandledRejection', (reason) => {
   console.error('[server] Unhandled promise rejection:', reason);
 });
 
-bootstrap().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  bootstrap().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

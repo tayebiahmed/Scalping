@@ -31,11 +31,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const localizeAuthError = (raw: string | undefined, status: number): string => {
-    if (!isAr) return raw || 'Invalid username/email or password.';
+    const lower = (raw || '').toLowerCase();
+    if (!isAr) {
+      if (status === 404 || lower.startsWith('html response')) {
+        return 'Server API endpoint (/api) is unreachable on this host.';
+      }
+      return raw || 'Invalid username/email or password.';
+    }
     if (status === 429) return 'محاولات دخول متكررة؛ انتظر بضع دقائق ثم أعد المحاولة.';
-    if (raw?.toLowerCase().includes('expired')) return 'انتهت صلاحية العضوية؛ تواصل مع مدير المنصة.';
-    if (raw?.toLowerCase().includes('inactive')) return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
-    if (status === 401 || raw?.toLowerCase().includes('invalid')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+    if (status === 404 || lower.startsWith('html response')) {
+      return 'نقطة الاتصال بالخادم (/api) غير متاحة؛ تأكد من نشر الخادم الخلفي.';
+    }
+    if (status === 503) return 'تعذر الاتصال بقاعدة البيانات مؤقتاً؛ حاول مرة أخرى بعد قليل.';
+    if (status === 403 && lower.includes('csrf')) return 'تم رفض الطلب بسبب عدم تطابق النطاق (CSRF).';
+    if (lower.includes('expired')) return 'انتهت صلاحية العضوية؛ تواصل مع مدير المنصة.';
+    if (lower.includes('inactive')) return 'الحساب غير نشط حالياً؛ تواصل مع مدير المنصة.';
+    if (status === 401 || lower.includes('invalid')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
     return raw || 'تعذر تسجيل الدخول؛ تحقق من البيانات.';
   };
 

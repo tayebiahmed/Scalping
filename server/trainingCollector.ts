@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   DEFAULT_PAPER_CONFIG,
@@ -31,11 +32,9 @@ import type {
 } from '../src/engine/platformTypes.ts';
 import { platformDatabase } from './platformDatabase.ts';
 
-const DEFAULT_TRAINING_STORE_FILE = path.resolve(
-  process.cwd(),
-  'data',
-  'training-store.json'
-);
+const DEFAULT_TRAINING_STORE_FILE = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'cryptoscanner-data', 'training-store.json')
+  : path.resolve(process.cwd(), 'data', 'training-store.json');
 
 const TRAINING_DB_TABLE = 'cryptoscanner_training_state';
 const MAX_STORED_TRAINING_RECORDS = 5000;

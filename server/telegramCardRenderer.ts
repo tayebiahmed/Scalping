@@ -1,4 +1,4 @@
-import { Resvg } from '@resvg/resvg-js';
+import { createRequire } from 'module';
 import { calculateBollingerSeries, emaSeries } from '../src/engine/indicators.ts';
 import type {
   Candle,
@@ -903,6 +903,8 @@ export function renderTelegramSignalCardPng(
   payload: TelegramAlertPayload,
   format?: Partial<TelegramMessageFormatSettings>
 ): Buffer {
+  const require = createRequire(import.meta.url);
+  const { Resvg } = require('@resvg/resvg-js') as typeof import('@resvg/resvg-js');
   const svg = renderTelegramSignalCardSvg(payload, format);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: 1200 },

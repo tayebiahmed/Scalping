@@ -79,7 +79,7 @@ describe('Admin Login Sync & Password Recovery Flow', () => {
 
     let capturedResetLink = '';
     const originalFetch = globalThis.fetch;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === 'https://api.resend.com/emails') {
         const parsed = JSON.parse(String(init?.body || '{}')) as { html?: string };
@@ -93,17 +93,21 @@ describe('Admin Login Sync & Password Recovery Flow', () => {
       return originalFetch(input, init);
     });
 
-    const forgotRes = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Forwarded-Proto': 'https',
-        'X-Forwarded-Host': 'scalping.enzonic.dev',
-      },
-      body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
-    });
-    expect(forgotRes.status).toBe(200);
-    expect(capturedResetLink).toContain('https://scalping.enzonic.dev/reset-password?token=');
+    try {
+      const forgotRes = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'scalping.enzonic.dev',
+        },
+        body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
+      });
+      expect(forgotRes.status).toBe(200);
+      expect(capturedResetLink).toContain('https://scalping.enzonic.dev/reset-password?token=');
+    } finally {
+      fetchSpy.mockRestore();
+    }
 
     const token = new URL(capturedResetLink).searchParams.get('token')!;
     expect(token.length).toBeGreaterThanOrEqual(32);
@@ -162,8 +166,79 @@ describe('Admin Login Sync & Password Recovery Flow', () => {
       await s3.initialize();
       expect(s3.authenticateUser('owner@test.dev', 'NewDeployPassword1!').ok).toBe(true);
       expect(s3.authenticateUser('owner@test.dev', 'DifferentPassword2!').ok).toBe(false);
+
+      // Setting ADMIN_SYNC_PASSWORD=true explicitly syncs ADMIN_PASSWORD for an existing logged-in admin
+      process.env.ADMIN_SYNC_PASSWORD = 'true';
+      const s4 = new PlatformStore(dbPath);
+      await s4.initialize();
+      expect(s4.authenticateUser('owner@test.dev', 'DifferentPassword2!').ok).toBe(true);
+      expect(s4.authenticateUser('owner@test.dev', 'NewDeployPassword1!').ok).toBe(false);
     } finally {
+      delete process.env.ADMIN_SYNC_PASSWORD;
       fs.rmSync(subDir, { recursive: true, force: true });
     }
   });
+
+  it('automatically falls back to onboarding@resend.dev when AUTH_EMAIL_FROM is a gmail.com address or rejected with 403', async () => {
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.ADMIN_EMAIL = 'admin@scalping.enzonic.dev';
+
+    const sentFroms: string[] = [];
+    const originalFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.resend.com/emails') {
+        const parsed = JSON.parse(String(init?.body || '{}')) as { from?: string };
+        sentFroms.push(String(parsed.from || ''));
+        if (parsed.from?.includes('unverified.example')) {
+          return new Response(JSON.stringify({ message: 'domain not verified' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ id: 'email-fallback' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    });
+
+    try {
+      // Case 1: gmail.com configured in AUTH_EMAIL_FROM -> skips gmail.com and sends via onboarding@resend.dev directly
+      process.env.AUTH_EMAIL_FROM = 'owner@gmail.com';
+      const res1 = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'scalping.enzonic.dev',
+        },
+        body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
+      });
+      expect(res1.status).toBe(200);
+      expect(sentFroms).toEqual(['ScalpingDZ <onboarding@resend.dev>']);
+
+      // Case 2: unverified custom domain gets 403 -> retries via onboarding@resend.dev
+      sentFroms.length = 0;
+      process.env.AUTH_EMAIL_FROM = 'ScalpingDZ <no-reply@unverified.example>';
+      const res2 = await originalFetch(`${baseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-Proto': 'https',
+          'X-Forwarded-Host': 'scalping.enzonic.dev',
+        },
+        body: JSON.stringify({ email: 'admin@scalping.enzonic.dev' }),
+      });
+      expect(res2.status).toBe(200);
+      expect(sentFroms).toEqual([
+        'ScalpingDZ <no-reply@unverified.example>',
+        'ScalpingDZ <onboarding@resend.dev>',
+      ]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
+

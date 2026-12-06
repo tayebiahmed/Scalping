@@ -66,6 +66,93 @@ export function resolvePublicBaseUrl(req: Request): string | null {
   return null;
 }
 
+const RESEND_SANDBOX_FROM = 'ScalpingDZ <onboarding@resend.dev>';
+
+const UNVERIFIED_CONSUMER_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.co.uk',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'msn.com',
+  'icloud.com',
+  'me.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com',
+  'yandex.com',
+  'mail.ru',
+]);
+
+function extractEmailDomain(fromHeader: string): string {
+  const match = fromHeader.match(/<([^>]+)>/);
+  const address = (match ? match[1] : fromHeader).trim().toLowerCase();
+  const atIdx = address.lastIndexOf('@');
+  return atIdx >= 0 ? address.slice(atIdx + 1).trim() : '';
+}
+
+async function sendRecoveryEmailWithResend(params: {
+  apiKey: string;
+  configuredFrom: string;
+  to: string;
+  html: string;
+}): Promise<{ ok: boolean; fromUsed: string; status?: number; detail?: string }> {
+  const domain = extractEmailDomain(params.configuredFrom);
+  const isConsumerDomain = !domain || UNVERIFIED_CONSUMER_EMAIL_DOMAINS.has(domain);
+
+  const candidates = isConsumerDomain
+    ? [RESEND_SANDBOX_FROM]
+    : params.configuredFrom === RESEND_SANDBOX_FROM
+      ? [RESEND_SANDBOX_FROM]
+      : [params.configuredFrom, RESEND_SANDBOX_FROM];
+
+  if (params.configuredFrom && isConsumerDomain) {
+    console.warn(
+      `[auth] AUTH_EMAIL_FROM uses consumer webmail domain "${domain}" which Resend cannot verify; using "${RESEND_SANDBOX_FROM}" for delivery.`
+    );
+  }
+
+  let lastStatus = 0;
+  let lastDetail = '';
+
+  for (let i = 0; i < candidates.length; i++) {
+    const fromSender = candidates[i];
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromSender,
+        to: params.to,
+        subject: 'ScalpingDZ — Password recovery',
+        html: params.html,
+      }),
+    });
+
+    if (response.ok) {
+      return { ok: true, fromUsed: fromSender, status: response.status };
+    }
+
+    lastStatus = response.status;
+    lastDetail = await response.text().catch(() => '');
+    const canRetryFallback =
+      i + 1 < candidates.length && (response.status === 403 || response.status === 422);
+    if (canRetryFallback) {
+      console.warn(
+        `[auth] Resend rejected sender "${fromSender}" (HTTP ${response.status}); retrying with "${candidates[i + 1]}".`
+      );
+      continue;
+    }
+    return { ok: false, fromUsed: fromSender, status: lastStatus, detail: lastDetail };
+  }
+
+  return { ok: false, fromUsed: candidates[candidates.length - 1] || '', status: lastStatus, detail: lastDetail };
+}
+
 export function createAuthRouter(store: PlatformStore = platformStore) {
   const router = express.Router();
   const mw = createAuthMiddlewares(store);
@@ -111,33 +198,26 @@ export function createAuthRouter(store: PlatformStore = platformStore) {
     try {
       const reset = await store.createAdminPasswordReset(email);
       const apiKey = stripQuotes(process.env.RESEND_API_KEY);
-      const from = stripQuotes(process.env.AUTH_EMAIL_FROM);
+      const configuredFrom = stripQuotes(process.env.AUTH_EMAIL_FROM);
       const baseUrl = resolvePublicBaseUrl(req);
-      if (reset && apiKey && from && baseUrl) {
+      if (reset && apiKey && baseUrl) {
         const link = new URL('/reset-password', baseUrl);
         link.searchParams.set('token', reset.rawToken);
-        const response = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from,
-            to: email,
-            subject: 'ScalpingDZ — Password recovery',
-            html: `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`,
-          }),
+        const html = `<div style="font-family:Arial,sans-serif;background:#07111f;color:#e5edf7;padding:32px;border-radius:16px"><h2>ScalpingDZ</h2><p>وصلنا طلب لإعادة تعيين كلمة مرور المدير.</p><p><a href="${link.toString()}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#04110e;text-decoration:none;border-radius:8px;font-weight:bold">إعادة تعيين كلمة المرور</a></p><p>الرابط صالح لمدة 20 دقيقة ويُستخدم مرة واحدة فقط.</p><p>إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`;
+        const sendResult = await sendRecoveryEmailWithResend({
+          apiKey,
+          configuredFrom,
+          to: email,
+          html,
         });
-        if (!response.ok) {
-          const detail = await response.text().catch(() => '');
+        if (!sendResult.ok) {
           console.error(
-            `[auth] Password recovery email provider rejected the request (HTTP ${response.status}): ${detail.slice(0, 200)}`
+            `[auth] Password recovery email provider rejected the request (HTTP ${sendResult.status}): ${String(sendResult.detail || '').slice(0, 200)}`
           );
         }
       } else if (reset) {
         console.warn(
-          `[auth] Password recovery email is not configured (hasKey=${Boolean(apiKey)}, hasFrom=${Boolean(from)}, hasBaseUrl=${Boolean(baseUrl)}).`
+          `[auth] Password recovery email is not configured (hasKey=${Boolean(apiKey)}, hasFrom=${Boolean(configuredFrom)}, hasBaseUrl=${Boolean(baseUrl)}).`
         );
       }
     } catch (error) {

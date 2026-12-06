@@ -86,11 +86,21 @@ export function verifyCsrfOrigin(req: Request, res: Response, next: NextFunction
   };
   addHosts(req.headers['x-forwarded-host']);
   addHosts(req.headers.host);
-  for (const envUrl of [process.env.APP_BASE_URL, process.env.APP_URL, process.env.PUBLIC_URL]) {
+  for (const envUrl of [
+    process.env.APP_BASE_URL,
+    process.env.APP_URL,
+    process.env.PUBLIC_URL,
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+    process.env.RAILWAY_PUBLIC_DOMAIN,
+  ]) {
     if (!envUrl) continue;
     try {
       const cleaned = envUrl.trim().replace(/^['"]|['"]$/g, '');
-      if (cleaned) validHosts.add(new URL(cleaned).host.toLowerCase());
+      if (!cleaned) continue;
+      const withScheme = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+      validHosts.add(new URL(withScheme).host.toLowerCase());
     } catch {
       // Ignore invalid env URL
     }
