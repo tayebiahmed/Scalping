@@ -1,5 +1,6 @@
 import { buildAnalystReport } from './analyst.ts';
 import { getBacktestWarmupBars, getTimeframeDurationMs, runBacktest } from './backtest.ts';
+import { parseClosedKlineRows } from './candleData.ts';
 import { applyBtcGuardToPreExplosion, evaluateBtcRegimeGuard } from './btcGuard.ts';
 import { createDefaultSettings } from './defaultSettings.ts';
 import { calcIndicators } from './indicators.ts';
@@ -172,23 +173,7 @@ export async function fetchClosedKlinesClient(
 
   if (!Array.isArray(raw) || raw.length < 2) return [];
 
-  const now = Date.now();
-  const closedOnly: Candle[] = raw
-    .filter((k) => Number(k[6]) <= now)
-    .map((k) => ({
-      openTime: Number(k[0]),
-      o: Number(k[1]),
-      h: Number(k[2]),
-      l: Number(k[3]),
-      c: Number(k[4]),
-      v: Number(k[5]),
-      closeTime: Number(k[6]),
-      quoteVol: Number(k[7]),
-      tradesCount: Number(k[8]) || 0,
-      takerBuyVol: Number(k[9]) || 0,
-    }));
-
-  return closedOnly.length === raw.length ? closedOnly.slice(0, -1) : closedOnly;
+  return parseClosedKlineRows(raw, Date.now());
 }
 
 /**
