@@ -41,7 +41,7 @@ The current catalog's implementation status remains unchanged. "Implemented" is 
 
 These remain research-only until independently specified and tested.
 
-## 3. Additional research candidates added (36)
+## 3. Additional research candidates added (42)
 
 ### Trend and momentum
 1. Time-Series Momentum — distinguish persistence of one asset's own returns from the existing generic Momentum evaluator.
@@ -95,6 +95,17 @@ These are model families, not turnkey trading strategies. Each requires a docume
 
 These are context/data research families, not standalone technical entry signals. They require explicit source-quality, timestamp, latency, and coverage checks.
 
+### Intraday and scalping-specific research variants (6)
+
+37. Variable Moving Average Rules — a short-interval moving-average research family.
+38. Intraday Filter Rules — a family of technical filters requiring a distinct hypothesis.
+39. Intraday Support / Resistance Rules — overlapping breakout and reversal research.
+40. Intraday Momentum — short-horizon variant of the Momentum family.
+41. Intraday Reversal — short-horizon variant of Mean Reversion.
+42. One-Minute Chart Pattern Research — pattern-family research requiring reproducible definitions.
+
+These six additions are **research records**, not six independent or proven strategies. They are retained to make the scalping/intraday coverage visible in the library while preserving overlap warnings.
+
 ## 4. Deduplication and classification decisions
 
 - Donchian Breakout, Extended Turtle, and generic Breakout share a breakout family. Keep separate records only where the trigger/exit hypothesis differs and can be tested independently.
@@ -116,7 +127,7 @@ These are context/data research families, not standalone technical entry signals
 - Supporting components: unchanged.
 - Momentum Confirmation from PR #70 is separate and remains a research-only PR until merged and reviewed.
 
-The count of 57 is a catalog-record count, **not** a count of 57 independent trading strategies. Several records are overlapping variants, filters, model families, or contextual research inputs.
+The count of 63 is a catalog-record count, **not** a count of 63 independent trading strategies. Several records are overlapping variants, filters, model families, or contextual research inputs.
 
 ## 6. Admission criteria before implementation
 
@@ -182,3 +193,26 @@ The external research collection is a **curated, evidence-linked inventory**, no
 4. The catalog, tests, and documentation agree on counts and classifications.
 
 The catalog remains open to later additions, even after this audit snapshot is signed off.
+
+
+## 11. Source-code strategy audit
+
+The strategy-bearing source review confirms the following inventory on the reviewed `main` baseline:
+
+- **8 implemented entry evaluators**: seven in `src/engine/strategies.ts` and Trend Pullback Scalper in `src/engine/strategies/trendPullbackScalper.ts`.
+- **1 implemented composite engine**: `evaluatePreExplosionEngine` in `src/engine/preExplosion.ts`.
+- **32 canonical Pro registry records** in `src/pro/data/strategyResearchRegistry.ts`. These include implemented strategies, confirmation layers, supporting components, selection methods, and management methods; they are not 32 independent entry strategies.
+- **Strategy selectors and workflow methods** in `src/engine/scalpingAuto.ts` include paper-setup selection, strongest-opportunity selection, pinned-coin setup evaluation, Smart Scalp Sniper setup evaluation, candidate rotation, and condition-based scanning. They are classified as selectors/workflows or supporting entry gates, not additional independent StrategyIds.
+- **Supporting filters and guards** include MTF alignment, anti-chop, entry timing, order-flow trap checks, pre-execution liquidity, BTC regime guard, spot eligibility, target feasibility, and live-protection checks.
+- **Analysis and feature modules** include indicator calculations, divergence, CVD, order-book depth, volume profile, market structure, unified scoring, breakout lifecycle classification, and signal reliability. These are evidence/features or analysis layers, not independent entry strategies.
+- **Research/training modules** include backtest orchestration, paper-portfolio evaluation, outcome milestones, loss analysis, performance degradation detection, and strategy-lab experiments. They evaluate or manage results; they do not add new entry strategies.
+- **Execution and position-management modules** such as spot-order services, trailing-stop updates, profit ladders, DCA helpers, and exit guards remain separate from the strategy inventory and were not changed by this catalog work.
+- The strategy-facing UI components render existing engine/API data; the reviewed views did not reveal a separate hidden entry evaluator.
+
+### Pending branch distinction
+
+PR #70 contains a separate Momentum Confirmation implementation and tests. It is not part of `main` and is not counted among the eight verified entry evaluators until that PR is reviewed and merged. PR #71 is a performance/paper-ledger change, not a new strategy. PR #72 is the research-catalog expansion.
+
+### Audit conclusion
+
+The reviewed source modules support the current count of **8 implemented entry strategies + 1 composite engine**, alongside supporting components and workflow methods. The **63 research records** remain unimplemented candidates. No candidate was activated, and this audit made no changes to scanner behavior, signals, paper execution, or order execution.
