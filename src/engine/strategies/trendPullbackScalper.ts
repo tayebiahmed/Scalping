@@ -111,6 +111,7 @@ export interface TrendPullbackBacktestResult {
   inSampleStats: TrendPullbackSplitStats;
   outOfSampleStats: TrendPullbackSplitStats;
   trades: TrendPullbackBacktestTrade[];
+  splitEmbargoBars: number;
   passedActivation: boolean;
   failureReasonsAr: string[];
   failureReasonsEn: string[];
@@ -125,6 +126,13 @@ export interface TrendPullbackPortfolioBacktestReport {
   timeStopMinutes: number;
   symbolsTested: string[];
   totalBarsPerSymbolAvg: number;
+  splitEmbargoBars: number;
+  portfolioAccounting: {
+    method: 'equal_weight_per_symbol';
+    symbolAllocationPct: number;
+    drawdownBasis: 'realized_trade_closes_only';
+    markToMarketIncluded: false;
+  };
   inSample: TrendPullbackSplitStats;
   outOfSample: TrendPullbackSplitStats;
   symbolDistribution: Array<{
@@ -194,11 +202,20 @@ export function resampleClosed5mTo15m(candles5m: Candle[]): Candle[] {
   const out: Candle[] = [];
   const sortedKeys = Array.from(buckets.keys()).sort((a, b) => a - b);
   for (const bucketOpen of sortedKeys) {
-    const group = buckets.get(bucketOpen)!;
-    // Only emit complete 15m bars (all 3 closed 5m bars) so partial bars never leak future state
-    if (group.length < 3) continue;
+    const group = [...buckets.get(bucketOpen)!].sort((a, b) => a.openTime - b.openTime);
+    // A complete 15m bucket must contain exactly the three distinct, contiguous,
+    // correctly aligned closed 5m bars. A count-only check can accept duplicates
+    // or a missing interval and fabricate an invalid aggregate candle.
+    const expectedOpenTimes = [bucketOpen, bucketOpen + 5 * 60_000, bucketOpen + 10 * 60_000];
+    const completeBucket =
+      group.length === 3 &&
+      group.every((c, index) =>
+        c.openTime === expectedOpenTimes[index] &&
+        c.closeTime === expectedOpenTimes[index] + 5 * 60_000 - 1
+      );
+    if (!completeBucket) continue;
     const first = group[0];
-    const last = group[group.length - 1];
+    const last = group[2];
     out.push({
       openTime: bucketOpen,
       closeTime: bucketOpen + TF15_MS - 1,
@@ -716,6 +733,64 @@ export function summarizeTrendPullbackTrades(
 }
 
 /**
+ * Portfolio summary with a fixed equal-weight sub-account per tested symbol.
+ * Each symbol receives 1/N of starting capital and compounds only its own
+ * sequential trades. Cross-symbol trades may overlap without pretending each
+ * trade uses 100% of the portfolio. Drawdown is realized-at-exit only; no
+ * intratrade mark-to-market series is available in the trade artifact.
+ */
+export function summarizeTrendPullbackPortfolioTrades(
+  trades: TrendPullbackBacktestTrade[],
+  symbols: string[]
+): TrendPullbackSplitStats {
+  const base = summarizeTrendPullbackTrades(trades);
+  const uniqueSymbols = [...new Set(symbols)].sort();
+  if (uniqueSymbols.length === 0) return base;
+
+  const startingAllocation = 100 / uniqueSymbols.length;
+  const equityBySymbol = new Map(uniqueSymbols.map((symbol) => [symbol, startingAllocation]));
+  const ordered = [...trades]
+    .filter((trade) => equityBySymbol.has(trade.symbol))
+    .sort((a, b) => a.exitTime - b.exitTime || a.symbol.localeCompare(b.symbol));
+
+  let peak = 100;
+  let maxDrawdownPct = 0;
+  let index = 0;
+  while (index < ordered.length) {
+    const exitTime = ordered[index].exitTime;
+    // Apply every close at the same timestamp before measuring portfolio equity;
+    // otherwise arbitrary symbol sort order creates artificial intra-timestamp DD.
+    while (index < ordered.length && ordered[index].exitTime === exitTime) {
+      const trade = ordered[index];
+      const prior = equityBySymbol.get(trade.symbol) ?? 0;
+      equityBySymbol.set(trade.symbol, prior * (1 + trade.netReturnPct / 100));
+      index++;
+    }
+    const equity = [...equityBySymbol.values()].reduce((sum, value) => sum + value, 0);
+    if (equity > peak) peak = equity;
+    const drawdown = peak > 0 ? ((peak - equity) / peak) * 100 : 0;
+    if (drawdown > maxDrawdownPct) maxDrawdownPct = drawdown;
+  }
+
+  const finalEquity = [...equityBySymbol.values()].reduce((sum, value) => sum + value, 0);
+  return {
+    ...base,
+    netProfitPct: Number((finalEquity - 100).toFixed(2)),
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+  };
+}
+
+/**
+ * 70/30 chronological split over evaluable bars only. The first 600 bars
+ * are indicator/15m-trend warmup and must not be counted as in-sample data.
+ */
+export function getTrendPullbackWalkForwardSplitIndex(candleCount: number): number {
+  const firstEvaluationIndex = 600;
+  const evaluationBarsCount = Math.max(0, candleCount - 2 - firstEvaluationIndex);
+  return firstEvaluationIndex + Math.floor(evaluationBarsCount * 0.7);
+}
+
+/**
  * Zero-lookahead 70/30 walk-forward backtest on 5m closed candles.
  * - Resamples 5m history to 15m strictly up to current closed bar (no future leakage).
  * - Simulates 0.1% fee per side + 0.05% slippage, mandatory SL, profit ladder,
@@ -759,6 +834,7 @@ export function runTrendPullbackBacktest(
       inSampleStats: emptyStats,
       outOfSampleStats: emptyStats,
       trades: [],
+      splitEmbargoBars: 0,
       passedActivation: false,
       failureReasonsAr: ['بيانات الشموع لا تكفي لحساب EMA200 على 15m وتقسيم 70/30'],
       failureReasonsEn: ['Insufficient 5m bars for 15m EMA200 warmup and 70/30 split'],
@@ -766,8 +842,12 @@ export function runTrendPullbackBacktest(
   }
 
   const candles15mAll = resampleClosed5mTo15m(candles5m);
-  const splitIdx = Math.floor(candles5m.length * 0.7);
+  const firstEvaluationIndex = 600;
+  const maxHorizonBars = 60;
+  // Split only the evaluable region; the 600-bar warmup must not count as IS.
+  const splitIdx = getTrendPullbackWalkForwardSplitIndex(candles5m.length);
   const trades: TrendPullbackBacktestTrade[] = [];
+  let splitEmbargoBars = 0;
 
   // Map 15m and BTC 1h closed bars incrementally so bar i ONLY sees completed bars with closeTime <= candles5m[i].closeTime
   let ptr15 = 0;
@@ -775,9 +855,16 @@ export function runTrendPullbackBacktest(
   let ptrBtc = 0;
   const btcBarsSorted = options?.btcCandles1h ?? [];
   let lastLossCloseTime = -Infinity;
-  let i = 600;
+  let i = firstEvaluationIndex;
 
   while (i < candles5m.length - 2) {
+    // Purge the final maximum-holding-period window of IS signal bars so no
+    // training trade can use price data from the OOS segment to determine its exit.
+    if (i < splitIdx && i + maxHorizonBars >= splitIdx) {
+      splitEmbargoBars++;
+      i++;
+      continue;
+    }
     const bar = candles5m[i];
     while (ptr15 < candles15mAll.length && candles15mAll[ptr15].closeTime <= bar.closeTime) {
       seen15m.push(candles15mAll[ptr15]);
@@ -863,7 +950,6 @@ export function runTrendPullbackBacktest(
 
     // 45 minutes = 9 bars on 5m timeframe
     const TIME_STOP_BARS = 9;
-    const maxHorizonBars = 60; // 5 hours max trade cap safety
 
     for (let j = entryIdx; j < Math.min(candles5m.length, entryIdx + maxHorizonBars); j++) {
       const c = candles5m[j];
@@ -1024,6 +1110,7 @@ export function runTrendPullbackBacktest(
     inSampleStats,
     outOfSampleStats,
     trades,
+    splitEmbargoBars,
     passedActivation: failureReasonsAr.length === 0,
     failureReasonsAr,
     failureReasonsEn,
@@ -1053,6 +1140,7 @@ export function runTrendPullbackPortfolioBacktest(
   const allTrades: TrendPullbackBacktestTrade[] = [];
   const symbolsTested: string[] = [];
   let totalBars = 0;
+  let totalSplitEmbargoBars = 0;
   const distribution: TrendPullbackPortfolioBacktestReport['symbolDistribution'] = [];
 
   for (const [symbol, candles] of candlesBySymbol.entries()) {
@@ -1067,6 +1155,7 @@ export function runTrendPullbackPortfolioBacktest(
       minOosTrades,
     });
     allTrades.push(...symRes.trades);
+    totalSplitEmbargoBars += symRes.splitEmbargoBars;
     distribution.push({
       symbol,
       totalTrades: symRes.totalTrades,
@@ -1077,13 +1166,15 @@ export function runTrendPullbackPortfolioBacktest(
     });
   }
 
-  // Chronological portfolio-level ordering for realistic equity curve & drawdown
+  // Use one equal-weight capital sub-account per symbol. Cross-symbol trades
+  // may overlap; they must not each compound as if they used 100% of capital.
   allTrades.sort((a, b) => a.exitTime - b.exitTime);
   const inSampleTrades = allTrades.filter((t) => t.split === 'in_sample');
   const oosTrades = allTrades.filter((t) => t.split === 'out_of_sample');
 
-  const inSample = summarizeTrendPullbackTrades(inSampleTrades);
-  const outOfSample = summarizeTrendPullbackTrades(oosTrades);
+  const inSample = summarizeTrendPullbackPortfolioTrades(inSampleTrades, symbolsTested);
+  const outOfSample = summarizeTrendPullbackPortfolioTrades(oosTrades, symbolsTested);
+  const splitEmbargoBars = totalSplitEmbargoBars;
 
   const failureReasonsAr: string[] = [];
   const failureReasonsEn: string[] = [];
@@ -1130,6 +1221,13 @@ export function runTrendPullbackPortfolioBacktest(
     symbolsTested,
     totalBarsPerSymbolAvg:
       symbolsTested.length > 0 ? Math.round(totalBars / symbolsTested.length) : 0,
+    splitEmbargoBars,
+    portfolioAccounting: {
+      method: 'equal_weight_per_symbol',
+      symbolAllocationPct: symbolsTested.length > 0 ? Number((100 / symbolsTested.length).toFixed(4)) : 0,
+      drawdownBasis: 'realized_trade_closes_only',
+      markToMarketIncluded: false,
+    },
     inSample,
     outOfSample,
     symbolDistribution: distribution.sort((a, b) => b.oosTrades - a.oosTrades),
