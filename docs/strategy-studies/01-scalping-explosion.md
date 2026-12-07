@@ -153,3 +153,11 @@ These are conceptual/source-level overlaps, not proof that the strategies are du
 **Primary concern:** late detection and correlated evidence, with candle-closure integrity still requiring upstream verification.
 
 **Status:** retain as an independent implemented strategy for the individual-study stage. Do not merge it with Momentum or Breakout yet. No profitability conclusion is made.
+
+
+## 10. Final source-audit addendum — 2026-12-07
+
+- **Indicator defaults verified:** RSI(14), Bollinger(20, 2σ), MACD(12,26,9), Stoch RSI(14), ATR(14), EMA 9/21/50/200 and rolling 24-bar VWAP.
+- **Base component defect:** the previous high was compared with a micro-resistance window that included the previous candle itself. This made the non-converging branch tautologically true for ordinary finite OHLC values. A regression-test/correction proposal is preserved in PR #97, which was closed without merge because the evaluator is shared with the scanner/signal path. Production scoring remains unchanged; treat the 10-point component as unreliable pending a separately isolated correction.
+- **Candle closure:** the evaluator itself does not enforce closure; the current scanner path obtains candles through `getClosedKlines`. The historical backtest filters its input by the configured as-of cutoff and evaluates only through each closed historical slice.
+- **Status:** source behavior is documented, but the scoring defect and uncalibrated weights prevent treating the displayed score as a calibrated confidence or probability.

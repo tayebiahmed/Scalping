@@ -29,13 +29,45 @@ The generic backtest now accepts a separate `confirmTimeframe` and confirmation 
 
 This corrects the implementation mismatch, but **does not establish that MTF improves outcomes**. The incremental contribution remains **NOT ESTABLISHED** until same-timeframe and higher-timeframe variants are compared on identical immutable data, costs, exits and OOS folds.
 
-### 2.4 Shared indicator definitions
+### 2.4 Shared indicator definitions — source-level verification
 
-- `calculateVwapSeries(candles, 24)` is rolling 24-bar VWAP, not session-reset VWAP.
-- Support, resistance and prior-high references in `calcIndicators` use `priorCandles = candles.slice(0, -1)`; the current evaluation bar is excluded from these lookbacks.
-- `volumeRatio20` compares current-bar volume with the average of prior bars.
-- Bollinger width percentile is a trailing rank-like feature, not a calibrated probability.
-- EMA200 is unavailable before 200 bars. Some evaluators are permissive when unavailable; others award no points.
+The defaults and calculations in `src/engine/indicators.ts` are:
+
+| Indicator | Current implementation | Interpretation / caveat |
+|---|---|---|
+| RSI | 14 periods; Wilder recursive smoothing after the initial arithmetic average | 0–100 momentum oscillator. If average loss is zero, current code returns 100, including a completely flat window where average gain and loss are both zero; define and test the flat-series convention before relying on this edge case. |
+| Bollinger Bands | 20 closes, SMA centre, population standard deviation (`variance / 20`), default ±2σ | Width percentile is calculated from up to the last 100 width observations, with ties counted using `<=`; it is a rolling empirical rank, not a probability. |
+| MACD | EMA(12) − EMA(26), signal EMA(9), histogram = line − signal | EMA seeding uses a running mean during its initial warmup; this is an implementation detail to preserve in reproducibility. |
+| Stochastic RSI | Last 14 finite RSI values, min-max normalized to 0–100 | A constant RSI window returns 50 by explicit convention. |
+| EMA | 9, 21, 50 and 200 periods | EMA200 is NaN before 200 candles; evaluator behavior differs when it is unavailable. |
+| ATR | 14-period ATR; ATR% = ATR / last close × 100 | Fallback exists when the final ATR is non-finite; test short histories separately. |
+| VWAP | Rolling 24-bar typical-price × volume / volume | This is not session-reset VWAP. Its meaning changes with the selected candle timeframe. |
+| Relative volume | Current candle volume / mean of preceding 20 or 50 candles | Current bar is excluded from the denominator; the current candle must itself be closed for a finalized reading. |
+
+Additional source observations:
+- Support, resistance and prior-high references use `priorCandles = candles.slice(0, -1)`; the current evaluation candle is excluded.
+- `volumeAccumulating` compares the mean of the most recent five bars with the preceding ten-bar mean, with a 1.12 multiplier.
+- `convergingStructure` compares the range of the most recent ten candles with the preceding ten-candle range and requires the recent range to be below 85% of the earlier range.
+- These are exact code definitions, not universally standardized indicator conventions. Any alternate seed, VWAP reset, period, or percentile definition is a different experiment and must receive a distinct configuration/version.
+
+
+
+### 2.6 Additional source-level defects and caveats identified in the final pass
+
+**Scalping Explosion — tautological base points condition (PR #97 closed without merge):**
+- The runtime expression compared the previous candle high with `microResistance`, while that resistance window included the previous candle itself. For finite OHLC values, the comparison was therefore always true.
+- The condition could award 10 points even when the previous candle had expanded above the earlier base.
+- A proposed correction and regression test were prepared in PR #97, then deliberately left unmerged because the evaluator is shared with the scanner/signal path. No production scoring behavior was changed.
+- Treat the current 10-point base component as unreliable in any interpretation of existing scores. A future correction must be isolated, reviewed, and tested before any runtime change.
+
+**Advanced Early Detection — scanner fallback caveat:**
+- The historical backtest now has causal higher-timeframe data through PR #92.
+- The scanner source still falls back to the primary indicator snapshot when the configured higher-timeframe snapshot is missing. In that situation the displayed confirmation timeframe can differ from the actual indicator source.
+- This is a source-audit limitation, not a validated MTF confirmation. Do not count such cases as true higher-timeframe observations in research summaries.
+
+**RSI flat-window convention:**
+- The RSI helper returns 100 whenever average loss is zero, even if average gain is also zero. A perfectly flat input can therefore appear maximally strong rather than neutral.
+- This requires a deterministic unit test and an explicit convention decision. No shared indicator runtime change was made in this research pass.
 
 ### 2.5 Comparability contract
 
