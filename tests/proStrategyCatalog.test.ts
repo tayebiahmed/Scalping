@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ENABLED_STRATEGIES } from '../src/engine/defaultSettings.ts';
-import { ALL_STRATEGY_CATALOG_RECORDS, EXECUTION_METHODS, RESEARCH_CANDIDATES, RESEARCH_MODELS } from '../src/engine/strategyCatalog.ts';
+import { ALL_RESEARCH_CANDIDATES, ALL_STRATEGY_CATALOG_RECORDS, EXECUTION_METHODS, RESEARCH_MODELS } from '../src/engine/strategyCatalog.ts';
 
 const rootFile = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url));
 
@@ -10,7 +10,7 @@ describe('Canonical Pro strategy library', () => {
   it('has unique IDs across every catalog family', () => {
     const ids = [
       ...ALL_STRATEGY_CATALOG_RECORDS.map((x) => x.id),
-      ...RESEARCH_CANDIDATES.map(([id]) => id),
+      ...ALL_RESEARCH_CANDIDATES.map(([id]) => id),
       ...EXECUTION_METHODS.map((x) => x.id),
       ...RESEARCH_MODELS.map((x) => x.id),
     ];
@@ -24,8 +24,8 @@ describe('Canonical Pro strategy library', () => {
 
   it('keeps research candidates distinct from implemented evaluators', () => {
     const implemented = new Set<string>(ALL_STRATEGY_CATALOG_RECORDS.map((x) => x.id));
-    for (const [id] of RESEARCH_CANDIDATES) expect(implemented.has(id)).toBe(false);
-    expect(RESEARCH_CANDIDATES.length).toBeGreaterThan(0);
+    for (const [id] of ALL_RESEARCH_CANDIDATES) expect(implemented.has(id)).toBe(false);
+    expect(ALL_RESEARCH_CANDIDATES.length).toBeGreaterThan(0);
   });
 
   it('has source evidence for every implemented/supporting catalog record', () => {
