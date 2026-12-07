@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronDown, Code2,
+  ArrowLeft, ArrowRight, BookOpen, ChevronDown, Code2,
   Database, FileCode2, Filter, Globe, Layers3, Lock, Search, ShieldCheck,
-  XCircle, LogOut,
+  LogOut,
 } from 'lucide-react';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
@@ -175,6 +175,7 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
           <button onClick={onToggleLang} aria-label="Toggle language" className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs hover:border-cyan-500/50">
             <Globe className="inline h-4 w-4" /> {isAr ? 'EN' : 'AR'}
           </button>
+          <span className="hidden max-w-[130px] truncate text-[10px] text-slate-400 lg:inline">{currentUser.displayName}</span>
           <button onClick={onLogout} aria-label={isAr ? 'تسجيل الخروج' : 'Sign out'} className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-rose-500/50">
             <LogOut className="h-4 w-4" />
           </button>
