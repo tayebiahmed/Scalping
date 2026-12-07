@@ -8,6 +8,7 @@ import {
   RESEARCH_MODELS,
 } from '../../engine/strategyCatalog.ts';
 import type { Language } from '../../engine/types.ts';
+import { strategyRegistry } from '../data/strategyResearchRegistry.ts';
 
 interface Props {
   lang: Language;
@@ -21,6 +22,7 @@ export const ProStrategyLibraryPage: React.FC<Props> = ({ lang, onNavigate, onLo
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [evidence, setEvidence] = useState(false);
+  const [expandedRecord, setExpandedRecord] = useState<string | null>(null);
 
   const records = useMemo(() => {
     const rows = [
@@ -111,6 +113,26 @@ export const ProStrategyLibraryPage: React.FC<Props> = ({ lang, onNavigate, onLo
             <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-slate-500"><span>{ar ? 'التصنيف' : 'Type'}: {item.kind}</span><span>{ar ? 'الاختبار' : 'Backtest'}: {item.backtest}</span>{'runtimeStrategyId' in item && item.runtimeStrategyId ? <span>Runtime ID: {item.runtimeStrategyId}</span> : null}</div>
             {evidence ? <div className="mt-3 border-t border-slate-800 pt-3"><div className="text-[10px] font-bold text-cyan-200">{ar ? 'مصادر التحقق' : 'Source evidence'}</div>{item.sourceFiles.length ? <ul className="mt-2 space-y-1">{item.sourceFiles.map(file => <li key={file} className="break-all font-mono text-[10px] text-slate-400">{file}</li>)}</ul> : <p className="mt-2 text-[10px] text-amber-300">{ar ? 'لا يوجد تنفيذ مثبت؛ هذا مرشح بحثي فقط.' : 'No implementation verified; research candidate only.'}</p>}{item.sourceSymbols.length ? <p className="mt-2 break-words text-[10px] text-slate-500">{item.sourceSymbols.join(' · ')}</p> : null}</div> : null}
           </article>)}
+        </section>
+        <section className="space-y-3">
+          <div><h2 className="text-base font-black">{ar ? 'التوثيق الفني التفصيلي' : 'Detailed technical research'}</h2><p className="mt-1 text-[10px] text-slate-500">{ar ? 'مواصفات موثقة من الكود مع روابط الملف ورقم السطر؛ العناصر المساعدة لا تُصنف كاستراتيجيات دخول.' : 'Code-backed specifications with source file and line references; supporting components are not classified as entry strategies.'}</p></div>
+          <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+            {strategyRegistry.filter(record => {
+              const q = query.trim().toLowerCase();
+              return !q || [record.id, record.nameAr, record.nameEn, ...record.fields.map(field => field.valueAr + ' ' + field.valueEn)].join(' ').toLowerCase().includes(q);
+            }).map(record => (
+              <article key={record.id} className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-3">
+                <button type="button" onClick={() => setExpandedRecord(expandedRecord === record.id ? null : record.id)} className="flex w-full flex-wrap items-center justify-between gap-2 text-start">
+                  <span><b className="text-xs">{ar ? record.nameAr : record.nameEn}</b><span className="ms-2 text-[9px] text-slate-500">{record.kind}</span></span>
+                  <span className="text-[10px] text-cyan-200">{expandedRecord === record.id ? (ar ? 'إخفاء التفاصيل' : 'Hide details') : (ar ? 'التفاصيل' : 'Details')}</span>
+                </button>
+                <div className="mt-2 flex flex-wrap gap-3 text-[9px] text-slate-500"><span>{ar ? 'التوثيق' : 'Documentation'}: {record.documentationStatus}</span><span>{ar ? 'الاختبار' : 'Backtest'}: {record.backtestStatus}</span><span>{ar ? 'مفعّلة افتراضياً' : 'Default enabled'}: {record.defaultEnabled === null ? '—' : record.defaultEnabled ? (ar ? 'نعم' : 'Yes') : (ar ? 'لا' : 'No')}</span></div>
+                {expandedRecord === record.id ? <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
+                  {record.fields.map(field => <div key={field.key}><div className="text-[10px] font-bold text-cyan-200">{ar ? field.labelAr : field.labelEn}</div><p className="mt-1 text-[10px] leading-5 text-slate-300">{ar ? field.valueAr : field.valueEn}</p><div className="mt-1 space-y-1">{field.evidence.map((ref, index) => <div key={field.key + index} className="break-all font-mono text-[9px] text-slate-600">{ref.file}:{ref.line} — {ref.symbol}</div>)}</div></div>)}
+                </div> : null}
+              </article>
+            ))}
+          </div>
         </section>
         <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <article className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-4"><h3 className="font-bold">{ar ? 'نماذج بحثية' : 'Research models'}</h3><p className="mt-2 text-xs text-slate-400">{RESEARCH_MODELS.map(x => x.nameEn).join(' · ')}</p></article>
