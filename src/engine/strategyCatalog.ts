@@ -349,6 +349,7 @@ export const ADDITIONAL_RESEARCH_CANDIDATES = [
   ['intraday-momentum', 'Intraday Momentum', 'الزخم خلال اليوم', 'research_candidate', 'فرضية زخم قصيرة الأفق موثقة في أبحاث العملات الرقمية؛ تُعامل كنسخة أفق زمني من Momentum لا كصوت مستقل تلقائياً.'],
   ['intraday-reversal', 'Intraday Reversal', 'الانعكاس خلال اليوم', 'research_candidate', 'فرضية انعكاس قصيرة الأفق موثقة في أبحاث العملات الرقمية؛ ترتبط بعائلة Mean Reversion ويجب اختبارها منفصلة زمنياً.'],
   ['intraday-chart-patterns', 'One-Minute Chart Pattern Research', 'أبحاث الأنماط السعرية على إطار الدقيقة', 'research_candidate', 'عائلة أنماط سعرية دُرست على بيانات دقيقة؛ لا تعد استراتيجية مكتملة دون تعريف آلي موحد واختبار خارج العينة.'],
+  ['momentum-confirmation-pending-pr70', 'Momentum Confirmation (Pending PR #70)', 'تأكيد الزخم — طلب دمج #70', 'research_candidate', 'تنفيذ بحثي موجود في فرع PR #70 ويجمع RSI وBollinger وMACD والحجم وEMA21؛ غير موجود في main وغير مفعّل، ويظل مرشحاً حتى مراجعة الدمج والاختبارات.'],
 ] as const;
 
 export const ALL_RESEARCH_CANDIDATES = [
