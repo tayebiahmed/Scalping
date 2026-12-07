@@ -14,12 +14,14 @@ function row(
     observationId: id,
     symbol: 'TESTUSDT',
     decisionAt: 1_700_000_000_000,
+    featureCutoffAt: 1_700_000_000_000,
     primaryTimeframe: '5m',
     outcomeStartAt: 1_700_000_000_000,
     outcomeEndAt: 1_700_000_300_000,
     outcomeHorizonMs: 300_000,
     costModelId: 'fees-slip-v1',
     datasetId: 'dataset-test-v1',
+    dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
@@ -108,6 +110,16 @@ describe('offline strategy compatibility analyzer', () => {
     expect(result.decision).toBe('BLOCKED');
     expect(result.excludedObservations).toBe(1);
     expect(result.metadata).toBeNull();
+  });
+
+  it('excludes rows whose feature cutoff is later than the decision timestamp', () => {
+    const invalid = {
+      ...row('1', 'active', 'inactive', 1),
+      featureCutoffAt: 1_700_000_000_001,
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
   });
 
   it('rejects duplicate IDs, identical strategy IDs and invalid sample thresholds', () => {
