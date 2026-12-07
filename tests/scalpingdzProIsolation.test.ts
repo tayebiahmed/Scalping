@@ -8,7 +8,9 @@ describe('ScalpingDZ Pro isolation', () => {
   it('does not import scanner APIs, hooks, writable views, or trading helpers', () => {
     const source = read('src/pro/components/ScalpingDZProPage.tsx');
     expect(source).not.toMatch(/safeFetchJson|platformApi|useBinanceLiveStream|runClientScan|runClientBacktest|paperTrading/);
-    expect(source).not.toMatch(/fetch\s*\(|WebSocket|/api\//);
+    expect(source.includes('fetch(')).toBe(false);
+    expect(source.includes('WebSocket')).toBe(false);
+    expect(source.includes('/api/')).toBe(false);
     expect(source).not.toMatch(/components\/(CoinCard|PaperPortfolioView|SettingsAndHealthView|AlertsAndTelegramView|BacktestView)/);
   });
 
