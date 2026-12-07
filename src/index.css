@@ -252,3 +252,83 @@ button, input, select, textarea {
 @media (prefers-reduced-motion: reduce) {
   .login-ambient, .login-art-orbit, .login-auth-card { animation: none !important; }
 }
+
+
+/* SCALPING DZ — premium unified visual system */
+.scalping-shell {
+  position: relative; isolation: isolate;
+  background: radial-gradient(ellipse at 78% -12%, rgba(16,185,129,.12), transparent 34%), radial-gradient(ellipse at 5% 42%, rgba(20,184,166,.055), transparent 30%), linear-gradient(180deg, #070d18 0%, #060a13 58%, #080d17 100%);
+}
+.scalping-shell::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .16;
+  background-image: linear-gradient(rgba(148,163,184,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.045) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: linear-gradient(to bottom, black, transparent 78%);
+}
+.scalping-topbar { box-shadow: 0 10px 34px rgba(0,0,0,.22); border-bottom-color: rgba(71,100,128,.28); }
+.scalping-topbar > div:first-child a { letter-spacing: .075em; font-weight: 900; transition: filter .25s ease, transform .25s ease; }
+.scalping-topbar > div:first-child a:hover { filter: drop-shadow(0 0 12px rgba(16,185,129,.25)); }
+.scalping-sidebar { background: linear-gradient(180deg, rgba(10,18,31,.97), rgba(7,13,23,.97)); border-inline-end-color: rgba(71,100,128,.24); box-shadow: 12px 0 36px rgba(0,0,0,.12); }
+.scalping-sidebar button { transition: background .22s ease, color .22s ease, border-color .22s ease, transform .22s ease, box-shadow .22s ease; }
+.scalping-sidebar button:hover { transform: translateX(-2px); }
+html[dir="ltr"] .scalping-sidebar button:hover { transform: translateX(2px); }
+.scalping-sidebar button:focus-visible, .scalping-topbar button:focus-visible, .scalping-main button:focus-visible { outline: 2px solid rgba(52,211,153,.8); outline-offset: 3px; }
+.scalping-main { animation: scalpingViewportIn .48s cubic-bezier(.2,.75,.25,1) both; }
+.scalping-main > nav button { border-radius: 999px; padding-inline: 1rem; background: rgba(13,24,39,.78); border-color: rgba(100,125,150,.2); }
+.scalping-main > nav button:hover { border-color: rgba(52,211,153,.45); background: rgba(16,185,129,.09); transform: translateY(-1px); }
+.scalping-telegram-shortcut { box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 6px 18px rgba(16,185,129,.06); }
+.scalping-telegram-shortcut:hover { box-shadow: 0 0 22px rgba(16,185,129,.12); transform: translateY(-1px); }
+.scalping-main section, .scalping-main article { transition: border-color .24s ease, box-shadow .24s ease, background-color .24s ease; }
+.scalping-main section[class*="rounded"], .scalping-main article[class*="rounded"] { box-shadow: 0 12px 32px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.018); }
+.signal-detail-overlay { animation: scalpingFadeIn .2s ease-out both; }
+.signal-detail-panel { animation: scalpingDrawerIn .34s cubic-bezier(.2,.8,.2,1) both; box-shadow: -28px 0 90px rgba(0,0,0,.42); }
+html[dir="rtl"] .signal-detail-panel { animation-name: scalpingDrawerInRtl; }
+@keyframes scalpingViewportIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes scalpingFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scalpingDrawerIn { from { opacity: .65; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes scalpingDrawerInRtl { from { opacity: .65; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
+@media (max-width: 640px) { .scalping-topbar { gap: .4rem; } .scalping-telegram-shortcut { padding: .55rem; } .scalping-main { padding-inline: .75rem; } }
+@media (prefers-reduced-motion: reduce) { .scalping-main, .signal-detail-overlay, .signal-detail-panel { animation: none !important; } .scalping-sidebar button:hover, .scalping-telegram-shortcut:hover { transform: none; } }
+
+
+/* Premium sub-centres: opportunity intelligence and Telegram */
+.scalping-pro-page, .scalping-telegram-center {
+  background: radial-gradient(ellipse at 80% 0%, rgba(16,185,129,.075), transparent 38%), linear-gradient(180deg, #080f1b 0%, #060a13 100%);
+}
+.scalping-pro-header {
+  box-shadow: 0 10px 30px rgba(0,0,0,.2);
+  border-color: rgba(71,100,128,.28);
+}
+.scalping-pro-page button, .scalping-telegram-center button {
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background-color .2s ease, color .2s ease;
+}
+.scalping-pro-page button:hover:not(:disabled), .scalping-telegram-center button:hover:not(:disabled) {
+  box-shadow: 0 7px 20px rgba(0,0,0,.18);
+}
+.scalping-pro-page button:focus-visible, .scalping-telegram-center button:focus-visible,
+.scalping-pro-page input:focus-visible, .scalping-telegram-center input:focus-visible,
+.scalping-pro-page select:focus-visible, .scalping-telegram-center select:focus-visible,
+.scalping-telegram-center textarea:focus-visible {
+  outline: 2px solid rgba(52,211,153,.78); outline-offset: 2px;
+}
+.scalping-telegram-center section {
+  border-color: rgba(71,100,128,.32);
+  box-shadow: 0 12px 30px rgba(0,0,0,.14), inset 0 1px 0 rgba(255,255,255,.018);
+}
+.scalping-telegram-center [class*="rounded-xl"][class*="border"] {
+  transition: border-color .22s ease, background-color .22s ease, box-shadow .22s ease;
+}
+.scalping-telegram-center [class*="rounded-xl"][class*="border"]:hover {
+  border-color: rgba(52,211,153,.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .scalping-pro-page *, .scalping-telegram-center * { transition-duration: .01ms !important; }
+}
+
+
+/* Settings integration hub */
+.settings-integrations-page { animation: scalpingViewportIn .42s cubic-bezier(.2,.75,.25,1) both; }
+.settings-integrations-panel { background: radial-gradient(ellipse at 88% 0%, rgba(16,185,129,.09), transparent 42%), linear-gradient(145deg, rgba(10,20,33,.98), rgba(7,13,23,.96)); box-shadow: 0 18px 46px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.025); }
+.settings-integrations-panel button:focus-visible { outline: 2px solid rgba(56,189,248,.85); outline-offset: 3px; }
+.settings-integrations-panel button:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(0,0,0,.18); }
+.settings-integrations-panel section { border-color: rgba(167,139,250,.24); background: rgba(10,17,31,.72); }
+@media (prefers-reduced-motion: reduce) { .settings-integrations-page { animation: none; } .settings-integrations-panel button:hover { transform: none; } }
