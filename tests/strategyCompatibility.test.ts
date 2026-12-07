@@ -312,7 +312,7 @@ describe('offline strategy compatibility analyzer', () => {
       foldId: 'fold-1',
       foldIndex: 0,
       startAt: base.decisionAt - 1,
-      endAt: base.outcomeEndAt - 1,
+      endAt: base.outcomeEndAt + 1,
       purgeMs: 0,
       embargoMs: 0,
     }];
