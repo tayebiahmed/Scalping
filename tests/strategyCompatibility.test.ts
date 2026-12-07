@@ -69,6 +69,23 @@ describe('offline strategy compatibility analyzer', () => {
     expect(result.underpoweredCohorts).toContain('bOnly');
   });
 
+  it('reports pairwise cohorts separately by chronological fold and market regime', () => {
+    const rows = [
+      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend' },
+      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend' },
+      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range' },
+      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range' },
+      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend' },
+    ];
+    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
+
+    expect(result.byFold).toHaveLength(2);
+    expect(result.byFold[0].groupId).toBe('fold-1');
+    expect(result.byFold[0].cohorts.aOnly.count).toBe(1);
+    expect(result.byRegime).toHaveLength(2);
+    expect(result.byRegime.find((group) => group.groupId === 'trend')?.eligibleObservations).toBe(3);
+  });
+
   it('rejects duplicate IDs, identical strategy IDs and invalid sample thresholds', () => {
     expect(() => analyzeStrategyCompatibility([row('1', 'active', 'inactive', 1), row('1', 'active', 'inactive', 1)], 'A', 'B', 1)).toThrow('unique');
     expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
