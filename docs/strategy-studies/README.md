@@ -34,6 +34,15 @@ The first review group is the eight implemented entry evaluators in the canonica
 
 See [01-scalping-explosion.md](./01-scalping-explosion.md).
 
+## Research standards and experiment queue
+
+- [Global validation and experiment standard](./17-global-validation-and-experiment-standard.md)
+- [Comparative strategy and ablation review](./18-comparative-strategy-and-ablation-review.md)
+- [CVD data provenance review](./19-orderflow-data-provenance.md)
+- [Backtest window and indicator readiness](./20-backtest-window-and-indicator-readiness.md)
+- [Pre-Explosion pillar ablation protocol](./21-pre-explosion-pillar-ablation-protocol.md)
+- [Phase 2 controlled experiment queue](./22-phase-two-experiment-queue.md)
+
 ## Governance
 
 - The strategy library remains open; new strategies, variants, indicators, and research models may be added at any time.
