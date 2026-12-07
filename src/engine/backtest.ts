@@ -234,7 +234,8 @@ export function runBacktest(
       ? Math.max(1, Math.floor(config.lookbackBars))
       : closedCandles.length;
   candles = closedCandles.slice(-requestedLookbackBars);
-  const warmup = getBacktestWarmupBars(config.strategy, config.timeframe);
+  const warmupBars = getBacktestWarmupBars(config.strategy, config.timeframe);
+  const firstEvaluationIndex = warmupBars - 1;
   const holdingBars = Math.max(1, config.holdingBars);
   const endIdx = candles.length - holdingBars - 1;
   const roundTripCostPct = config.feePct * 2 + config.slippagePct * 2;
@@ -254,7 +255,7 @@ export function runBacktest(
     relVolThreshold: explosionConfig?.relVolThreshold ?? 1.5,
   };
 
-  for (let i = warmup; i <= endIdx; i++) {
+  for (let i = firstEvaluationIndex; i <= endIdx; i++) {
     // One virtual position at a time: the next entry cannot precede the prior exit.
     if (i < lastExitIdx || i - lastSignalIdx < cooldownBars) continue;
 
@@ -472,12 +473,12 @@ export function runBacktest(
   ).length;
 
   // In-Sample (first 65%) vs Out-of-Sample (last 35%) split
-  const splitIdx = Math.floor(warmup + Math.max(1, endIdx - warmup) * 0.65);
+  const splitIdx = Math.floor(firstEvaluationIndex + Math.max(1, endIdx - firstEvaluationIndex) * 0.65);
   const isTrades = trades.filter((t) => t.index <= splitIdx);
   const oosTrades = trades.filter((t) => t.index > splitIdx);
   const inSample = summarizeTradeSubset(
     'In-Sample (65%)',
-    Math.max(0, splitIdx - warmup),
+    Math.max(0, splitIdx - firstEvaluationIndex),
     isTrades
   );
   const outOfSample = summarizeTradeSubset(
@@ -487,10 +488,10 @@ export function runBacktest(
   );
 
   // Rolling 3-fold Walk-Forward breakdown
-  const span = Math.max(1, endIdx - warmup + 1);
+  const span = Math.max(1, endIdx - firstEvaluationIndex + 1);
   const foldSize = Math.max(1, Math.floor(span / 3));
   const walkForwardFolds: BacktestSplitStats[] = [0, 1, 2].map((f) => {
-    const fStart = warmup + f * foldSize;
+    const fStart = firstEvaluationIndex + f * foldSize;
     const fEnd = f === 2 ? endIdx : fStart + foldSize - 1;
     const foldTrades = trades.filter((t) => t.index >= fStart && t.index <= fEnd);
     return summarizeTradeSubset(
