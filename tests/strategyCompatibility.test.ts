@@ -254,4 +254,81 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => adjustPValuesHolm([0.01, 1.2])).toThrow('between zero and one');
   });
 
+
+  it('excludes symbols absent from the point-in-time universe snapshot', () => {
+    const base = row('outside-universe', 'active', 'inactive', 1);
+    const invalid = { ...base, universeMembers: ['OTHERUSDT'] };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
+  it('excludes universe snapshots published after the decision timestamp', () => {
+    const base = row('future-universe', 'active', 'inactive', 1);
+    const invalid = { ...base, universeSnapshotAsOfAt: base.decisionAt + 1 };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
+  it('requires causal timestamp, feature cutoff, and source version for regime labels', () => {
+    const base = row('regime-base', 'active', 'inactive', 1);
+    const missing = { ...base, regimeId: 'bull' };
+    const future = {
+      ...base,
+      regimeId: 'bull',
+      regimeObservedAt: base.decisionAt + 1,
+      regimeFeatureCutoffAt: base.decisionAt + 1,
+      regimeSourceVersion: 'regime-v1',
+    };
+    const valid = {
+      ...base,
+      regimeId: 'bull',
+      regimeObservedAt: base.decisionAt - 1,
+      regimeFeatureCutoffAt: base.decisionAt - 1,
+      regimeSourceVersion: 'regime-v1',
+    };
+    expect(analyzeStrategyCompatibility([missing], 'A', 'B', 1).excludedObservations).toBe(1);
+    expect(analyzeStrategyCompatibility([future], 'A', 'B', 1).excludedObservations).toBe(1);
+    expect(analyzeStrategyCompatibility([valid], 'A', 'B', 1).eligibleObservations).toBe(1);
+  });
+
+  it('rejects inconsistent member lists under one universe snapshot fingerprint', () => {
+    const first = row('universe-a', 'active', 'inactive', 1);
+    const secondBase = row('universe-b', 'inactive', 'active', 2);
+    const second = {
+      ...secondBase,
+      universeMembers: [...secondBase.universeMembers, 'EXTRAUSDT'],
+      universeMembershipFingerprint: first.universeMembershipFingerprint,
+    };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue, timeframe');
+  });
+
+  it('requires and enforces fold schedules whenever observations carry fold labels', () => {
+    const base = row('fold-gate', 'active', 'inactive', 1);
+    const labeled = { ...base, foldId: 'fold-1' };
+    expect(() => analyzeStrategyCompatibility([labeled], 'A', 'B', 1)).toThrow('complete chronological fold schedule');
+    const foldWindows = [{
+      foldId: 'fold-1',
+      foldIndex: 0,
+      startAt: base.decisionAt - 1,
+      endAt: base.outcomeEndAt - 1,
+      purgeMs: 0,
+      embargoMs: 0,
+    }];
+    const result = analyzeStrategyCompatibility([labeled], 'A', 'B', 1, foldWindows);
+    expect(result.eligibleObservations).toBe(1);
+  });
+
+  it('validates chronological fold windows and rejects insufficient purge/embargo gaps', () => {
+    expect(() => validateChronologicalFoldWindows([
+      { foldId: 'train', foldIndex: 0, startAt: 0, endAt: 100, purgeMs: 0, embargoMs: 20 },
+      { foldId: 'test', foldIndex: 1, startAt: 130, endAt: 200, purgeMs: 10, embargoMs: 0 },
+    ])).not.toThrow();
+    expect(() => validateChronologicalFoldWindows([
+      { foldId: 'train', foldIndex: 0, startAt: 0, endAt: 100, purgeMs: 0, embargoMs: 20 },
+      { foldId: 'test', foldIndex: 1, startAt: 120, endAt: 200, purgeMs: 10, embargoMs: 0 },
+    ])).toThrow('purge and embargo gap');
+  });
+
 });
