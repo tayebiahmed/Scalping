@@ -261,6 +261,34 @@ describe('Trend Pullback Scalper — Isolated Strategy & Guards', () => {
     expect(res.timeStopMinutes).toBe(45);
   });
 
+  it('reduces Trend Pullback net R:R when per-side slippage is included', () => {
+    const c15m = make15mUptrendCandles(220, 100);
+    const c5m = makeValid5mSetupCandles(0.0024);
+    const baseContext = {
+      symbol: 'SOLUSDT',
+      targetPct: 1 as const,
+      feePct: 0.1,
+      candles1hForBtc: makeBtc1hCalm(),
+      btcRegime: {
+        regime: 'risk_on',
+        labelAr: 'إيجابي',
+        labelEn: 'Risk On',
+        change1hPct: 0.3,
+        blockNewAltcoinAlerts: false,
+      } as BtcRegimeSnapshot,
+      spreadPct: 0.02,
+    };
+    const noSlip = evaluateTrendPullback(c5m, c15m, baseContext);
+    const withSlip = evaluateTrendPullback(c5m, c15m, {
+      ...baseContext,
+      slippagePct: 0.2,
+    });
+
+    expect(noSlip.ok).toBe(true);
+    expect(withSlip.riskRewardRatio).toBeLessThan(noSlip.riskRewardRatio);
+    expect(withSlip.details.rrOk).toBe(false);
+  });
+
   it('rejects insufficient bars, high spread (>=0.05%), and failing 15m trend filters', () => {
     const c15m = make15mUptrendCandles(220, 100);
     const c5m = makeValid5mSetupCandles(0.0024);

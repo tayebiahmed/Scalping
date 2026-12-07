@@ -292,6 +292,10 @@ export function evaluateTrendPullback(
   const targetPct = context.targetPct === 2 ? 2 : 1;
   const feePct = Number.isFinite(context.feePct) ? Math.max(0, Number(context.feePct)) : 0.1;
   const feeRate = feePct / 100;
+  const slippagePct = Number.isFinite(context.slippagePct)
+    ? Math.max(0, Number(context.slippagePct))
+    : 0;
+  const slippageRate = slippagePct / 100;
   const ladderEnabled = context.ladderEnabled !== false;
 
   if (!candles5m || candles5m.length < 30 || !candles15m || candles15m.length < 200) {
@@ -558,11 +562,17 @@ export function evaluateTrendPullback(
   });
   const targetPrice = ladder.tp1;
 
-  // Compute net Risk/Reward strictly after entry + exit fees
+  // Compute net Risk/Reward after both-side fees and per-side slippage.
+  // Slippage is modeled adversely: buy entry higher, sell exit lower.
+  const estimatedEntryFill = lastClose * (1 + slippageRate);
+  const estimatedTargetFill = targetPrice * (1 - slippageRate);
+  const estimatedStopFill = stopLoss * (1 - slippageRate);
   const netRewardPct =
-    ((targetPrice * (1 - feeRate) - lastClose * (1 + feeRate)) / lastClose) * 100;
+    ((estimatedTargetFill * (1 - feeRate) - estimatedEntryFill * (1 + feeRate)) /
+      estimatedEntryFill) * 100;
   const netRiskPct =
-    ((lastClose * (1 + feeRate) - stopLoss * (1 - feeRate)) / lastClose) * 100;
+    ((estimatedEntryFill * (1 + feeRate) - estimatedStopFill * (1 - feeRate)) /
+      estimatedEntryFill) * 100;
   const riskRewardRatio = netRiskPct > 0 ? netRewardPct / netRiskPct : 0;
   const rrOk = riskRewardRatio >= 1.2;
 
@@ -909,6 +919,7 @@ export function runTrendPullbackBacktest(
       symbol,
       targetPct,
       feePct,
+      slippagePct,
       ladderEnabled,
       recentLossWithin30Min,
       candles1hForBtc: btcWindow1h,
