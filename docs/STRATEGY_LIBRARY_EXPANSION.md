@@ -124,8 +124,8 @@ This pending branch record is included for inventory completeness, but it is not
 ## 5. Candidate count and status
 
 - Existing candidates retained: 21.
-- Additional candidate records added: 36.
-- Total research candidate records in the canonical catalog after this change: 57.
+- Additional candidate records added: 43.
+- Total research candidate records in the canonical catalog after this change: 64.
 - Verified implemented entry strategies: still 8.
 - Verified composite engines: still 1.
 - Supporting components: unchanged.
