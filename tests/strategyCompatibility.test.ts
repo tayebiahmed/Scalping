@@ -13,6 +13,11 @@ function row(
   return {
     observationId: id,
     symbol: 'TESTUSDT',
+    venue: 'BINANCE_SPOT',
+    strategyLineage: {
+      A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
+      B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
+    },
     decisionAt: 1_700_000_000_000,
     featureCutoffAt: 1_700_000_000_000,
     primaryTimeframe: '5m',
