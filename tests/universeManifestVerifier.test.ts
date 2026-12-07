@@ -55,4 +55,10 @@ describe('signed universe manifest verification', () => {
     const rsaPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
     expect(() => createEd25519UniverseManifestVerifier({ 'wrong-key-type': rsaPem })).toThrow('must be Ed25519');
   });
+
+  it('rejects private PEM material in the trusted public-key ring', () => {
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    expect(() => createEd25519UniverseManifestVerifier({ 'private-key': privatePem })).toThrow('public-key PEMs only');
+  });
+
 });
