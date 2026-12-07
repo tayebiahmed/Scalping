@@ -1,6 +1,7 @@
 import { buildCalibrationReport, type CalibrationSample } from './calibration.ts';
 import { calcIndicators, filterClosedCandles } from './indicators.ts';
 import { evaluatePreExplosionEngine } from './preExplosion.ts';
+import { DEFAULT_PRE_EXPLOSION_WEIGHTS } from './defaultSettings.ts';
 import {
   evaluateBreakout,
   evaluateEarlyDetection,
@@ -20,6 +21,7 @@ import type {
   Candle,
   ExplosionConfig,
   IndicatorSnapshot,
+  PreExplosionWeights,
   Timeframe,
 } from './types.ts';
 
@@ -285,6 +287,7 @@ export function runBacktest(
         primaryTf: config.timeframe,
         quoteVolume24h,
         primaryInd: ind,
+        weights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS, ...config.preExplosionWeights },
         nowMs: slice[slice.length - 1].closeTime,
       });
       score = res.preExplosionScore;
@@ -594,6 +597,107 @@ export function runBacktest(
     sensitivityMatrix,
     calibration,
     trades,
+  };
+}
+
+export interface PreExplosionPillarAblationVariant {
+  id: string;
+  omittedPillar: keyof PreExplosionWeights;
+  effectiveWeights: PreExplosionWeights;
+  summary: BacktestSummary;
+  delta: {
+    tradeCount: number;
+    netProfitPct: number;
+    profitFactor: number;
+    expectancyPct: number;
+    maxDrawdownPct: number;
+    outOfSampleExpectancyPct: number;
+  };
+}
+
+export interface PreExplosionPillarAblationReport {
+  baseline: BacktestSummary;
+  variants: PreExplosionPillarAblationVariant[];
+  noteEn: string;
+}
+
+const PRE_EXPLOSION_PILLARS: Array<keyof PreExplosionWeights> = [
+  'accumulation',
+  'squeeze',
+  'orderFlow',
+  'structure',
+  'momentum',
+  'mtf',
+  'liquidity',
+];
+
+function normalizeAblationWeights(weights: PreExplosionWeights): PreExplosionWeights {
+  const total = Object.values(weights).reduce((sum, value) => sum + value, 0);
+  if (total <= 0) return { ...DEFAULT_PRE_EXPLOSION_WEIGHTS };
+  if (Math.abs(total - 100) < 0.01) return { ...weights };
+  const scale = 100 / total;
+  return {
+    accumulation: Number((weights.accumulation * scale).toFixed(2)),
+    squeeze: Number((weights.squeeze * scale).toFixed(2)),
+    orderFlow: Number((weights.orderFlow * scale).toFixed(2)),
+    structure: Number((weights.structure * scale).toFixed(2)),
+    momentum: Number((weights.momentum * scale).toFixed(2)),
+    mtf: Number((weights.mtf * scale).toFixed(2)),
+    liquidity: Number((weights.liquidity * scale).toFixed(2)),
+  };
+}
+
+/**
+ * Runs a controlled leave-one-pillar-out experiment for Pre-Explosion.
+ * Every run receives the same candles, timeframe, lookback, costs and exits.
+ * The omitted pillar is set to zero and the remaining weights are renormalized.
+ * This is a diagnostic comparison, not an optimizer or profitability guarantee.
+ */
+export function runPreExplosionPillarAblations(
+  candles: Candle[],
+  baseConfig: Omit<BacktestConfig, 'strategy' | 'preExplosionWeights'>
+): PreExplosionPillarAblationReport {
+  const baseline = runBacktest(candles, {
+    ...baseConfig,
+    strategy: 'preExplosion',
+    preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
+  });
+
+  const variants = PRE_EXPLOSION_PILLARS.map((omittedPillar) => {
+    const rawWeights = {
+      ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+      [omittedPillar]: 0,
+    };
+    const effectiveWeights = normalizeAblationWeights(rawWeights);
+    const summary = runBacktest(candles, {
+      ...baseConfig,
+      strategy: 'preExplosion',
+      preExplosionWeights: effectiveWeights,
+    });
+
+    return {
+      id: `without_${omittedPillar}`,
+      omittedPillar,
+      effectiveWeights,
+      summary,
+      delta: {
+        tradeCount: summary.signalCount - baseline.signalCount,
+        netProfitPct: Number(((summary.netProfitPct ?? 0) - (baseline.netProfitPct ?? 0)).toFixed(3)),
+        profitFactor: Number(((summary.profitFactor ?? 0) - (baseline.profitFactor ?? 0)).toFixed(3)),
+        expectancyPct: Number(((summary.expectancyPct ?? 0) - (baseline.expectancyPct ?? 0)).toFixed(3)),
+        maxDrawdownPct: Number((summary.maxDrawdownPct - baseline.maxDrawdownPct).toFixed(3)),
+        outOfSampleExpectancyPct: Number(
+          ((summary.outOfSample?.expectancyPct ?? 0) - (baseline.outOfSample?.expectancyPct ?? 0)).toFixed(3)
+        ),
+      },
+    };
+  });
+
+  return {
+    baseline,
+    variants,
+    noteEn:
+      'Descriptive leave-one-pillar-out results only. Require adequate independent trades, out-of-sample consistency, regime checks and cost sensitivity before drawing conclusions.',
   };
 }
 
