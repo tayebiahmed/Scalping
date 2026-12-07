@@ -234,7 +234,7 @@ export function validateChronologicalFoldWindows(folds: ChronologicalFoldWindow[
   const indices = new Set<number>();
   for (const fold of folds) {
     if (
-      !fold || !fold.foldId?.trim() ||
+      !fold || typeof fold.foldId !== 'string' || !fold.foldId.trim() ||
       !Number.isInteger(fold.foldIndex) || fold.foldIndex < 0 ||
       !Number.isFinite(fold.startAt) || !Number.isFinite(fold.endAt) ||
       fold.endAt <= fold.startAt ||
@@ -278,7 +278,7 @@ export function clusterBootstrapMeanInterval(
     throw new Error('Bootstrap iterations must be an integer of at least 100');
   }
   if (!Number.isInteger(seed)) throw new Error('Bootstrap seed must be an integer');
-  if (observations.some((row) => !row.clusterId.trim() || !Number.isFinite(row.value))) {
+  if (observations.some((row) => !row || typeof row.clusterId !== 'string' || !row.clusterId.trim() || !Number.isFinite(row.value))) {
     throw new Error('Bootstrap observations require non-empty clusters and finite values');
   }
   const grouped = new Map<string, number[]>();
