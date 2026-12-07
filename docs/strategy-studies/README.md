@@ -55,6 +55,10 @@ Each strategy is reviewed independently before any combination is considered.
 
 **Reconciliation status (2026-12-07):** all 64 canonical candidate IDs match the two 32-item batches and the deep-dive documents; no catalog candidate is missing. This is documentation coverage, not performance validation. See the reconciliation section in [Phase 2 source audit](./25-phase-two-individual-strategy-source-audit.md).
 
+## Phase 3 — compatibility and combination research
+
+- [Phase 3 — Strategy Compatibility Lab blueprint](./26-phase-three-compatibility-lab-blueprint.md)
+
 ## Research standards and experiment queue
 
 - [Global validation and experiment standard](./17-global-validation-and-experiment-standard.md)
