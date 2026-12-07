@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeStrategyCompatibility,
+  type StrategyCompatibilityObservation,
+} from '../src/engine/strategyCompatibility.ts';
+
+function row(
+  id: string,
+  a: 'active' | 'inactive' | 'invalid',
+  b: 'active' | 'inactive' | 'invalid',
+  outcome: number
+): StrategyCompatibilityObservation {
+  return {
+    observationId: id,
+    symbol: 'TESTUSDT',
+    decisionAt: 1_700_000_000_000,
+    signals: { A: a, B: b },
+    netOutcomePct: outcome,
+  };
+}
+
+describe('offline strategy compatibility analyzer', () => {
+  it('assigns all four cohorts and computes overlap from the same observations', () => {
+    const rows = [
+      row('1', 'active', 'active', 1),
+      row('2', 'active', 'inactive', 2),
+      row('3', 'inactive', 'active', -1),
+      row('4', 'inactive', 'inactive', 0),
+    ];
+    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
+
+    expect(result.decision).toBe('ANALYZABLE');
+    expect(result.eligibleObservations).toBe(4);
+    expect(result.coverageAPct).toBe(50);
+    expect(result.coverageBPct).toBe(50);
+    expect(result.bothActiveCount).toBe(1);
+    expect(result.jaccardOverlapPct).toBe(33.3333);
+    expect(result.cohorts.bothActive.meanNetOutcomePct).toBe(1);
+    expect(result.cohorts.aOnly.meanNetOutcomePct).toBe(2);
+    expect(result.cohorts.bOnly.meanNetOutcomePct).toBe(-1);
+    expect(result.cohorts.neitherActive.flats).toBe(1);
+  });
+
+  it('excludes invalid states and non-finite outcomes instead of treating them as inactive', () => {
+    const rows = [
+      row('1', 'active', 'inactive', 1),
+      row('2', 'invalid', 'inactive', 2),
+      row('3', 'inactive', 'active', Number.NaN),
+    ];
+    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
+
+    expect(result.eligibleObservations).toBe(1);
+    expect(result.excludedObservations).toBe(2);
+    expect(result.decision).toBe('INCONCLUSIVE');
+  });
+
+  it('returns BLOCKED when no valid pairwise observations exist', () => {
+    const result = analyzeStrategyCompatibility([], 'A', 'B', 2);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.coverageAPct).toBeNull();
+    expect(result.jaccardOverlapPct).toBeNull();
+  });
+
+  it('marks small cohorts inconclusive rather than passing them', () => {
+    const rows = [row('1', 'active', 'active', 1), row('2', 'inactive', 'inactive', -1)];
+    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 2);
+    expect(result.decision).toBe('INCONCLUSIVE');
+    expect(result.underpoweredCohorts).toContain('aOnly');
+    expect(result.underpoweredCohorts).toContain('bOnly');
+  });
+
+  it('rejects duplicate IDs, identical strategy IDs and invalid sample thresholds', () => {
+    expect(() => analyzeStrategyCompatibility([row('1', 'active', 'inactive', 1), row('1', 'active', 'inactive', 1)], 'A', 'B', 1)).toThrow('unique');
+    expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
+    expect(() => analyzeStrategyCompatibility([], 'A', 'B', 0)).toThrow('positive integer');
+  });
+});
