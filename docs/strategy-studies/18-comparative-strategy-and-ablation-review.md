@@ -276,3 +276,60 @@ The general backtest has a fixed strategy union and evaluator dispatch. Adding a
 - **Pre-Explosion:** preserve baseline weights and run overlap/ablation experiments before any weight optimization or composite expansion.
 
 No strategy is activated, no weights are changed, and no live execution path is modified by this review.
+
+
+## 9. Additional backtest and data-quality findings from the comparative review
+
+### 9.1 `lookbackBars` is currently not applied by `runBacktest`
+
+The public `BacktestConfig` includes `lookbackBars`, but the reviewed `runBacktest` function does not read it. The full filtered candle array is used. This means the same config can produce different results depending on how much history the caller passes, even if `lookbackBars` is unchanged.
+
+**Required follow-up**
+- Define whether `lookbackBars` means the exact trailing evaluation window or the full input-history limit.
+- Apply it consistently before warmup and before IS/OOS/walk-forward splitting.
+- Preserve any required indicator warmup history separately from the scored/evaluated window.
+- Add a regression test: append older candles while keeping the same `lookbackBars`; results over the configured window must remain unchanged.
+- Add a second test proving the selected bar count and split boundaries are deterministic.
+
+This is a backtest contract issue and should be fixed before comparing candidate variants.
+
+### 9.2 EMA200 readiness vs the fixed 60-bar warmup
+
+The reviewed backtest starts evaluating after a fixed 60-bar warmup. However, `calcIndicators` only calculates EMA200 when at least 200 candles are available. Before that point EMA200 is `NaN`.
+
+This creates strategy-dependent behavior in the early part of a backtest:
+- Momentum explicitly treats EMA200 as optional when unavailable, so its long-trend alignment requirement is temporarily bypassed.
+- Breakout treats an unavailable EMA200 as non-blocking in its trend alignment.
+- Scalping's EMA200 condition is unmet while the indicator is unavailable.
+
+**Required follow-up**
+- Define minimum indicator readiness per strategy.
+- Either delay evaluation until required indicators are valid, or mark the strategy as not-ready; do not silently compare periods with different indicator availability.
+- Test the first eligible bar and the prior bar for Momentum, Scalping and Breakout.
+- Record effective warmup bars in the backtest report.
+
+Do not simply increase every strategy's warmup to 200 without considering its actual indicator dependencies.
+
+### 9.3 CVD evidence provenance
+
+Source: `src/engine/whales.ts::estimateCandleBuySellVolumes`.
+
+When exchange `takerBuyVol` is absent, buy/sell volume is approximated from candle body dominance. This is a useful OHLCV proxy but is not actual aggressor-side trade data. The same CVD score can therefore mix exchange-provided and estimated observations across a window.
+
+A separate correctness issue was identified: explicit `takerBuyVol: 0` previously fell through to the approximation because the validity condition required `> 0`. A regression fix is being handled separately in PR #82.
+
+**Required follow-up**
+- Add a coverage metric for the percentage of bars using exchange-provided taker volume.
+- Surface provenance as `exchange_measured`, `ohlcv_estimated`, or `mixed`.
+- Avoid presenting estimated CVD as direct institutional flow.
+- Ablate CVD using exchange-only bars versus estimated/mixed bars where data permits.
+
+### 9.4 24-hour quote-volume reconstruction in historical Pre-Explosion tests
+
+The historical Pre-Explosion backtest reconstructs 24-hour quote volume from candle history and rejects insufficient history. It uses `quoteVol` when present and otherwise approximates with `volume × close`. This is preferable to leaking a current live ticker into past bars, but it remains an approximation when quote-volume data is absent.
+
+**Required follow-up**
+- Record the fraction of 24-hour volume derived from exchange quote-volume fields versus estimated values.
+- Reject or separately label windows with incomplete candle coverage.
+- Test missing bars, duplicate timestamps and discontinuous windows; a simple bar-count threshold is not sufficient proof of a continuous 24-hour history.
+- Keep the same volume provenance policy across baseline and candidate variants.
