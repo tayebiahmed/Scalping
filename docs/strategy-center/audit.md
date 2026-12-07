@@ -185,7 +185,7 @@ SHA الأساس عند إنشاء الفرع: `ebef237fb9d1091141481fa0c76d0530
 - `npm run test -- --passWithNoTests` — Vitest.
 - `npm run build` — Vite production build.
 
-Workflow `.github/workflows/validate.yml` يشغل هذه الأوامر عند Pull Request إلى main باستخدام Node 22. لم تُنفذ هذه الأوامر محلياً من خلال واجهة GitHub؛ لذلك لا توجد مخرجات محلية أدعي نجاحها. يجب إرفاق نتائج GitHub Actions الفعلية بعد إنشاء PR. اختبار الحارس أضيف في `tests/strategyCenterRegistry.test.ts`.
+Workflow `.github/workflows/validate.yml` يشغل هذه الأوامر عند Pull Request إلى main باستخدام Node 22. لم تُنفذ هذه الأوامر محلياً؛ تم تشغيلها فعلياً عبر GitHub Actions في PR #49. Validate run #135 على commit `c458c1ab5bc90e21b706def1554e5bad5b851380` انتهى بالنتيجة success: `npm run lint` (tsc --noEmit) ناجح، و`npm run test -- --passWithNoTests` نجح مع 14 ملف اختبار و148 اختباراً ناجحاً، و`npm run build` نجح. ظهرت تحذيرات بيئية/حجم bundle غير مانعة: @capacitor/cli 9.1.0 يطلب Node >=24 بينما workflow يستخدم Node 22.23.5؛ تحذير Vite عن `__dirname`؛ وتحذير حجم chunk أكبر من 500 kB. اختبارات المرحلة أضيفت في `tests/strategyCenterRegistry.test.ts` و`tests/strategyCenterIsolation.test.ts`. اختبار العزل يزيل الإضافات الثلاث المسموحة من App.tsx ثم يتحقق من تطابق Git blob SHA-1 مع النسخة الأصلية في main؛ كما يفحص fallback للحقول الناقصة، وRTL/responsive، وعدم وجود SQL mutations أو POST أو استيراد خدمات تداول.
 
 ## 10. الحالة الحالية
 
