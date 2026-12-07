@@ -28,6 +28,9 @@ function row(
     datasetId: 'dataset-test-v1',
     dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
+    universeSnapshotAsOfAt: 1_699_999_900_000,
+    universeMembers: [`TEST${id}USDT`],
+    universeMembershipFingerprint: 'sha256-universe-test',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
   };
