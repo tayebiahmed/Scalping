@@ -71,7 +71,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
-              <tr className={`border-b ${tc.divider} ${tc.textMuted}`}>
+              <tr className={`border-b ${tc.border} ${tc.textMuted}`}>
                 <th className="py-2 text-start">{isAr ? 'المجموعة' : 'Group'}</th>
                 <th className="py-2 text-end">n</th>
                 <th className="py-2 text-end">{isAr ? 'كلاهما' : 'Both'}</th>
@@ -122,7 +122,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="space-y-1">
             <span className={`block text-xs ${tc.textMuted}`}>{isAr ? 'معرّف الاستراتيجية A' : 'Strategy A ID'}</span>
-            <input value={strategyA} onChange={(e) => setStrategyA(e.target.value)} className="w-full rounded-lg border border-slate-600 bg-slate-950/40 px-3 py-2 text-xs text-white font-mono" />
+            <input value={strategyA} onChange={(e) => setStrategyA(e.target.value)} className={`w-full rounded-lg border px-3 py-2 text-xs font-mono ${tc.input}`} />
           </label>
           <label className="space-y-1">
             <span className={`block text-xs ${tc.textMuted}`}>{isAr ? 'معرّف الاستراتيجية B' : 'Strategy B ID'}</span>
@@ -141,7 +141,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             rows={10}
             spellCheck={false}
             placeholder={'[\n  {\n    "observationId": "obs-001",\n    "symbol": "SAMPLE",\n    "decisionAt": 1700000000000,\n    "foldId": "fold-1",\n    "regimeId": "trend",\n    "signals": { "strategyA": "active", "strategyB": "inactive" },\n    "netOutcomePct": 0.25\n  }\n]'}
-            className="w-full rounded-lg border border-slate-600 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-white font-mono"
+            className={`w-full rounded-lg border px-3 py-2 text-[11px] leading-relaxed font-mono ${tc.input}`}
           />
         </label>
         <p className={`text-[11px] leading-relaxed ${tc.textMuted}`}>
@@ -171,7 +171,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
                 { label: isAr ? 'تغطية B' : 'B coverage', value: report.coverageBPct === null ? '—' : `${report.coverageBPct}%` },
                 { label: isAr ? 'تداخل Jaccard' : 'Jaccard overlap', value: report.jaccardOverlapPct === null ? '—' : `${report.jaccardOverlapPct}%` },
               ].map((metric) => (
-                <div key={metric.label} className="rounded-lg bg-slate-950/30 p-3">
+                <div key={metric.label} className={`rounded-lg p-3 ${tc.surfaceElevated}`}>
                   <div className={`text-[11px] ${tc.textMuted}`}>{metric.label}</div>
                   <div className={`mt-1 text-base font-bold font-mono ${tc.textPrimary}`}>{metric.value}</div>
                 </div>
