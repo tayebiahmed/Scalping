@@ -207,6 +207,20 @@ describe('strategy evaluator threshold contracts', () => {
     expect(hasCondition(aboveBoundary, 'volatility_compression')).toBe(false);
   });
 
+  it('Scalping Explosion base check does not compare the prior candle with a range containing itself', () => {
+    const candles = makeCandles();
+    candles[candles.length - 2] = {
+      ...candles[candles.length - 2],
+      h: 105,
+    };
+    const result = evaluateScalpingExplosion(
+      candles,
+      makeSnapshot({ convergingStructure: false }),
+      '5m'
+    );
+    expect(hasCondition(result, 'scalp_base')).toBe(false);
+  });
+
   it('Scalping Explosion includes the exact 1.8x volume-surge boundary', () => {
     const candles = makeCandles();
     const atBoundary = evaluateScalpingExplosion(
