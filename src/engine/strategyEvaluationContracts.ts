@@ -72,7 +72,8 @@ export function assertNativeStrategyEvaluation(
       trade.exitAt <= trade.entryAt || !Number.isFinite(trade.grossReturnPct) ||
       !Number.isFinite(trade.feesPct) || trade.feesPct < 0 ||
       !Number.isFinite(trade.slippagePct) || trade.slippagePct < 0 ||
-      !Number.isFinite(trade.netReturnPct)
+      !Number.isFinite(trade.netReturnPct) ||
+      Math.abs(trade.netReturnPct - (trade.grossReturnPct - trade.feesPct - trade.slippagePct)) > 0.000001
     ) {
       throw new Error('Native trade results require chronological timestamps and finite cost-adjusted returns');
     }
@@ -103,10 +104,24 @@ export function assertPortfolioCombinationEvaluation(
     throw new Error('Portfolio evaluation requires distinct component runs, policies, costs, and a valid equity curve');
   }
   let previousAt = Number.NEGATIVE_INFINITY;
+  let peakEquity = record.initialEquity;
+  let computedMaxDrawdownPct = 0;
   for (const point of record.equityCurve) {
     if (!point || typeof point !== 'object' || !Number.isFinite(point.at) || point.at <= previousAt || !Number.isFinite(point.equity) || point.equity <= 0) {
       throw new Error('Portfolio equity points must be positive and strictly chronological');
     }
     previousAt = point.at;
+    peakEquity = Math.max(peakEquity, point.equity);
+    computedMaxDrawdownPct = Math.max(computedMaxDrawdownPct, ((peakEquity - point.equity) / peakEquity) * 100);
+  }
+  const firstEquity = record.equityCurve[0].equity;
+  const finalEquity = record.equityCurve[record.equityCurve.length - 1].equity;
+  const computedNetReturnPct = ((finalEquity / record.initialEquity) - 1) * 100;
+  if (
+    Math.abs(firstEquity - record.initialEquity) > 0.000001 ||
+    Math.abs(record.netReturnPct - computedNetReturnPct) > 0.01 ||
+    Math.abs(record.maxDrawdownPct - computedMaxDrawdownPct) > 0.01
+  ) {
+    throw new Error('Portfolio headline returns and drawdown must reconcile to the supplied equity curve');
   }
 }
