@@ -80,7 +80,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             </thead>
             <tbody>
               {groups.map((group) => (
-                <tr key={group.groupId} className={`border-b ${tc.divider}`}>
+                <tr key={group.groupId} className={`border-b ${tc.border}`}>
                   <td className={`py-2 font-mono ${tc.textPrimary}`}>{group.groupId}</td>
                   <td className={`py-2 text-end font-mono ${tc.textSecondary}`}>{group.eligibleObservations}</td>
                   <td className={`py-2 text-end font-mono ${tc.textSecondary}`}>{group.bothActiveCount}</td>
@@ -126,11 +126,11 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
           </label>
           <label className="space-y-1">
             <span className={`block text-xs ${tc.textMuted}`}>{isAr ? 'معرّف الاستراتيجية B' : 'Strategy B ID'}</span>
-            <input value={strategyB} onChange={(e) => setStrategyB(e.target.value)} className="w-full rounded-lg border border-slate-600 bg-slate-950/40 px-3 py-2 text-xs text-white font-mono" />
+            <input value={strategyB} onChange={(e) => setStrategyB(e.target.value)} className={`w-full rounded-lg border px-3 py-2 text-xs font-mono ${tc.input}`} />
           </label>
           <label className="space-y-1">
             <span className={`block text-xs ${tc.textMuted}`}>{isAr ? 'الحد الأدنى لكل مجموعة' : 'Minimum per cohort'}</span>
-            <input type="number" min={1} max={1000000} value={minimumCohortSize} onChange={(e) => setMinimumCohortSize(Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="w-full rounded-lg border border-slate-600 bg-slate-950/40 px-3 py-2 text-xs text-white font-mono" />
+            <input type="number" min={1} max={1000000} value={minimumCohortSize} onChange={(e) => setMinimumCohortSize(Math.max(1, Math.floor(Number(e.target.value) || 1)))} className={`w-full rounded-lg border px-3 py-2 text-xs font-mono ${tc.input}`} />
           </label>
         </div>
         <label className="block space-y-1">
@@ -184,7 +184,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             <h4 className={`text-xs font-bold ${tc.textPrimary}`}>{isAr ? 'نتائج المجموعات الأربع' : 'Four cohort outcomes'}</h4>
             <div className="overflow-x-auto">
               <table className="w-full text-[11px]">
-                <thead><tr className={`border-b ${tc.divider} ${tc.textMuted}`}>
+                <thead><tr className={`border-b ${tc.border} ${tc.textMuted}`}>
                   <th className="py-2 text-start">{isAr ? 'المجموعة' : 'Cohort'}</th>
                   <th className="py-2 text-end">n</th>
                   <th className="py-2 text-end">{isAr ? 'موجب' : 'Positive'}</th>
@@ -195,7 +195,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
                   {COHORTS.map((cohort) => {
                     const stats = report.cohorts[cohort.key];
                     return (
-                      <tr key={cohort.key} className={`border-b ${tc.divider}`}>
+                      <tr key={cohort.key} className={`border-b ${tc.border}`}>
                         <td className={`py-2 ${tc.textPrimary}`}>{isAr ? cohort.ar : cohort.en}</td>
                         <td className={`py-2 text-end font-mono ${tc.textSecondary}`}>{stats.count}</td>
                         <td className={`py-2 text-end font-mono ${tc.textSecondary}`}>{stats.wins}</td>
