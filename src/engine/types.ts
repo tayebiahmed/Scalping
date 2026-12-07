@@ -1014,6 +1014,10 @@ export interface BacktestConfig {
   feePct: number;
   slippagePct: number;
   minScore: number;
+  /** Historical data cutoff; candles closing after this timestamp are excluded. */
+  asOfMs?: number;
+  /** Optional exact phase allowlist; default safety gates still reject invalid/failure phases. */
+  allowedPhases?: string[];
   stopLossPct?: number;
   takeProfitPct?: number;
   useAtrStops?: boolean;
