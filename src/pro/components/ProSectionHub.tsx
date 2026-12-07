@@ -1,8 +1,7 @@
 import React from 'react';
 import {
-  Activity, BellRing, BookOpen, BrainCircuit, ChartNoAxesCombined,
-  Compass, FlaskConical, Layers3, Radar, Settings2, ShieldCheck,
-  Target, Users, Waves,
+  Activity, BookOpen, BrainCircuit, ChartNoAxesCombined,
+  Compass, FlaskConical, Radar, Settings2, ShieldCheck, Waves,
 } from 'lucide-react';
 import type { Language } from '../../engine/types.ts';
 
