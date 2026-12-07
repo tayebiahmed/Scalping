@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isBacktestPhaseAllowed, runBacktest } from '../src/engine/backtest.ts';
+import { getBacktestWarmupBars, isBacktestPhaseAllowed, runBacktest } from '../src/engine/backtest.ts';
 import { calculateMomentumDivergences } from '../src/engine/indicators.ts';
 import type { Candle, MacdResult } from '../src/engine/types.ts';
 
@@ -140,5 +140,37 @@ describe('P0 causal safeguards for research backtests', () => {
 
     expect(result.totalBars).toBe(139);
     expect(result.trades).toHaveLength(0);
+  });
+
+
+  it('uses exactly the requested trailing lookback window', () => {
+    const extendedHistory = makeCandles(260);
+    const sameTrailingWindow = extendedHistory.slice(-140);
+    const config = {
+      symbol: 'TESTUSDT',
+      strategy: 'momentum' as const,
+      timeframe: '1m' as const,
+      lookbackBars: 140,
+      holdingBars: 3,
+      feePct: 0.1,
+      slippagePct: 0.05,
+      minScore: 101,
+    };
+
+    const fromExtendedInput = runBacktest(extendedHistory, config);
+    const fromWindowOnly = runBacktest(sameTrailingWindow, config);
+
+    expect(fromExtendedInput).toEqual(fromWindowOnly);
+    expect(fromExtendedInput.totalBars).toBe(140);
+  });
+
+  it('uses strategy-specific indicator readiness instead of a universal 60-bar warmup', () => {
+    expect(getBacktestWarmupBars('scalping', '1m')).toBe(200);
+    expect(getBacktestWarmupBars('earlyDetection', '1m')).toBe(120);
+    expect(getBacktestWarmupBars('preBreakout', '5m')).toBe(120);
+    expect(getBacktestWarmupBars('scalpingExplosion', '3m')).toBe(120);
+    expect(getBacktestWarmupBars('momentum', '1m')).toBe(60);
+    expect(getBacktestWarmupBars('preExplosion', '1m')).toBe(1440);
+    expect(getBacktestWarmupBars('preExplosion', '5m')).toBe(288);
   });
 });
