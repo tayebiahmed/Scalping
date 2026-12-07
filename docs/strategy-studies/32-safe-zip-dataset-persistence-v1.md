@@ -28,7 +28,11 @@ Connects the Binance Spot monthly archive acquirer (PR #115) to the checksum-ver
 - GET /api/admin/historical-datasets/:datasetId/verify re-reads the stored dataset and reports archive hash, normalized-data hash and candle-count checks.
 - POST /api/admin/historical-datasets/import-month downloads, verifies, extracts, imports and persists one monthly archive.
 - Both routes require an authenticated, active, non-demo administrator.
-- Request body: symbol, interval, year, month.
+- Request body: symbol, interval, year, month. API validates the symbol and supported interval, limits archive history to 2017 onward, and accepts only completed UTC calendar months before starting network acquisition.
+
+## Request validation tests
+- Admin import request parsing is covered independently: symbol normalization, supported intervals, integer year/month, historical lower bound, future/current incomplete months, invalid clock and UTC year-boundary behavior.
+- Invalid request bodies return HTTP 400 before any archive download or database operation.
 
 ## Explicit non-goals
 No exchange account credentials, orders, live trading, Telegram publishing, strategy evaluation, or first-page scanner changes. Importing a dataset does not mean a strategy has been tested or validated. No real archive is claimed as imported until a successful admin API run and a subsequent successful read-back verification are recorded. The code and CI tests alone do not prove the hosting database has received a real dataset.
