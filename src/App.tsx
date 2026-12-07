@@ -142,9 +142,6 @@ const ProOpportunityPage = React.lazy(() =>
 const ProMarketEnginesPage = React.lazy(() =>
   import('./pro/components/ProMarketEnginesPage.tsx').then((module) => ({ default: module.ProMarketEnginesPage }))
 );
-const StrategyIntelligenceStandalonePage = React.lazy(() =>
-  import('./components/strategy-intelligence/StrategyIntelligenceStandalonePage.tsx').then((module) => ({ default: module.StrategyIntelligenceStandalonePage }))
-);
 import {
   formatCompactUsd,
   formatDateTime,
