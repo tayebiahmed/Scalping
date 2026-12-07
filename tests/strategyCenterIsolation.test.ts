@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { PlatformUser } from '../src/engine/platformTypes.ts';
+import { StrategyResearchCenterPage } from '../src/strategy-center/components/StrategyResearchCenterPage.tsx';
 import { displayFieldValue } from '../src/strategy-center/utils/displayFieldValue.ts';
 
 const rootFile = (repoPath: string) => fileURLToPath(new URL('../' + repoPath, import.meta.url));
@@ -57,12 +61,21 @@ describe('Strategy Research Center isolation', () => {
     expect(displayFieldValue('verified detail', 'en')).toBe('verified detail');
   });
 
-  it('uses RTL/LTR direction and responsive layout classes', () => {
-    const page = readFileSync(rootFile('src/strategy-center/components/StrategyResearchCenterPage.tsx'), 'utf8');
-    expect(page).toContain("dir={isAr ? 'rtl' : 'ltr'}");
-    expect(page).toContain('sm:px-');
-    expect(page).toContain('lg:p-');
-    expect(page).toContain('overflow-x-auto');
+  it('renders RTL and LTR markup with responsive mobile/tablet layout classes', () => {
+    const props = {
+      onToggleLang: () => undefined,
+      currentUser: { displayName: 'Test Admin' } as unknown as PlatformUser,
+      onNavigate: () => undefined,
+      onLogout: () => undefined,
+    };
+    const rtl = renderToStaticMarkup(createElement(StrategyResearchCenterPage, { ...props, lang: 'ar' }));
+    const ltr = renderToStaticMarkup(createElement(StrategyResearchCenterPage, { ...props, lang: 'en' }));
+    expect(rtl).toContain('dir="rtl"');
+    expect(ltr).toContain('dir="ltr"');
+    expect(rtl).toContain('sm:px-');
+    expect(rtl).toContain('lg:p-');
+    expect(rtl).toContain('overflow-x-auto');
+    expect(rtl).toContain('مركز بحث وتوثيق الاستراتيجيات');
   });
 
   it('contains no database mutations, POST requests, or trading-service imports', () => {
