@@ -135,3 +135,50 @@ No candidate is activated by catalog inclusion. No live execution or paper-portf
 ## 7. Research references
 
 The expanded taxonomy is informed by literature reviews and research on cryptocurrency trading, market microstructure, statistical arbitrage/pairs trading, momentum, and machine-learning methods. The catalog should retain source-level references when each individual candidate is formally specified; a broad survey is not evidence that every candidate is profitable or suitable for this platform.
+
+
+## 8. Scalping and intraday research coverage
+
+This section records evidence-backed research families without turning papers into ready-to-run trade instructions or counting every parameterization as a separate strategy.
+
+### Families mapped to existing catalog records
+
+- **Variable moving-average and short-interval moving-average rules** — map to the moving-average / trend-following family. The one-minute literature is relevant, but parameter variants are not independent strategies.
+- **Filter rules and channel-breakout rules** — map to Breakout, Donchian Channel Breakout, and Extended Turtle. Keep a distinct record only when the hypothesis and validation design are genuinely different.
+- **Support/resistance rules** — map to Breakout, Pre-Breakout, and reversal research. The family needs separate evidence before being counted independently.
+- **Intraday momentum** — map to Momentum and Time-Series Momentum as a short-horizon evidence variant.
+- **Intraday reversal / short-horizon mean reversion** — map to Mean Reversion, Z-Score Mean Reversion, Bollinger Bounce, and related records; do not count correlated variants as independent votes.
+- **Order-book imbalance and limit-order-book dynamics** — map to Order Book Imbalance, Tape Reading, Spread Dynamics, and the existing Order Flow/CVD component. These are microstructure research inputs unless a complete independently validated method is specified.
+- **Volume and trade-flow confirmation** — map to the existing volume, CVD, and order-flow families; avoid creating duplicate records for the same underlying evidence.
+
+### Private / proprietary scalping systems
+
+A private or proprietary label is not evidence of performance. Systems whose rules, data, and independently reviewable results are not publicly disclosed are recorded as **undisclosed / not independently verifiable**, not as verified strategies. We cannot reconstruct confidential rules from marketing claims, and we do not count an unnamed private system as a distinct strategy without a reproducible specification.
+
+## 9. Evidence register
+
+The following publications support the research taxonomy. They do not prove that every rule is profitable now, on every asset, or after realistic costs:
+
+1. Hudson, R. & Urquhart, A. (2019), **Technical trading and cryptocurrencies**, *Annals of Operations Research*. DOI: https://doi.org/10.1007/s10479-019-03357-1. Examines a large family of technical rules and explicitly addresses data-snooping and out-of-sample limits.
+2. Svogun & Bazán-Palomino (2022), **Technical analysis in cryptocurrency markets: Do transaction costs and bubbles matter?**, *Journal of International Financial Markets, Institutions and Money*, 79, 101601. DOI: https://doi.org/10.1016/j.intfin.2022.101601. Studies moving-average and breakout rules at one-minute and daily frequencies while accounting for transaction costs.
+3. Wen, Z., Bouri, E., Xu, Y. & Zhao, Y. (2022), **Intraday return predictability in the cryptocurrency markets: Momentum, reversal, or both**, *North American Journal of Economics and Finance*, 62, 101733. DOI: https://doi.org/10.1016/j.najef.2022.101733. Documents that intraday momentum and reversal vary with market conditions.
+4. Deprez, N. & Frömmel, M. (2024), **Are simple technical trading rules profitable in bitcoin markets?**, *International Review of Economics & Finance*, 93, 858–874. DOI: https://doi.org/10.1016/j.iref.2024.05.003. Evaluates many rule variants with transaction costs, multiple-hypothesis controls, and out-of-sample portfolios.
+5. Schnaubelt, M., Rende, J. & Krauss, C. (2019), **Testing Stylized Facts of Bitcoin Limit Order Books**, *Journal of Risk and Financial Management*, 12(1), 25. DOI: https://doi.org/10.3390/jrfm12010025. Provides empirical context on order-book depth and liquidity costs.
+
+### Evidence interpretation
+
+- A published result is a reason to investigate a family, not a profitability guarantee.
+- A one-minute result from an older sample may not transfer to current spot-market conditions.
+- Costs, spread, slippage, liquidity, latency, and sample selection can reverse apparent gross performance.
+- Results must be reproduced chronologically and out of sample before any candidate can be promoted beyond research-only.
+- No catalog record is activated by this evidence register.
+
+## 10. Inventory closure boundary
+
+The external research collection is a **curated, evidence-linked inventory**, not a claim to enumerate every strategy ever published online. The internet contains unbounded parameter variants, private systems, renamed variants, and unsupported marketing claims. The catalog therefore closes only when:
+1. The source-code audit is reconciled against the canonical catalog.
+2. Public research families and their evidence are recorded without duplicate inflation.
+3. Private / undisclosed systems are explicitly marked unverifiable.
+4. The catalog, tests, and documentation agree on counts and classifications.
+
+The catalog remains open to later additions, even after this audit snapshot is signed off.
