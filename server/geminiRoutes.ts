@@ -7,6 +7,54 @@ const MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
 const TEST_COOLDOWN_MS = 30_000;
 const lastTestByIp = new Map<string, number>();
 
+type GeminiErrorShape = {
+  name?: unknown;
+  message?: unknown;
+  status?: unknown;
+  statusCode?: unknown;
+  code?: unknown;
+};
+
+function classifyGeminiError(error: unknown): {
+  httpStatus: number;
+  category: string;
+  publicMessage: string;
+  providerStatus: number | null;
+  providerCode: string | null;
+} {
+  const value = (error && typeof error === 'object' ? error : {}) as GeminiErrorShape;
+  const message = typeof value.message === 'string' ? value.message : '';
+  const rawStatus = Number(value.status ?? value.statusCode);
+  const providerStatus = Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599
+    ? rawStatus
+    : null;
+  const rawCode = typeof value.code === 'string' ? value.code : '';
+  const providerCode = /^[A-Z0-9_]{1,40}$/i.test(rawCode) ? rawCode : null;
+
+  if (providerStatus === 429 || /resource_exhausted|quota|rate.?limit/i.test(message)) {
+    return { httpStatus: 429, category: 'rate_limited', publicMessage: 'Gemini quota or rate limit reached. Check Google AI Studio usage.', providerStatus, providerCode };
+  }
+  if (providerStatus === 401 || /api key not valid|invalid api key|unauthorized/i.test(message)) {
+    return { httpStatus: 502, category: 'invalid_api_key', publicMessage: 'Google rejected the API key. Verify the Production secret value in the hosting settings.', providerStatus, providerCode };
+  }
+  if (providerStatus === 403 || /permission.?denied|api.?not.?enabled|forbidden/i.test(message)) {
+    return { httpStatus: 502, category: 'permission_denied', publicMessage: 'Google denied access. Check that the Generative Language API is enabled and the key has permission.', providerStatus, providerCode };
+  }
+  if (providerStatus === 404 || /model.*not found|not found.*model/i.test(message)) {
+    return { httpStatus: 502, category: 'model_not_found', publicMessage: 'The configured Gemini model is unavailable. Check GEMINI_MODEL in Production.', providerStatus, providerCode };
+  }
+  if (providerStatus === 400) {
+    return { httpStatus: 502, category: 'bad_request', publicMessage: 'Google rejected the test request. Check the configured Gemini model and API access.', providerStatus, providerCode };
+  }
+  if (/fetch failed|enotfound|econnreset|etimedout|eai_again|socket hang up/i.test(message)) {
+    return { httpStatus: 502, category: 'network_error', publicMessage: 'The server could not reach Google. Check outbound network access and retry.', providerStatus, providerCode };
+  }
+  if (providerStatus && providerStatus >= 500) {
+    return { httpStatus: 502, category: 'google_service_error', publicMessage: 'Google Gemini is temporarily unavailable. Retry later.', providerStatus, providerCode };
+  }
+  return { httpStatus: 502, category: 'unknown_provider_error', publicMessage: 'Gemini connection failed. Check the server logs for the diagnostic category.', providerStatus, providerCode };
+}
+
 export function createGeminiRouter(store: PlatformStore = platformStore) {
   const router = express.Router();
   const mw = createAuthMiddlewares(store);
@@ -54,10 +102,11 @@ export function createGeminiRouter(store: PlatformStore = platformStore) {
       });
       const reply = (result.text || '').trim();
       if (!reply) {
+        console.error('[gemini] Empty response from provider', { model: MODEL });
         res.status(502).json({
           ok: false,
           connected: false,
-          error: 'Gemini returned an empty response',
+          error: 'Gemini returned an empty response. Check Runtime Logs for [gemini] diagnostics.',
         });
         return;
       }
@@ -70,14 +119,20 @@ export function createGeminiRouter(store: PlatformStore = platformStore) {
         reply: reply.slice(0, 120),
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      const isRateLimited = /429|resource_exhausted|quota/i.test(message);
-      res.status(isRateLimited ? 429 : 502).json({
+      const diagnostic = classifyGeminiError(error);
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      console.error('[gemini] Provider request failed', {
+        category: diagnostic.category,
+        providerStatus: diagnostic.providerStatus,
+        providerCode: diagnostic.providerCode,
+        errorName,
+        model: MODEL,
+      });
+      res.status(diagnostic.httpStatus).json({
         ok: false,
         connected: false,
-        error: isRateLimited
-          ? 'Gemini quota or rate limit reached; check Google AI Studio usage'
-          : 'Gemini connection failed; verify the server key, model availability, and network',
+        error: diagnostic.publicMessage,
+        diagnostic: diagnostic.category,
       });
     }
   });
