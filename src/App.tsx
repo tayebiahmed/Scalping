@@ -69,6 +69,7 @@ import {
 } from './components/platform/AdminConsoleShell.tsx';
 import { StrategyIntelligenceCenterView } from './components/strategy-intelligence/StrategyIntelligenceCenterView.tsx';
 import { StrategyIntelligenceStandalonePage } from './components/strategy-intelligence/StrategyIntelligenceStandalonePage.tsx';
+import { StrategyResearchCenterPage } from './strategy-center/components/StrategyResearchCenterPage.tsx';
 import { LoginView } from './components/platform/LoginView.tsx';
 import { MemberPortalView } from './components/platform/MemberPortalView.tsx';
 import {
@@ -1916,6 +1917,18 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === 'admin' && pathname === '/admin/strategy-research-center') {
+    return (
+      <StrategyResearchCenterPage
+        lang={lang}
+        onToggleLang={handleToggleLanguage}
+        currentUser={currentUser}
+        onNavigate={navigatePath}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   if (
     currentUser.role === 'admin' &&
     (pathname === '/admin/strategy-intelligence' ||
@@ -2049,6 +2062,14 @@ export default function App() {
               >
                 <BarChart3 className="w-3.5 h-3.5 text-[#38D6C5]" />
                 <span>{isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePath('/admin/strategy-research-center')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/10 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>{isAr ? 'مكتبة الاستراتيجيات' : 'Strategy Research'}</span>
               </button>
               <button
                 type="button"
