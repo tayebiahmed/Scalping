@@ -485,18 +485,6 @@ export const strategyRegistry: readonly StrategyRegistryRecord[] = [
 
 export const researchCandidates: readonly StrategyRegistryRecord[] = [];
 
-export const strategyIdValues: readonly StrategyId[] = [
-  'scalpingExplosion',
-  'earlyDetection',
-  'explosion',
-  'preBreakout',
-  'momentum',
-  'scalping',
-  'breakout',
-  'mtf',
-  'trendPullbackScalper',
-];
-
 export function getStrategyRegistryRecord(id: string): StrategyRegistryRecord | undefined {
   return strategyRegistry.find((item) => item.id === id);
 }
