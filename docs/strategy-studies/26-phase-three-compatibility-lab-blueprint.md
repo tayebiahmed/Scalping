@@ -29,15 +29,19 @@ Each row is one decision opportunity and must contain:
 | `observationId` | Stable unique ID for symbol/time/decision |
 | `symbol`, `venue` | Point-in-time instrument and venue |
 | `primaryTimeframe`, `decisionAt` | Decision timeframe and timestamp when all inputs were available |
+| `featureCutoffAt` | Latest timestamp among all features; must be no later than `decisionAt` |
 | `strategyId`, `strategyVersion`, `sourceCommit` | Exact evaluator identity and code version |
 | `signalState` | Explicit active/inactive/invalid; missing is not false |
 | `score`, `evidenceGroups` | Raw score and contributing evidence families |
-| `dataHash`, `universeSnapshotId` | Immutable data and point-in-time universe references |
-| `outcomeStartAt`, `outcomeEndAt` | Future evaluation window, never a feature source |
+| `dataHash` | Immutable source dataset content hash |
+| `universeSnapshotId` | Point-in-time universe membership reference |
+| `outcomeStartAt`, `outcomeEndAt`, `outcomeHorizonMs` | Future evaluation window and exact shared horizon, never a feature source |
+| `costModelId` | Frozen fee/spread/slippage convention used for every row |
+| `datasetId` | Immutable source dataset identity |
 | `netOutcomePct`, `maePct`, `mfePct` | Outcome after frozen costs and declared excursion convention |
 | `foldId`, `regimeId` | Chronological fold and causal regime label |
 
-Reject a row if any feature timestamp is later than `decisionAt`, the instrument was not in the point-in-time universe, or the outcome window leaks into signal construction.
+Reject a row if `featureCutoffAt > decisionAt`, the outcome window is not strictly forward, or its duration differs from `outcomeHorizonMs`. All eligible rows in one analysis must share timeframe, horizon, cost model, dataset ID/hash and point-in-time universe ID; mismatches block the run. The symbol must belong to that historical universe at `decisionAt`.
 
 ## 4. Pairwise compatibility metrics
 

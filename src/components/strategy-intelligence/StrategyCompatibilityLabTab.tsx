@@ -140,7 +140,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             onChange={(e) => setRawObservations(e.target.value)}
             rows={10}
             spellCheck={false}
-            placeholder={'[\n  {\n    "observationId": "obs-001",\n    "symbol": "SAMPLE",\n    "decisionAt": 1700000000000,\n    "foldId": "fold-1",\n    "regimeId": "trend",\n    "signals": { "strategyA": "active", "strategyB": "inactive" },\n    "netOutcomePct": 0.25\n  }\n]'}
+            placeholder={'[\n  {\n    "observationId": "obs-001",\n    "symbol": "SAMPLE",\n    "decisionAt": 1700000000000,\n    "featureCutoffAt": 1700000000000,\n    "primaryTimeframe": "5m",\n    "outcomeStartAt": 1700000000000,\n    "outcomeEndAt": 1700000300000,\n    "outcomeHorizonMs": 300000,\n    "costModelId": "fees-slip-v1",\n    "datasetId": "historical-dataset-v1",\n    "dataHash": "sha256:replace-with-real-hash",\n    "universeSnapshotId": "universe-2026-12-01",\n    "foldId": "fold-1",\n    "regimeId": "trend",\n    "signals": { "strategyA": "active", "strategyB": "inactive" },\n    "netOutcomePct": 0.25\n  }\n]'}
             className={`w-full rounded-lg border px-3 py-2 text-[11px] leading-relaxed font-mono ${tc.input}`}
           />
         </label>
@@ -178,6 +178,18 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
               ))}
             </div>
             <div className={`text-xs ${tc.textSecondary}`}>Phi coefficient: <span className="font-mono">{report.phiCoefficient ?? '—'}</span></div>
+
+            {report.metadata && (
+              <div className={`rounded-lg p-3 text-[11px] leading-relaxed ${tc.surfaceElevated} ${tc.textMuted}`}>
+                <div className="font-semibold mb-1">{isAr ? 'عقد البيانات المعتمد' : 'Validated data contract'}</div>
+                <div>
+                  {report.metadata.primaryTimeframe} · {report.metadata.outcomeHorizonMs} ms · {report.metadata.costModelId}
+                </div>
+                <div className="font-mono break-all">
+                  {report.metadata.datasetId} · {report.metadata.dataHash.slice(0, 18)}… · {report.metadata.universeSnapshotId}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className={`border rounded-xl p-5 space-y-3 ${tc.surface}`}>

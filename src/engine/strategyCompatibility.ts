@@ -16,6 +16,15 @@ export interface StrategyCompatibilityObservation {
   observationId: string;
   symbol: string;
   decisionAt: number;
+  featureCutoffAt: number;
+  primaryTimeframe: string;
+  outcomeStartAt: number;
+  outcomeEndAt: number;
+  outcomeHorizonMs: number;
+  costModelId: string;
+  datasetId: string;
+  dataHash: string;
+  universeSnapshotId: string;
   foldId?: string;
   regimeId?: string;
   signals: Record<string, CompatibilitySignalState | undefined>;
@@ -50,6 +59,14 @@ export interface CompatibilityGroupReport {
 export interface StrategyCompatibilityReport {
   strategyA: string;
   strategyB: string;
+  metadata: {
+    primaryTimeframe: string;
+    outcomeHorizonMs: number;
+    costModelId: string;
+    datasetId: string;
+    dataHash: string;
+    universeSnapshotId: string;
+  } | null;
   decision: CompatibilityDecision;
   eligibleObservations: number;
   excludedObservations: number;
@@ -194,6 +211,7 @@ export function analyzeStrategyCompatibility(
   }
 
   const seen = new Set<string>();
+  let runMetadata: StrategyCompatibilityReport['metadata'] = null;
   const eligible: Array<{
     a: boolean;
     b: boolean;
@@ -214,13 +232,57 @@ export function analyzeStrategyCompatibility(
     const validIdentity =
       typeof observation.symbol === 'string' &&
       observation.symbol.trim().length > 0 &&
-      Number.isFinite(observation.decisionAt);
+      Number.isFinite(observation.decisionAt) &&
+      Number.isFinite(observation.featureCutoffAt) &&
+      observation.featureCutoffAt <= observation.decisionAt &&
+      typeof observation.primaryTimeframe === 'string' &&
+      observation.primaryTimeframe.trim().length > 0 &&
+      Number.isFinite(observation.outcomeStartAt) &&
+      Number.isFinite(observation.outcomeEndAt) &&
+      Number.isFinite(observation.outcomeHorizonMs) &&
+      observation.outcomeHorizonMs > 0 &&
+      observation.outcomeStartAt >= observation.decisionAt &&
+      observation.outcomeEndAt > observation.outcomeStartAt &&
+      Math.abs(
+        observation.outcomeEndAt - observation.outcomeStartAt - observation.outcomeHorizonMs
+      ) <= 1 &&
+      typeof observation.costModelId === 'string' &&
+      observation.costModelId.trim().length > 0 &&
+      typeof observation.datasetId === 'string' &&
+      observation.datasetId.trim().length > 0 &&
+      typeof observation.dataHash === 'string' &&
+      observation.dataHash.trim().length > 0 &&
+      typeof observation.universeSnapshotId === 'string' &&
+      observation.universeSnapshotId.trim().length > 0;
     const validStates =
       (stateA === 'active' || stateA === 'inactive') &&
       (stateB === 'active' || stateB === 'inactive');
     if (!validIdentity || !validStates || !Number.isFinite(observation.netOutcomePct)) {
       excludedObservations++;
       continue;
+    }
+
+    const rowMetadata = {
+      primaryTimeframe: observation.primaryTimeframe,
+      outcomeHorizonMs: observation.outcomeHorizonMs,
+      costModelId: observation.costModelId,
+      datasetId: observation.datasetId,
+      dataHash: observation.dataHash,
+      universeSnapshotId: observation.universeSnapshotId,
+    };
+    if (!runMetadata) {
+      runMetadata = rowMetadata;
+    } else if (
+      runMetadata.primaryTimeframe !== rowMetadata.primaryTimeframe ||
+      runMetadata.outcomeHorizonMs !== rowMetadata.outcomeHorizonMs ||
+      runMetadata.costModelId !== rowMetadata.costModelId ||
+      runMetadata.datasetId !== rowMetadata.datasetId ||
+      runMetadata.dataHash !== rowMetadata.dataHash ||
+      runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId
+    ) {
+      throw new Error(
+        'All eligible observations must share timeframe, horizon, cost model, dataset and universe'
+      );
     }
 
     eligible.push({
@@ -288,6 +350,7 @@ export function analyzeStrategyCompatibility(
   return {
     strategyA,
     strategyB,
+    metadata: runMetadata,
     decision,
     eligibleObservations: eligible.length,
     excludedObservations,
@@ -308,7 +371,7 @@ export function analyzeStrategyCompatibility(
     byRegime: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.regimeId }))),
     minimumCohortSize,
     notes: [
-      'All cohorts use the same frozen forward-return horizon and cost convention.',
+      'All eligible rows are validated against one timeframe, outcome horizon, cost model, dataset and point-in-time universe.',
       'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
       'This analyzer does not calculate native strategy exits, portfolio returns, or causal attribution.',
       'ANALYZABLE means cohort counts meet the caller-supplied minimum; it is not a performance pass.',
