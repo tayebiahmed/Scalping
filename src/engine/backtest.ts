@@ -472,13 +472,17 @@ export function runBacktest(
     (t) => t.intrabarAmbiguousConservativeSl
   ).length;
 
-  // In-Sample (first 65%) vs Out-of-Sample (last 35%) split
-  const splitIdx = Math.floor(firstEvaluationIndex + Math.max(1, endIdx - firstEvaluationIndex) * 0.65);
+  // In-Sample (first 65%) vs Out-of-Sample (last 35%) split.
+  const evaluationBarsCount = Math.max(0, endIdx - firstEvaluationIndex + 1);
+  const splitIdx =
+    evaluationBarsCount > 0
+      ? firstEvaluationIndex + Math.floor((evaluationBarsCount - 1) * 0.65)
+      : firstEvaluationIndex - 1;
   const isTrades = trades.filter((t) => t.index <= splitIdx);
   const oosTrades = trades.filter((t) => t.index > splitIdx);
   const inSample = summarizeTradeSubset(
     'In-Sample (65%)',
-    Math.max(0, splitIdx - firstEvaluationIndex),
+    splitIdx >= firstEvaluationIndex ? splitIdx - firstEvaluationIndex + 1 : 0,
     isTrades
   );
   const outOfSample = summarizeTradeSubset(
@@ -487,12 +491,17 @@ export function runBacktest(
     oosTrades
   );
 
-  // Rolling 3-fold Walk-Forward breakdown
-  const span = Math.max(1, endIdx - firstEvaluationIndex + 1);
-  const foldSize = Math.max(1, Math.floor(span / 3));
+  // Rolling 3-fold Walk-Forward breakdown.
+  const span = evaluationBarsCount;
+  const foldSize = span > 0 ? Math.max(1, Math.floor(span / 3)) : 0;
   const walkForwardFolds: BacktestSplitStats[] = [0, 1, 2].map((f) => {
     const fStart = firstEvaluationIndex + f * foldSize;
-    const fEnd = f === 2 ? endIdx : fStart + foldSize - 1;
+    const fEnd =
+      span === 0
+        ? firstEvaluationIndex - 1
+        : f === 2
+          ? endIdx
+          : Math.min(endIdx, fStart + foldSize - 1);
     const foldTrades = trades.filter((t) => t.index >= fStart && t.index <= fEnd);
     return summarizeTradeSubset(
       `WF Fold ${f + 1}`,
