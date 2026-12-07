@@ -136,6 +136,9 @@ const ProPerformancePage = React.lazy(() =>
 const ProSystemPage = React.lazy(() =>
   import('./pro/components/ProSystemPage.tsx').then((module) => ({ default: module.ProSystemPage }))
 );
+const ProOpportunityPage = React.lazy(() =>
+  import('./pro/components/ProOpportunityPage.tsx').then((module) => ({ default: module.ProOpportunityPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1936,6 +1939,28 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === 'admin' && pathname === '/pro/opportunities') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز الفرص...' : 'Loading opportunity intelligence...'}</div>}>
+        <ProOpportunityPage
+          lang={lang}
+          results={results}
+          progress={progress}
+          btcRegime={btcRegime}
+          watchlist={watchlist}
+          onToggleWatchlist={handleToggleWatchlist}
+          onOpenChart={(symbol, tf) => {
+            setSelectedSymbol(symbol);
+            if (tf) setChartTimeframe(tf);
+            navigatePath('/pro/intelligence');
+          }}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (currentUser.role === 'admin' && pathname === '/pro/system' && settings) {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز النظام...' : 'Loading system center...'}</div>}>
@@ -1985,7 +2010,7 @@ export default function App() {
           lang={lang}
           settings={settings}
           results={results}
-          initialSymbol={results[0]?.symbol || 'BTCUSDT'}
+          initialSymbol={selectedSymbol || results[0]?.symbol || 'BTCUSDT'}
           onNavigate={navigatePath}
           onLogout={handleLogout}
         />
