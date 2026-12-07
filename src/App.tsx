@@ -127,6 +127,9 @@ const ProOperationsPage = React.lazy(() =>
 const ProSignalResearchPage = React.lazy(() =>
   import('./pro/components/ProSignalResearchPage.tsx').then((module) => ({ default: module.ProSignalResearchPage }))
 );
+const ProTradeIntelligencePage = React.lazy(() =>
+  import('./pro/components/ProTradeIntelligencePage.tsx').then((module) => ({ default: module.ProTradeIntelligencePage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1922,6 +1925,21 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/intelligence' && settings) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز التحليل...' : 'Loading market intelligence...'}</div>}>
+        <ProTradeIntelligencePage
+          lang={lang}
+          settings={settings}
+          results={results}
+          initialSymbol={results[0]?.symbol || 'BTCUSDT'}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
