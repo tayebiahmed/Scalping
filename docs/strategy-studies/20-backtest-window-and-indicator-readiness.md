@@ -13,7 +13,7 @@ This note defines the historical data window used by `runBacktest` and the minim
 - Entry remains at the next candle open. The historical signal and its indicators only use candles through the signal candle.
 - If the selected window is shorter than the warmup plus the required holding horizon, the run naturally produces no eligible evaluations.
 
-This definition makes the same trailing window reproducible when callers supply different amounts of older history.
+This definition makes the same trailing window reproducible when callers supply different amounts of older history. For example, a 1m Scalping run needs 200 closed bars inside the selected window; the evaluator first runs on the 200th bar, and the following bar is used for the simulated entry. If the requested window cannot contain the warmup plus the configured holding horizon, no evaluation is performed.
 
 ## Current minimum history
 
