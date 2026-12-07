@@ -123,3 +123,12 @@
 - يحفظ ملخص الاختبار الإطار الأعلى وعدد التقييمات التي توفرت لها بيانات تأكيد صالحة.
 
 هذا يثبت سلامة مسار التنفيذ والسببية فقط، ولا يثبت أن التأكيد متعدد الأطر يحسن النتائج. يجب إجراء مقارنة مستقلة بين نفس الإطار وإطار أعلى، على البيانات والتكاليف والخروج وتقسيم OOS نفسها، قبل استنتاج أي قيمة إضافية.
+
+
+## 13. Final source-audit addendum — scanner vs historical MTF
+
+PR #92 corrected the historical backtest: higher-timeframe candles are only included after their close timestamp is no later than the primary decision close. This is a causal historical-data guarantee.
+
+A separate scanner-path caveat remains: if the configured higher-timeframe indicator snapshot is missing, the scanner currently substitutes the primary timeframe indicator snapshot. Therefore a result can carry the configured confirmation timeframe label without having a distinct higher-timeframe indicator source for that scan. This was documented but not changed in this research-only pass. Any dataset or result export used to study MTF value must verify the actual source timeframe, not just the configured label.
+
+No evidence is yet available that higher-timeframe confirmation improves OOS performance; that requires a paired comparison using the same primary candles, costs, exit rules and chronological folds.
