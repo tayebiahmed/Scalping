@@ -1058,6 +1058,7 @@ export interface BacktestSplitStats {
   profitFactor: number;
   expectancyPct: number;
   maxDrawdownPct: number;
+  /** Unannualized per-trade Sharpe-like ratio; not comparable across different trade horizons. */
   sharpeRatio: number | null;
 }
 
@@ -1122,6 +1123,7 @@ export interface BacktestSummary {
   expectancyPct?: number;
   avgWinPct?: number;
   avgLossPct?: number;
+  /** Unannualized per-trade Sharpe-like ratio; not annualized or frequency-normalized. */
   sharpeRatio?: number | null;
   avgMaePct?: number;
   avgMfePct?: number;

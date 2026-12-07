@@ -109,6 +109,23 @@ function classifyBarRegime(
   return 'ranging';
 }
 
+/**
+ * Per-trade Sharpe-like ratio. This is deliberately NOT annualized:
+ * trade intervals are irregular and cannot be annualized from trade count alone.
+ */
+export function calculateUnannualizedTradeSharpe(returnsPct: number[]): number | null {
+  if (returnsPct.length < 2 || returnsPct.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+  const mean = returnsPct.reduce((sum, value) => sum + value, 0) / returnsPct.length;
+  const variance =
+    returnsPct.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+    (returnsPct.length - 1);
+  const standardDeviation = Math.sqrt(variance);
+  if (standardDeviation <= 1e-6) return null;
+  return Number((mean / standardDeviation).toFixed(2));
+}
+
 function summarizeTradeSubset(
   label: string,
   barsCount: number,
@@ -142,17 +159,9 @@ function summarizeTradeSubset(
     if (dd > maxDrawdownPct) maxDrawdownPct = dd;
   }
 
-  let sharpeRatio: number | null = null;
-  if (signalCount >= 3) {
-    const mean = trades.reduce((s, t) => s + t.netReturnPct, 0) / signalCount;
-    const variance =
-      trades.reduce((s, t) => s + (t.netReturnPct - mean) ** 2, 0) /
-      (signalCount - 1);
-    const std = Math.sqrt(variance);
-    if (std > 1e-6) {
-      sharpeRatio = Number(((mean / std) * Math.sqrt(signalCount)).toFixed(2));
-    }
-  }
+  const sharpeRatio = calculateUnannualizedTradeSharpe(
+    trades.map((trade) => trade.netReturnPct)
+  );
 
   return {
     label,
