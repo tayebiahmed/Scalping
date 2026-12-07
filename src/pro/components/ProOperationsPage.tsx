@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, ArrowLeft, Bell, Bot, ChartNoAxesCombined, LogOut, ShieldCheck, Wallet } from 'lucide-react';
-import type { Language } from '../../engine/types.ts';
+import type { Language, TrackedSignalRecord } from '../../engine/types.ts';
 
 interface Props {
   lang: Language;
@@ -13,6 +13,7 @@ interface Props {
   integration: { configured: boolean; testnet: boolean; hasError: boolean };
   alertsCount: number;
   signalHistoryCount: number;
+  trackedSignals: TrackedSignalRecord[];
 }
 
 const usd = (value: number) => Number.isFinite(value) ? value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }) : '—';
@@ -56,6 +57,16 @@ export const ProOperationsPage: React.FC<Props> = (props) => {
             {metric(ar ? 'نسبة النجاح المسجلة' : 'Recorded win rate', pct(props.signals.winRatePct), <ChartNoAxesCombined className="h-4 w-4 text-cyan-300"/>)}
           </div>
           <p className="text-[10px] text-slate-500">{ar ? 'هذه إحصاءات سجل الإشارات فقط، وليست نتائج الباكتيست أو المحفظة الورقية.' : 'These metrics belong only to tracked signals, not backtests or the paper portfolio.'}</p>
+        </section>
+        <section className="space-y-3">
+          <div><h3 className="text-sm font-bold">{ar ? 'الإشارات المتتبعة من النظام الأصلي' : 'Tracked signals from the classic engine'}</h3><p className="mt-1 text-[10px] text-slate-500">{ar ? 'عرض السجل الموجود كما هو، مع المصدر والاستراتيجية والحالة. لا يتم إنشاء إشارات جديدة أو إرسال تنبيهات من هذه الصفحة.' : 'Displays existing records with source, strategy and status. This page does not create new signals or send alerts.'}</p></div>
+          <div className="overflow-x-auto rounded-xl border border-[#1B2942] bg-[#0B1220]">
+            <table className="w-full min-w-[700px] text-start text-xs">
+              <thead className="bg-[#07101D] text-[10px] text-slate-500"><tr><th className="p-3">{ar ? 'الرمز' : 'Symbol'}</th><th className="p-3">{ar ? 'الاستراتيجية' : 'Strategy'}</th><th className="p-3">{ar ? 'الإطار' : 'Timeframe'}</th><th className="p-3">{ar ? 'المصدر' : 'Source'}</th><th className="p-3">{ar ? 'الحالة' : 'Status'}</th><th className="p-3">{ar ? 'الأداء الحالي' : 'Current P/L'}</th></tr></thead>
+              <tbody>{[...props.trackedSignals].sort((a,b) => b.updatedAt-a.updatedAt).slice(0,20).map(signal => <tr key={signal.id} className="border-t border-slate-800"><td className="p-3 font-mono font-bold text-white">{signal.symbol}</td><td className="p-3 text-slate-300">{signal.strategy}</td><td className="p-3 text-slate-400">{signal.timeframe}</td><td className="p-3 text-slate-400">{signal.source === 'telegram' ? 'Telegram' : 'Scanner'}{signal.telegramMessageId ? <span className="ms-2 text-cyan-300">• {ar ? 'رسالة مرتبطة' : 'Message linked'}</span> : null}</td><td className="p-3 text-slate-300">{signal.status}</td><td className={'p-3 font-mono ' + (signal.currentPnlPct >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{signal.currentPnlPct.toFixed(2)}%</td></tr>)}</tbody>
+            </table>
+            {props.trackedSignals.length === 0 ? <div className="p-8 text-center text-xs text-slate-500">{ar ? 'لا توجد إشارات متتبعة في اللقطة الحالية.' : 'No tracked signals in the current snapshot.'}</div> : null}
+          </div>
         </section>
         <section className="space-y-3">
           <h3 className="text-sm font-bold">{ar ? 'المحفظة الورقية' : 'Paper portfolio'}</h3>
