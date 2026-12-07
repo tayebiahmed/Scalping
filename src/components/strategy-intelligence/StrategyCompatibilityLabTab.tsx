@@ -178,6 +178,18 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
               ))}
             </div>
             <div className={`text-xs ${tc.textSecondary}`}>Phi coefficient: <span className="font-mono">{report.phiCoefficient ?? '—'}</span></div>
+
+            {report.metadata && (
+              <div className={`rounded-lg p-3 text-[11px] leading-relaxed ${tc.surfaceElevated} ${tc.textMuted}`}>
+                <div className="font-semibold mb-1">{isAr ? 'عقد البيانات المعتمد' : 'Validated data contract'}</div>
+                <div>
+                  {report.metadata.primaryTimeframe} · {report.metadata.outcomeHorizonMs} ms · {report.metadata.costModelId}
+                </div>
+                <div className="font-mono break-all">
+                  {report.metadata.datasetId} · {report.metadata.dataHash.slice(0, 18)}… · {report.metadata.universeSnapshotId}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className={`border rounded-xl p-5 space-y-3 ${tc.surface}`}>
