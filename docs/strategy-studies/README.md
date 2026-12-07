@@ -61,6 +61,7 @@ Each strategy is reviewed independently before any combination is considered.
 - [Upstream signed historical dataset producer contract](./27-upstream-signed-dataset-producer-contract.md)
 - [Binance Public Data source assessment](./28-binance-public-data-source-assessment.md)
 - [Historical Kline Importer v1](./30-historical-kline-importer-v1.md)
+- [Binance Spot Historical Archive Acquirer v1](./31-binance-archive-acquirer-v1.md)
 
 ## Research standards and experiment queue
 
