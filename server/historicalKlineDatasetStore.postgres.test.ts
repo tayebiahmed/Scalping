@@ -12,7 +12,7 @@ const databaseUrl = process.env.DATABASE_URL ?? '';
 
 function assertIsDedicatedLocalTestDatabase(): void {
   const url = new URL(databaseUrl);
-  const databaseName = url.pathname.replace(/^\\//, '');
+  const databaseName = url.pathname.replace(/^\//, '');
   if (!['localhost', '127.0.0.1', '::1'].includes(url.hostname) || databaseName !== 'scalpingdz_test') {
     throw new Error('PostgreSQL integration tests require the dedicated local scalpingdz_test database only');
   }
