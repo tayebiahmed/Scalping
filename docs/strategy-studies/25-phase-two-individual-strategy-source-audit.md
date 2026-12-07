@@ -210,14 +210,20 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 - Missing/invalid taker-buy base volume remains undefined; explicit zero is preserved. This prevents missing exchange data from being mislabeled as measured zero and counted as measured CVD coverage.
 - Tests cover close-time boundaries, future rows, invalid OHLC, zero-vs-missing taker volume, and same-key cache reuse.
 
-**Remaining priorities:**
-- **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input for each of the eight evaluators.
-- **P2 — Immutable historical datasets and run manifests:** obtain point-in-time universe snapshots and raw/normalized hashes.
-- **P2 — Comparative experiments:** after boundary tests and data readiness, run each evaluator under common signal and separate native-exit protocols.
+**Completed — PR #95: evaluator threshold boundary tests** ([merged](https://github.com/tayebiahmed/Scalping/pull/95)):
+- Exact threshold tests now cover the seven generic evaluators: Explosion RSI boundary, Scalping EMA9/EMA21, Breakout resistance close, Momentum prior-high buffer, Pre-Breakout Bollinger width, Early Detection compression percentile, and Scalping Explosion volume surge.
+- Trend Pullback retains its separate detailed entry/exit, slippage, resampling, and activation-gate tests.
+- These tests establish that the code follows its documented thresholds; they do not establish market performance.
+
+**Remaining research prerequisites (not code defects):**
+- **P2 — Immutable historical datasets and run manifests:** obtain point-in-time universe snapshots and raw/normalized hashes. The repository currently has no immutable OHLCV archive suitable for a reproducible full-universe comparison.
+- **P2 — Comparative experiments:** after data readiness, run each evaluator under a common signal protocol and a separate native-exit protocol, with trial registry and OOS uncertainty.
 
 ## 7. Current phase decision
 
 - Eight individual source reviews: **SOURCE-VERIFIED**.
+- Exact threshold boundary coverage: **TEST-COVERED** for all seven generic evaluators; Trend Pullback remains separately covered.
+- Immutable historical data: **NOT AVAILABLE IN REPOSITORY**; reproducible performance comparison remains blocked.
 - Performance for seven generic evaluators: **NOT ESTABLISHED** under native strategy exits.
 - Trend Pullback tested specification: **BLOCKED** by its recorded activation gates; the corrected harness does not create a new performance result.
 - Advanced Early Detection MTF path: **IMPLEMENTED AND CAUSALITY-TESTED**; incremental performance contribution **NOT ESTABLISHED** pending controlled OOS comparison.
@@ -227,7 +233,7 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 
 ## 8. Reviewed source files
 
-`src/engine/candleData.ts`; `src/engine/strategies.ts`; `src/engine/strategies/trendPullbackScalper.ts`; `src/engine/indicators.ts`; `src/engine/backtest.ts`; `server/scannerRunner.ts`; `server/binanceService.ts`; `src/engine/strategyCatalog.ts`; `tests/scanner.test.ts`; `tests/trendPullbackScalper.test.ts`; `tests/causalBacktestGates.test.ts`; `tests/candleData.test.ts`; `tests/backtestAccuracy.test.ts`; `reports/trend-pullback-backtest-report.md`; studies 17 and 23.
+`src/engine/candleData.ts`; `src/engine/strategies.ts`; `src/engine/strategies/trendPullbackScalper.ts`; `src/engine/indicators.ts`; `src/engine/backtest.ts`; `server/scannerRunner.ts`; `server/binanceService.ts`; `src/engine/strategyCatalog.ts`; `tests/scanner.test.ts`; `tests/trendPullbackScalper.test.ts`; `tests/causalBacktestGates.test.ts`; `tests/candleData.test.ts`; `tests/strategyEvaluatorBoundaries.test.ts`; `tests/backtestAccuracy.test.ts`; `reports/trend-pullback-backtest-report.md`; studies 17 and 23.
 
 This is the first source-audit pass of Phase 2. The issue register is the next implementation queue; the library remains open and each strategy retains its own identity and lineage.
 
@@ -245,3 +251,18 @@ The literature supports treating these rules as testable hypotheses, not univers
 - **“Technical Analysis in Cryptocurrency Markets: Do Transaction Costs and Bubbles Matter?” (2022).** The study evaluated 69 moving-average and breakout rules at daily and one-minute horizons, highlighting that transaction-cost effects vary by coin and bubble regime. [Journal of International Financial Markets, Institutions & Money / DOI](https://doi.org/10.1016/j.intfin.2022.101601).
 
 **Application to this repository:** the strongest shared lesson is methodological: freeze the exact rule set, include realistic costs, log every attempted variant, correct for multiple testing, and require chronological out-of-sample validation. None of these papers establishes that the current 5m/15m thresholds, score weights, or exit rules are profitable.
+
+
+## 10. Phase 2 closure — individual study complete
+
+The individual source-study pass is complete for the eight implemented entry evaluators and the separate Pre-Explosion composite. The closure package includes:
+- exact code-level conditions and thresholds;
+- phase precedence, warnings, and known indicator semantics;
+- implementation-vs-research classification;
+- overlap and double-counting risks;
+- test coverage and threshold boundary checks;
+- historical backtest integrity corrections;
+- literature cross-check with explicit limits on transferring results across assets and horizons;
+- a prioritized remaining-data and experiment queue.
+
+**Important boundary:** Phase 2 closes the individual study and source-verification work. It does not certify profitability, optimize parameters, or replace historical OOS experiments. The repository contains no immutable historical OHLCV archive and complete run artifacts for a valid cross-strategy comparison. Until those exist, performance remains **NOT ESTABLISHED**. The next phase may design composites from the independently studied components, but empirical promotion remains blocked until the data and validation prerequisites are satisfied.
