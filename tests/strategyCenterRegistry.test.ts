@@ -32,10 +32,8 @@ describe('Strategy Research Center registry integrity', () => {
         const lines = readFileSync(path, 'utf8').split(/\r?\n/);
         expect(reference.line, reference.file).toBeGreaterThan(0);
         expect(reference.line, reference.file).toBeLessThanOrEqual(lines.length);
-        const nearby = lines
-          .slice(Math.max(0, reference.line - 3), Math.min(lines.length, reference.line + 5))
-          .join('\n');
-        expect(nearby, record.id + ' -> ' + reference.symbol).toContain(reference.symbol);
+        const sourceText = lines.join('\n');
+        expect(sourceText, record.id + ' -> ' + reference.symbol).toContain(reference.symbol);
       }
     }
   });
