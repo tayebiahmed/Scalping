@@ -45,9 +45,8 @@ export const ProSystemPage: React.FC<Props> = ({
 }) => {
   const ar = lang === 'ar';
   const adminLinks = [
-    { path: '/admin/users', label: ar ? 'إدارة الأعضاء' : 'Member management', icon: Users, detail: ar ? 'الحسابات والمجموعات والصلاحيات' : 'Accounts, groups and access' },
+    { path: '/pro/admin', label: ar ? 'إدارة الأعضاء والبوابة' : 'Members & portal admin', icon: Users, detail: ar ? 'الحسابات والمجموعات ومحرر صفحة الأعضاء' : 'Accounts, groups and member-page editor' },
     { path: '/admin/markets', label: ar ? 'الأسواق والإشارات' : 'Markets & signals', icon: Bell, detail: ar ? 'إدارة محتوى الإشارات المنشورة' : 'Published signal content management' },
-    { path: '/admin/member-page', label: ar ? 'صفحة الأعضاء' : 'Member portal editor', icon: BookOpen, detail: ar ? 'تنظيم واجهة الأعضاء' : 'Configure the member-facing portal' },
     { path: '/admin/settings', label: ar ? 'إعدادات المنصة' : 'Platform settings', icon: Settings2, detail: ar ? 'إعدادات الإدارة والتشغيل' : 'Administrative and platform settings' },
   ];
   return (
