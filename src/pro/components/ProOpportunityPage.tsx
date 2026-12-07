@@ -20,8 +20,8 @@ export const ProOpportunityPage: React.FC<Props> = ({
 }) => {
   const ar = lang === 'ar';
   return (
-    <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-[#060A13] text-slate-100">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2942] bg-[#080E1A]/95 px-4 py-3 backdrop-blur">
+    <div dir={ar ? 'rtl' : 'ltr'} className="scalping-pro-page min-h-screen bg-[#060A13] text-slate-100">
+      <header className="scalping-pro-header sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2942] bg-[#080E1A]/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center gap-3"><div className="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-2 text-cyan-200"><Compass className="h-5 w-5"/></div><div><h1 className="font-black">ScalpingDZ <span className="text-cyan-300">Pro</span></h1><p className="text-[10px] text-slate-500">{ar ? 'ذكاء الفرص وتصنيف السوق' : 'Opportunity intelligence & market classification'}</p></div></div>
         <div className="flex flex-wrap gap-2"><button onClick={() => onNavigate('/pro')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs"><ArrowLeft className="inline h-3 w-3"/> {ar ? 'لوحة القيادة' : 'Command Center'}</button><button onClick={() => onNavigate('/pro/research')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{ar ? 'مختبر الإشارات' : 'Signal Research'}</button><button onClick={() => onNavigate('/pro/engines')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{ar ? 'محركات السوق' : 'Market Engines'}</button><button onClick={onLogout} aria-label={ar ? 'تسجيل الخروج' : 'Sign out'} className="rounded-lg border border-slate-700 p-2"><LogOut className="h-4 w-4"/></button></div>
       </header>
