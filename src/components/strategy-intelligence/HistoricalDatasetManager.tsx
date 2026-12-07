@@ -93,7 +93,7 @@ export const HistoricalDatasetManager: React.FC<{ lang: Language; theme: CenterT
         </button>
       </div>
 
-      <div className={`rounded-lg border p-3 text-xs ${tc.border} ${tc.panel}`}>
+      <div className={`rounded-lg border p-3 text-xs ${tc.border} ${tc.surfaceElevated}`}>
         <div className="flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
           <p className={tc.textSecondary}>{isAr ? 'بحث تاريخي فقط. لا يتم إرسال أوامر تداول أو نشر إشارات تيليغرام من هذه الأداة. يلزم اتصال PostgreSQL لحفظ الأرشيف.' : 'Research only: this tool does not place orders or publish Telegram signals. PostgreSQL is required for durable storage.'}</p>
