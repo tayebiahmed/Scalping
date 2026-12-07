@@ -305,6 +305,7 @@ export const RESEARCH_CANDIDATES = [
   ['onchain-news-momentum', 'On-Chain / News Momentum', 'زخم الأخبار وبيانات السلسلة', 'research_candidate', 'يتطلب مصادر بيانات مستقلة؛ لا يثبت وجود تغذية أو تنفيذ في الكود الحالي.'],
 ] as const;
 
+export const ADDITIONAL_RESEARCH_CANDIDATES = [
   // Additional research families collected for deduplicated review. None are wired to runtime.
   ['time-series-momentum', 'Time-Series Momentum', 'زخم السلسلة الزمنية', 'research_candidate', 'يقيس استمرار عائد الأصل عبر الزمن؛ يجب فصله عن Momentum الحالي بتعريف نافذة وفرضية واختبار مستقل.'],
   ['cross-sectional-momentum', 'Cross-Sectional Momentum', 'الزخم المقارن بين الأصول', 'research_candidate', 'يرتب الأصول نسبياً حسب أدائها؛ مختلف عن قياس زخم الأصل منفرداً.'],
@@ -342,6 +343,12 @@ export const RESEARCH_CANDIDATES = [
   ['news-event-classification', 'News Event Classification', 'تصنيف أحداث الأخبار', 'research_candidate', 'يصنف الأخبار والأحداث؛ يجب قياس وقت النشر والتأخر وأثر الحدث تاريخياً.'],
   ['developer-activity', 'Developer Activity Research', 'أبحاث نشاط المطورين', 'research_candidate', 'عامل أساسي طويل الأفق وليس إشارة سكالبينغ مباشرة.'],
   ['token-supply-analysis', 'Token Supply and Unlock Analysis', 'تحليل العرض وفتح الرموز', 'research_candidate', 'يدرس العرض والتوزيع ومواعيد الفتح؛ عامل سياقي يحتاج مصادر موثقة.'],
+] as const;
+
+export const ALL_RESEARCH_CANDIDATES = [
+  ...RESEARCH_CANDIDATES,
+  ...ADDITIONAL_RESEARCH_CANDIDATES,
+] as const;
 
 export const EXECUTION_METHODS = [
   { id: 'time-based-exit', nameEn: 'Time-Based Exit', nameAr: 'الخروج الزمني', descriptionAr: 'قاعدة خروج يمكن إرفاقها باستراتيجية، وليست استراتيجية دخول مستقلة.' },
