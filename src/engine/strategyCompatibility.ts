@@ -34,6 +34,19 @@ export interface CompatibilityCohortStats {
   medianNetOutcomePct: number | null;
 }
 
+export interface CompatibilityGroupReport {
+  groupId: string;
+  eligibleObservations: number;
+  bothActiveCount: number;
+  jaccardOverlapPct: number | null;
+  cohorts: {
+    bothActive: CompatibilityCohortStats;
+    aOnly: CompatibilityCohortStats;
+    bOnly: CompatibilityCohortStats;
+    neitherActive: CompatibilityCohortStats;
+  };
+}
+
 export interface StrategyCompatibilityReport {
   strategyA: string;
   strategyB: string;
@@ -52,6 +65,8 @@ export interface StrategyCompatibilityReport {
     neitherActive: CompatibilityCohortStats;
   };
   underpoweredCohorts: Array<'bothActive' | 'aOnly' | 'bOnly' | 'neitherActive'>;
+  byFold: CompatibilityGroupReport[];
+  byRegime: CompatibilityGroupReport[];
   minimumCohortSize: number;
   notes: string[];
 }
@@ -111,6 +126,55 @@ function summarize(values: number[]): CompatibilityCohortStats {
   };
 }
 
+function summarizeGroup(
+  groupId: string,
+  rows: Array<{ a: boolean; b: boolean; outcome: number }>
+): CompatibilityGroupReport {
+  const both: number[] = [];
+  const aOnly: number[] = [];
+  const bOnly: number[] = [];
+  const neither: number[] = [];
+  let aActiveCount = 0;
+  let bActiveCount = 0;
+  for (const row of rows) {
+    if (row.a) aActiveCount++;
+    if (row.b) bActiveCount++;
+    if (row.a && row.b) both.push(row.outcome);
+    else if (row.a) aOnly.push(row.outcome);
+    else if (row.b) bOnly.push(row.outcome);
+    else neither.push(row.outcome);
+  }
+  const unionCount = aActiveCount + bActiveCount - both.length;
+  return {
+    groupId,
+    eligibleObservations: rows.length,
+    bothActiveCount: both.length,
+    jaccardOverlapPct:
+      unionCount > 0 ? Number(((both.length / unionCount) * 100).toFixed(4)) : null,
+    cohorts: {
+      bothActive: summarize(both),
+      aOnly: summarize(aOnly),
+      bOnly: summarize(bOnly),
+      neitherActive: summarize(neither),
+    },
+  };
+}
+
+function summarizeGroups(
+  rows: Array<{ a: boolean; b: boolean; outcome: number; groupId?: string }>
+): CompatibilityGroupReport[] {
+  const groups = new Map<string, Array<{ a: boolean; b: boolean; outcome: number }>>();
+  for (const row of rows) {
+    if (!row.groupId?.trim()) continue;
+    const current = groups.get(row.groupId) ?? [];
+    current.push({ a: row.a, b: row.b, outcome: row.outcome });
+    groups.set(row.groupId, current);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([groupId, groupRows]) => summarizeGroup(groupId, groupRows));
+}
+
 /**
  * Compares two signal streams against the same frozen forward-return horizon.
  * Invalid/missing signal states and non-finite outcomes are excluded, never
@@ -134,6 +198,8 @@ export function analyzeStrategyCompatibility(
     a: boolean;
     b: boolean;
     outcome: number;
+    foldId?: string;
+    regimeId?: string;
   }> = [];
   let excludedObservations = 0;
 
@@ -161,6 +227,8 @@ export function analyzeStrategyCompatibility(
       a: stateA === 'active',
       b: stateB === 'active',
       outcome: observation.netOutcomePct,
+      foldId: observation.foldId,
+      regimeId: observation.regimeId,
     });
   }
 
@@ -236,6 +304,8 @@ export function analyzeStrategyCompatibility(
     phiCoefficient,
     cohorts,
     underpoweredCohorts,
+    byFold: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.foldId }))),
+    byRegime: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.regimeId }))),
     minimumCohortSize,
     notes: [
       'All cohorts use the same frozen forward-return horizon and cost convention.',
