@@ -31,8 +31,9 @@ Existing strict-forward-window guard remains in place.
 
 - Cryptographically verify the upstream universe membership fingerprint against an immutable snapshot manifest. The analyzer currently checks snapshot as-of time, symbol membership, consistent sorted member lists, and fingerprint consistency, but does not independently recompute or authenticate the fingerprint.
 - Regime labels are accepted only with an observation timestamp no later than the decision and a source version; the analyzer cannot independently prove that the upstream regime calculation itself was causal.
-- Replace naive Wilson-only uncertainty with dependence-aware block/cluster resampling and add multiple-testing correction.
-- Build separate native-entry/exit and portfolio-level evaluators.
+- Wilson intervals remain descriptive only. A deterministic symbol-cluster bootstrap utility now estimates a cluster-level mean interval (and returns null for fewer than two symbol clusters); it does not model within-symbol dependence beyond clustering. Holm family-wise correction is available for externally computed p-value families; this analyzer does not manufacture p-values or declare statistical significance.
+- Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. Fold-level purge/embargo remains an upstream split-construction requirement and is not inferred from a fold label.
+- Keep native entry/exit evaluation and portfolio-combination evaluation as separate evaluation contracts and result types. The pairwise compatibility report remains conditional association only; these distinct evaluators are not computed by this analyzer and require their own frozen inputs, cost accounting, and tests.
 - Add symbol-cluster and overlapping-outcome purge/embargo validation.
 
 No scanner, Telegram, exchange connection, or execution behavior is changed.
@@ -44,3 +45,10 @@ Each eligible observation now carries the universe snapshot timestamp, member li
 A non-empty fingerprint is not proof of authenticity. This analyzer does not recompute a cryptographic digest or verify a signed immutable manifest; that remains an upstream data-ingestion responsibility and a remaining gate.
 
 If a regime label is supplied, it must include an observation timestamp no later than the decision and a non-empty source version. This guards against explicitly future-dated labels but does not prove that the upstream regime calculation used only causal inputs.
+
+## Dependence, multiplicity, and overlap safeguards
+
+- The analyzer rejects overlapping forward outcome windows for the same normalized symbol, venue, and timeframe. This is a strict guard, not a substitute for chronological fold construction with a purge and embargo sized to the maximum label horizon.
+- `clusterBootstrapMeanInterval` resamples symbol-level cluster means with a deterministic seed. It returns no interval for fewer than two clusters. It assumes symbols are independent clusters and does not remove serial dependence inside a symbol; cross-symbol market-wide dependence can still remain.
+- `adjustPValuesHolm` applies Holm step-down family-wise error correction to a supplied family of p-values. The compatibility analyzer itself does not calculate p-values, so callers must define the full tested family before interpreting corrected values.
+- Native strategy entry/exit P&L and portfolio combination results must be produced by distinct evaluators. This analyzer deliberately reports only shared forward-outcome association and overlap. A passing compatibility report cannot be re-labeled as strategy profitability or portfolio performance.
