@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import { isBacktestPhaseAllowed, runBacktest } from '../src/engine/backtest.ts';
+import { calculateMomentumDivergences } from '../src/engine/indicators.ts';
+import type { Candle, MacdResult } from '../src/engine/types.ts';
+
+const MINUTE = 60_000;
+
+function makeCandles(count: number, intervalMs = MINUTE): Candle[] {
+  return Array.from({ length: count }, (_, index) => {
+    const openTime = 1_710_000_000_000 + index * intervalMs;
+    const price = 100;
+    return {
+      openTime,
+      closeTime: openTime + intervalMs - 1,
+      o: price,
+      h: price * 1.002,
+      l: price * 0.998,
+      c: price,
+      v: 1_000,
+    };
+  });
+}
+
+function makeDivergenceCandles(count: number): Candle[] {
+  const start = 1_710_000_000_000;
+  return Array.from({ length: count }, (_, index) => {
+    let low = 9 + index * 0.01;
+    if (index === 20) low = 8;
+    if (index >= 21 && index <= 27) low = 8.1 - ((index - 21) / 7) * 0.5;
+    if (index === 28) low = 7.5;
+    if (index === 29) low = 7.7;
+    if (index === 30) low = 7.8;
+    const close = 9.4 + index * 0.001;
+    return {
+      openTime: start + index * MINUTE,
+      closeTime: start + (index + 1) * MINUTE - 1,
+      o: close,
+      h: 10 + index * 0.001,
+      l: low,
+      c: close,
+      v: 1_000,
+    };
+  });
+}
+
+function flatMacd(length: number): MacdResult[] {
+  return Array.from({ length }, () => ({
+    line: 0,
+    signal: 0,
+    histogram: 0,
+    prevLine: 0,
+    prevSignal: 0,
+    prevHistogram: 0,
+    improving: false,
+  }));
+}
+
+describe('P0 causal safeguards for research backtests', () => {
+  it('does not confirm a swing pivot until both right-side bars exist', () => {
+    const candles = makeDivergenceCandles(31);
+    const rsi = Array.from({ length: candles.length }, () => 50);
+    rsi[20] = 30;
+    rsi[28] = 40;
+    const macd = flatMacd(candles.length);
+    const nowMs = candles[candles.length - 1].closeTime;
+
+    const beforeRightConfirmation = calculateMomentumDivergences(
+      candles.slice(0, 30),
+      rsi.slice(0, 30),
+      macd.slice(0, 30),
+      nowMs
+    );
+    expect(beforeRightConfirmation.rsiDivergence).toBe('none');
+
+    const afterRightConfirmation = calculateMomentumDivergences(
+      candles,
+      rsi,
+      macd,
+      nowMs
+    );
+    expect(afterRightConfirmation.rsiDivergence).toBe('regular_bullish');
+    expect(afterRightConfirmation.confirmedOnClosedCandle).toBe(true);
+  });
+
+  it('excludes an open final candle before calculating divergence', () => {
+    const candles = makeDivergenceCandles(28);
+    const nowMs = candles[26].closeTime;
+    candles[27].closeTime = nowMs + MINUTE;
+
+    const result = calculateMomentumDivergences(candles, undefined, undefined, nowMs);
+
+    expect(result.confirmedOnClosedCandle).toBe(false);
+    expect(result.rsiDivergence).toBe('none');
+    expect(result.macdDivergence).toBe('none');
+  });
+
+  it('rejects non-entry and failure phases even when the score threshold is met', () => {
+    expect(isBacktestPhaseAllowed('preBreakout', 'Compression Only')).toBe(false);
+    expect(
+      isBacktestPhaseAllowed('preBreakout', 'Failed Breakout / Return Inside Range')
+    ).toBe(false);
+    expect(isBacktestPhaseAllowed('breakout', 'False Breakout Risk')).toBe(false);
+    expect(isBacktestPhaseAllowed('earlyDetection', 'High Volatility Risk')).toBe(false);
+  });
+
+  it('requires a confirmed phase for breakout backtests by default', () => {
+    expect(isBacktestPhaseAllowed('breakout', 'Testing Resistance')).toBe(false);
+    expect(isBacktestPhaseAllowed('breakout', 'No Breakout')).toBe(false);
+    expect(isBacktestPhaseAllowed('breakout', 'Breakout Confirmed')).toBe(true);
+  });
+
+  it('supports a narrower explicit phase allowlist without bypassing failure guards', () => {
+    expect(
+      isBacktestPhaseAllowed('preBreakout', 'Near Breakout', ['Near Breakout'])
+    ).toBe(true);
+    expect(
+      isBacktestPhaseAllowed('preBreakout', 'Compression with Improving Momentum', [
+        'Near Breakout',
+      ])
+    ).toBe(false);
+    expect(
+      isBacktestPhaseAllowed('preBreakout', 'Failed Breakout', ['Failed Breakout'])
+    ).toBe(false);
+  });
+
+  it('filters candles that had not closed at the configured historical cutoff', () => {
+    const candles = makeCandles(140);
+    const asOfMs = candles[138].closeTime;
+    const result = runBacktest(candles, {
+      symbol: 'TESTUSDT',
+      strategy: 'scalping',
+      timeframe: '1m',
+      lookbackBars: candles.length,
+      holdingBars: 3,
+      feePct: 0.1,
+      slippagePct: 0.05,
+      minScore: 101,
+      asOfMs,
+    });
+
+    expect(result.totalBars).toBe(139);
+    expect(result.trades).toHaveLength(0);
+  });
+});
