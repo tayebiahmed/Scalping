@@ -1,8 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Activity, BarChart3, Bell, BookOpen, ChevronDown,
-  ExternalLink, Globe, Layers3, LogOut, Radar, Search, ShieldCheck, Sparkles,
-  Target,
+  Activity, ExternalLink, Globe, Layers3, LogOut, Radar, Search,
+  ShieldCheck, Sparkles,
 } from 'lucide-react';
 import type { BtcRegimeSnapshot, Language, UnifiedScanResult } from '../../engine/types.ts';
 import { ProSectionHub } from './ProSectionHub.tsx';
