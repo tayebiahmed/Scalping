@@ -148,7 +148,7 @@ export function evaluateHistoricalDatasetReadbackIntegrity(
   const qualityRecord = quality !== null && typeof quality === 'object'
     ? quality as { rowCount?: unknown }
     : null;
-  const candleCountMatchesQuality = Number.isInteger(qualityRecord?.rowCount) && qualityRecord.rowCount === candleCount;
+  const candleCountMatchesQuality = qualityRecord !== null && Number.isInteger(qualityRecord.rowCount) && qualityRecord.rowCount === candleCount;
   return {
     datasetId: input.datasetId,
     verified: archiveSha256 && normalizedDataHash && candleCountMatchesQuality,
