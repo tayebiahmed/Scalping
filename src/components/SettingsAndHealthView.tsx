@@ -34,6 +34,7 @@ import type { BinanceSpotStatus } from './PaperPortfolioView.tsx';
 import { formatDateTime } from '../utils/format.ts';
 import { ApiKeyManager } from './ApiKeyManager.tsx';
 import { GeminiConnectionPanel } from './strategy-intelligence/GeminiConnectionPanel.tsx';
+import { AlertsAndTelegramView } from './AlertsAndTelegramView.tsx';
 import { safeFetchJson } from '../engine/binanceClient.ts';
 import { platformApi } from '../engine/platformClient.ts';
 import type { TrainingParameterSuggestion } from '../engine/trainingTypes.ts';
@@ -56,6 +57,13 @@ interface SettingsAndHealthViewProps {
   ) => Promise<{ ok: boolean; error?: string } | void>;
   onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
   onOpenTelegramSettings?: () => void;
+  alerts?: AlertLogEntry[];
+  signalHistory?: SignalHistoryEntry[];
+  availableSymbols?: string[];
+  onRefreshAlerts?: () => Promise<void>;
+  onClearAlerts?: () => Promise<void>;
+  soundEnabled?: boolean;
+  onToggleSound?: (enabled: boolean) => void;
 }
 
 export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
@@ -74,6 +82,13 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   onUpdatePaperConfig,
   onRefreshBinanceStatus,
   onOpenTelegramSettings,
+  alerts = [],
+  signalHistory = [],
+  availableSymbols = [],
+  onRefreshAlerts = async () => {},
+  onClearAlerts = async () => {},
+  soundEnabled = true,
+  onToggleSound = () => {},
 }) => {
   const isAr = lang === 'ar';
   const [newExcluded, setNewExcluded] = useState('');
@@ -85,6 +100,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   const [spotFeedback, setSpotFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [showTelegramSettings, setShowTelegramSettings] = useState(false);
 
   // Direct In-App Binance Key Management state
   const [apiKeyDraft, setApiKeyDraft] = useState('');
@@ -448,9 +464,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           </div>
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
             <div className="min-w-0"><GeminiConnectionPanel lang={lang} /></div>
-            <button type="button" onClick={onOpenTelegramSettings} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-sky-400/25 bg-sky-400/[0.08] px-4 py-3 text-xs font-bold text-sky-200 transition-all hover:border-sky-300/50 hover:bg-sky-400/15"><MessageSquareText className="h-4 w-4" />{isAr ? "فتح إعدادات Telegram والتنسيق" : "Open Telegram settings & formatting"}</button>
+            <button type="button" onClick={() => setShowTelegramSettings((value) => !value)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-sky-400/25 bg-sky-400/[0.08] px-4 py-3 text-xs font-bold text-sky-200 transition-all hover:border-sky-300/50 hover:bg-sky-400/15"><MessageSquareText className="h-4 w-4" />{isAr ? (showTelegramSettings ? "إخفاء إعدادات Telegram" : "إعدادات Telegram والتنسيق") : (showTelegramSettings ? "Hide Telegram settings" : "Telegram settings & formatting")}</button>
           </div>
           <p className="text-[11px] leading-6 text-slate-400">{isAr ? "حالة Gemini لا تكشف المفاتيح السرية. إعدادات Telegram التفصيلية وقوالب الرسائل محفوظة في مركز التنبيهات الحالي." : "Gemini status never exposes secret keys. Detailed Telegram settings and message templates remain in the existing Alerts center."}</p>
+        </section>
+      )}
+      {!readOnly && showTelegramSettings && (
+        <section className="settings-telegram-embedded rounded-2xl border border-sky-400/20 bg-[#081321]/90 p-3 sm:p-4">
+          <div className="mb-3 flex items-center gap-2 px-1"><MessageSquareText className="h-4 w-4 text-sky-300" /><h2 className="text-sm font-bold text-white">{isAr ? 'إعدادات Telegram' : 'Telegram settings'}</h2></div>
+          <AlertsAndTelegramView settings={settings} diagnostics={diagnostics} alerts={alerts} signalHistory={signalHistory} availableSymbols={availableSymbols} lang={lang} onUpdateSettings={onUpdateSettings} onResetSettings={onResetSettings} onRefreshAlerts={onRefreshAlerts} onClearAlerts={onClearAlerts} soundEnabled={soundEnabled} onToggleSound={onToggleSound} readOnly={readOnly} />
         </section>
       )}
       {!readOnly && pendingTrainingProposal && (
