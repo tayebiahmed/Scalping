@@ -27,6 +27,10 @@ describe('ScalpingDZ Pro isolation', () => {
     expect(app).toContain("lazy(() =>");
     expect(app).toContain("pathname === '/pro'");
     expect(app).toContain("navigatePath('/pro')");
-    expect(app).toContain("pathname === '/scanner'");
+    // Classic scanner navigation is handled by selectScannerPage, not by a
+    // top-level pathname === '/scanner' render branch.
+    expect(app).toContain("window.location.pathname !== '/scanner'");
+    expect(app).toContain("window.history.pushState(null, '', '/scanner')");
+    expect(app).toContain("setPathname('/scanner')");
   });
 });
