@@ -118,6 +118,9 @@ import { t } from './i18n.ts';
 const ScalpingDZProPage = React.lazy(() =>
   import('./pro/components/ScalpingDZProPage.tsx').then((module) => ({ default: module.ScalpingDZProPage }))
 );
+const ProStrategyLibraryPage = React.lazy(() =>
+  import('./pro/components/ProStrategyLibraryPage.tsx').then((module) => ({ default: module.ProStrategyLibraryPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1897,6 +1900,14 @@ export default function App() {
   }
 
   const currentUser = authSession.user;
+
+  if (currentUser.role === 'admin' && pathname === '/pro/strategies') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مكتبة الاستراتيجيات...' : 'Loading strategy library...'}</div>}>
+        <ProStrategyLibraryPage lang={lang} onNavigate={navigatePath} onLogout={handleLogout} />
+      </React.Suspense>
+    );
+  }
 
   if (currentUser.role === 'admin' && pathname === '/pro') {
     return (
