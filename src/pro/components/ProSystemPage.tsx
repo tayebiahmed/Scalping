@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, ExternalLink, LogOut,
+  ArrowLeft, Bell, ExternalLink, LogOut,
   Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 import { AlertsAndTelegramView } from '../../components/AlertsAndTelegramView.tsx';
