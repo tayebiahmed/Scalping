@@ -37,6 +37,8 @@ export interface StrategyCompatibilityObservation {
   universeSnapshotAsOfAt: number;
   universeMembers: string[];
   universeMembershipFingerprint: string;
+  universeManifestSignature: string;
+  universeManifestKeyId: string;
   foldId?: string;
   regimeId?: string;
   regimeObservedAt?: number;
@@ -221,6 +223,22 @@ function summarizeGroups(
 
 
 
+export interface UniverseManifestVerificationPayload {
+  snapshotId: string;
+  asOfAt: number;
+  members: string[];
+  membershipFingerprint: string;
+  manifestSignature: string;
+  manifestKeyId: string;
+  datasetId: string;
+  dataHash: string;
+}
+
+export interface StrategyCompatibilityOptions {
+  foldWindows?: ChronologicalFoldWindow[];
+  verifyUniverseManifest: (payload: UniverseManifestVerificationPayload) => boolean;
+}
+
 export interface ChronologicalFoldWindow {
   foldId: string;
   foldIndex: number;
@@ -348,7 +366,7 @@ export function analyzeStrategyCompatibility(
   strategyA: string,
   strategyB: string,
   minimumCohortSize: number,
-  foldWindows?: ChronologicalFoldWindow[]
+  options: StrategyCompatibilityOptions
 ): StrategyCompatibilityReport {
   if (!strategyA.trim() || !strategyB.trim() || strategyA === strategyB) {
     throw new Error('Two distinct non-empty strategy IDs are required');
@@ -357,6 +375,10 @@ export function analyzeStrategyCompatibility(
     throw new Error('minimumCohortSize must be a positive integer');
   }
 
+  if (!options || typeof options.verifyUniverseManifest !== 'function') {
+    throw new Error('A trusted universe manifest signature verifier is required');
+  }
+  const foldWindows = options.foldWindows;
   const hasFoldLabels = observations.some((observation) => observation.foldId !== undefined);
   if (hasFoldLabels && (!foldWindows || observations.some((observation) => !observation.foldId))) {
     throw new Error('Every fold-labeled observation requires a complete chronological fold schedule');
@@ -433,6 +455,8 @@ export function analyzeStrategyCompatibility(
       observation.universeMembers.some((member) => member.trim().toUpperCase() === observation.symbol.trim().toUpperCase()) &&
       typeof observation.universeMembershipFingerprint === 'string' &&
       observation.universeMembershipFingerprint.trim().length > 0 &&
+      typeof observation.universeManifestSignature === 'string' && observation.universeManifestSignature.trim().length > 0 &&
+      typeof observation.universeManifestKeyId === 'string' && observation.universeManifestKeyId.trim().length > 0 &&
       (observation.regimeId === undefined || (
         typeof observation.regimeId === 'string' && observation.regimeId.trim().length > 0 &&
         Number.isFinite(observation.regimeObservedAt) &&
@@ -447,6 +471,26 @@ export function analyzeStrategyCompatibility(
     const fold = observation.foldId ? foldById.get(observation.foldId) : undefined;
     const validFold = !hasFoldLabels || (!!fold && observation.decisionAt >= fold.startAt && observation.decisionAt < fold.endAt && observation.outcomeEndAt <= fold.endAt);
     if (!validIdentity || !validStates || !validFold || !Number.isFinite(observation.netOutcomePct)) {
+      excludedObservations++;
+      continue;
+    }
+
+    let manifestVerified = false;
+    try {
+      manifestVerified = options.verifyUniverseManifest({
+        snapshotId: observation.universeSnapshotId,
+        asOfAt: observation.universeSnapshotAsOfAt,
+        members: observation.universeMembers.map((member) => member.trim().toUpperCase()).sort(),
+        membershipFingerprint: observation.universeMembershipFingerprint,
+        manifestSignature: observation.universeManifestSignature,
+        manifestKeyId: observation.universeManifestKeyId,
+        datasetId: observation.datasetId,
+        dataHash: observation.dataHash,
+      }) === true;
+    } catch {
+      manifestVerified = false;
+    }
+    if (!manifestVerified) {
       excludedObservations++;
       continue;
     }
@@ -608,7 +652,7 @@ export function analyzeStrategyCompatibility(
     byRegime: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.regimeId }))),
     minimumCohortSize,
     notes: [
-      'Every eligible symbol must belong to a supplied point-in-time universe snapshot whose as-of time is not later than the decision; snapshot membership fingerprint is required and compared consistently but its cryptographic authenticity is not verified here.',
+      'Every eligible symbol must belong to a point-in-time universe snapshot whose as-of time is not later than the decision; a caller-supplied trusted verifier must authenticate the signed manifest binding the normalized members, fingerprint, snapshot, dataset ID and data hash.',
       'Regime labels require observation and feature-cutoff timestamps no later than the decision plus a source version; upstream causal computation is not independently re-executed here.',
       'Overlapping forward outcome windows for the same symbol, venue and timeframe are rejected; callers must apply additional fold-level purge and embargo rules before analysis.',
       'All eligible rows are validated against one venue, timeframe, outcome horizon, cost model, dataset, point-in-time universe and fixed strategy lineage.',
