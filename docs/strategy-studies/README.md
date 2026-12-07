@@ -53,6 +53,8 @@ Each strategy is reviewed independently before any combination is considered.
 - [Batch 1 deep dive](./13-batch-1-deep-dive.md)
 - [Batch 2 deep dive](./14-batch-2-deep-dive.md)
 
+**Reconciliation status (2026-12-07):** all 64 canonical candidate IDs match the two 32-item batches and the deep-dive documents; no catalog candidate is missing. This is documentation coverage, not performance validation. See the reconciliation section in [Phase 2 source audit](./25-phase-two-individual-strategy-source-audit.md).
+
 ## Research standards and experiment queue
 
 - [Global validation and experiment standard](./17-global-validation-and-experiment-standard.md)
