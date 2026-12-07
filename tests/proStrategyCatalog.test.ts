@@ -18,12 +18,12 @@ describe('Canonical Pro strategy library', () => {
   });
 
   it('covers every runtime StrategyId without renaming legacy IDs', () => {
-    const runtimeIds = new Set(ALL_STRATEGY_CATALOG_RECORDS.flatMap((x) => x.runtimeStrategyId ? [x.runtimeStrategyId] : []));
+    const runtimeIds = new Set<string>(ALL_STRATEGY_CATALOG_RECORDS.flatMap((x) => 'runtimeStrategyId' in x && x.runtimeStrategyId ? [x.runtimeStrategyId] : []));
     for (const id of Object.keys(DEFAULT_ENABLED_STRATEGIES)) expect(runtimeIds.has(id), id).toBe(true);
   });
 
   it('keeps research candidates distinct from implemented evaluators', () => {
-    const implemented = new Set(ALL_STRATEGY_CATALOG_RECORDS.map((x) => x.id));
+    const implemented = new Set<string>(ALL_STRATEGY_CATALOG_RECORDS.map((x) => x.id));
     for (const [id] of RESEARCH_CANDIDATES) expect(implemented.has(id)).toBe(false);
     expect(RESEARCH_CANDIDATES.length).toBeGreaterThan(0);
   });
