@@ -35,4 +35,26 @@ describe('CVD taker-volume provenance', () => {
     expect(result.takerBuyPct).toBeGreaterThan(50);
     expect(result.cvd20Usd).toBeGreaterThan(0);
   });
+  it('reports measured provenance and volume coverage for exchange taker-buy data', () => {
+    const result = computeCvdMetrics(candlesWithTakerBuyVolume(4));
+
+    expect(result.provenance).toEqual({
+      classification: 'exchange_measured',
+      measuredBarsCount: 20,
+      estimatedBarsCount: 0,
+      measuredVolumeCoveragePct: 100,
+    });
+  });
+
+  it('reports mixed provenance and volume-weighted coverage when some bars are estimated', () => {
+    const candles = candlesWithTakerBuyVolume(4);
+    candles[0] = { ...candles[0], takerBuyVol: undefined };
+    const result = computeCvdMetrics(candles);
+
+    expect(result.provenance?.classification).toBe('mixed');
+    expect(result.provenance?.measuredBarsCount).toBe(19);
+    expect(result.provenance?.estimatedBarsCount).toBe(1);
+    expect(result.provenance?.measuredVolumeCoveragePct).toBe(95);
+  });
+
 });

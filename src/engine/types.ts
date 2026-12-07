@@ -938,6 +938,13 @@ export interface CvdMetricsSnapshot {
   biasLabelAr: string;
   biasLabelEn: string;
   bars: CvdBarPoint[];
+  /** Describes whether taker-buy inputs were exchange-measured or estimated from candle bodies. */
+  provenance?: {
+    classification: 'exchange_measured' | 'ohlcv_estimated' | 'mixed';
+    measuredBarsCount: number;
+    estimatedBarsCount: number;
+    measuredVolumeCoveragePct: number;
+  };
 }
 
 export interface OrderBookWallsAnalysis {
