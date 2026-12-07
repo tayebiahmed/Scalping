@@ -142,6 +142,9 @@ const ProOpportunityPage = React.lazy(() =>
 const ProMarketEnginesPage = React.lazy(() =>
   import('./pro/components/ProMarketEnginesPage.tsx').then((module) => ({ default: module.ProMarketEnginesPage }))
 );
+const ProQuantResearchPage = React.lazy(() =>
+  import('./pro/components/ProQuantResearchPage.tsx').then((module) => ({ default: module.ProQuantResearchPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1937,6 +1940,36 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/quant') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز البحث الكمي...' : 'Loading quant research...'}</div>}>
+        <ProQuantResearchPage
+          lang={lang}
+          results={results}
+          trackedSignals={outcomes}
+          paperPortfolio={paperPortfolio}
+          btcRegime={btcRegime}
+          availableSymbols={availableSymbols}
+          initialSymbol={selectedSymbol}
+          preExplosionWeights={settings?.preExplosionWeights}
+          onToggleLang={handleToggleLanguage}
+          onOpenChart={(symbol, tf) => {
+            setSelectedSymbol(symbol);
+            if (tf) setChartTimeframe(tf);
+            navigatePath('/pro/intelligence');
+          }}
+          onInspectSignal={(symbol) => {
+            setSelectedSymbol(symbol);
+            navigatePath('/pro/intelligence');
+          }}
+          onRefreshGlobalData={fetchAllData}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
