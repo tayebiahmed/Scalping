@@ -39,7 +39,7 @@ describe('Audited historical paper backtest', () => {
     const candles = makeCandles(220);
     const result = runBacktest(candles, {
       symbol: 'TESTUSDT',
-      strategy: 'scalping',
+      strategy: 'momentum',
       timeframe: '1h',
       lookbackBars: candles.length,
       holdingBars: 8,
@@ -69,7 +69,7 @@ describe('Audited historical paper backtest', () => {
 
     const result = runBacktest(candles, {
       symbol: 'TESTUSDT',
-      strategy: 'scalping',
+      strategy: 'momentum',
       timeframe: '1h',
       lookbackBars: candles.length,
       holdingBars: 3,

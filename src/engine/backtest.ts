@@ -39,6 +39,34 @@ const TIMEFRAME_MS: Partial<Record<Timeframe, number>> = {
 };
 
 /**
+ * Minimum causal history required before a strategy is evaluated.
+ * This is indicator readiness, not a claim that the strategy is profitable.
+ */
+export function getBacktestWarmupBars(
+  strategy: BacktestConfig['strategy'],
+  timeframe: Timeframe
+): number {
+  if (strategy === 'scalping') return 200; // explicit EMA200 condition
+  if (
+    strategy === 'earlyDetection' ||
+    strategy === 'preBreakout' ||
+    strategy === 'scalpingExplosion'
+  ) {
+    return 120; // 20-bar Bollinger calculation plus up to 100 width observations
+  }
+  if (strategy === 'preExplosion') {
+    const intervalMs = TIMEFRAME_MS[timeframe];
+    const rollingDayBars = intervalMs
+      ? Math.ceil(86_400_000 / intervalMs)
+      : 120;
+    return Math.max(120, rollingDayBars);
+  }
+  // Momentum and Breakout treat EMA200 as optional in their current evaluators.
+  return 60;
+}
+
+
+/**
  * Calculates a true rolling 24-hour quote volume from historical candles.
  * Returns null when the supplied history does not cover the full 24-hour window.
  */
@@ -198,8 +226,16 @@ export function runBacktest(
   explosionConfig?: Partial<ExplosionConfig>
 ): BacktestSummary {
   // Backtests must never treat a still-forming candle as historical evidence.
-  candles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
-  const warmup = 60;
+  const closedCandles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
+  // lookbackBars is the complete trailing historical window, including warmup.
+  // A non-positive/invalid value preserves the legacy "use all supplied history" behavior.
+  const requestedLookbackBars =
+    Number.isFinite(config.lookbackBars) && config.lookbackBars > 0
+      ? Math.max(1, Math.floor(config.lookbackBars))
+      : closedCandles.length;
+  candles = closedCandles.slice(-requestedLookbackBars);
+  const warmupBars = getBacktestWarmupBars(config.strategy, config.timeframe);
+  const firstEvaluationIndex = warmupBars - 1;
   const holdingBars = Math.max(1, config.holdingBars);
   const endIdx = candles.length - holdingBars - 1;
   const roundTripCostPct = config.feePct * 2 + config.slippagePct * 2;
@@ -219,7 +255,7 @@ export function runBacktest(
     relVolThreshold: explosionConfig?.relVolThreshold ?? 1.5,
   };
 
-  for (let i = warmup; i <= endIdx; i++) {
+  for (let i = firstEvaluationIndex; i <= endIdx; i++) {
     // One virtual position at a time: the next entry cannot precede the prior exit.
     if (i < lastExitIdx || i - lastSignalIdx < cooldownBars) continue;
 
@@ -436,13 +472,17 @@ export function runBacktest(
     (t) => t.intrabarAmbiguousConservativeSl
   ).length;
 
-  // In-Sample (first 65%) vs Out-of-Sample (last 35%) split
-  const splitIdx = Math.floor(warmup + Math.max(1, endIdx - warmup) * 0.65);
+  // In-Sample (first 65%) vs Out-of-Sample (last 35%) split.
+  const evaluationBarsCount = Math.max(0, endIdx - firstEvaluationIndex + 1);
+  const splitIdx =
+    evaluationBarsCount > 0
+      ? firstEvaluationIndex + Math.floor((evaluationBarsCount - 1) * 0.65)
+      : firstEvaluationIndex - 1;
   const isTrades = trades.filter((t) => t.index <= splitIdx);
   const oosTrades = trades.filter((t) => t.index > splitIdx);
   const inSample = summarizeTradeSubset(
     'In-Sample (65%)',
-    Math.max(0, splitIdx - warmup),
+    splitIdx >= firstEvaluationIndex ? splitIdx - firstEvaluationIndex + 1 : 0,
     isTrades
   );
   const outOfSample = summarizeTradeSubset(
@@ -451,12 +491,17 @@ export function runBacktest(
     oosTrades
   );
 
-  // Rolling 3-fold Walk-Forward breakdown
-  const span = Math.max(1, endIdx - warmup + 1);
-  const foldSize = Math.max(1, Math.floor(span / 3));
+  // Rolling 3-fold Walk-Forward breakdown.
+  const span = evaluationBarsCount;
+  const foldSize = span > 0 ? Math.max(1, Math.floor(span / 3)) : 0;
   const walkForwardFolds: BacktestSplitStats[] = [0, 1, 2].map((f) => {
-    const fStart = warmup + f * foldSize;
-    const fEnd = f === 2 ? endIdx : fStart + foldSize - 1;
+    const fStart = firstEvaluationIndex + f * foldSize;
+    const fEnd =
+      span === 0
+        ? firstEvaluationIndex - 1
+        : f === 2
+          ? endIdx
+          : Math.min(endIdx, fStart + foldSize - 1);
     const foldTrades = trades.filter((t) => t.index >= fStart && t.index <= fEnd);
     return summarizeTradeSubset(
       `WF Fold ${f + 1}`,
