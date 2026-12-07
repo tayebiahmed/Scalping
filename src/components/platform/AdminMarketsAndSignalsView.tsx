@@ -576,7 +576,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                   <div><span className="text-slate-500">{isAr ? 'الحالة:' : 'Status:'}</span> <b>{selectedDetail.signal.status}</b></div>
                   <div><span className="text-slate-500">{isAr ? 'عنوان الأعضاء:' : 'Member title:'}</span> {selectedDetail.signal.visibility.customTitle || selectedDetail.signal.symbol}</div>
                   <div><span className="text-slate-500">{isAr ? 'تفاصيل الأهداف والوقف:' : 'TP/SL details:'}</span> {selectedDetail.signal.visibility.showFullDetails ? (isAr ? 'ظاهرة' : 'Visible') : (isAr ? 'مخفية' : 'Hidden')}</div>
-                  <div><span className="text-slate-500">{isAr ? 'عدد المجموعات المصرح لها:' : 'Allowed groups:'}</span> {selectedDetail.signal.visibility.visibleGroupIds.length}</div>
+                  <div><span className="text-slate-500">{isAr ? 'عدد المجموعات المصرح لها:' : 'Allowed groups:'}</span> {(selectedDetail.signal.visibility.visibleGroupIds || []).length}</div>
                 </div>
               )}
 
