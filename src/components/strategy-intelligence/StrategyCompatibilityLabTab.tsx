@@ -140,7 +140,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             onChange={(e) => setRawObservations(e.target.value)}
             rows={10}
             spellCheck={false}
-            placeholder={'[\n  {\n    "observationId": "obs-001",\n    "symbol": "SAMPLE",\n    "decisionAt": 1700000000000,\n    "foldId": "fold-1",\n    "regimeId": "trend",\n    "signals": { "strategyA": "active", "strategyB": "inactive" },\n    "netOutcomePct": 0.25\n  }\n]'}
+            placeholder={'[\n  {\n    "observationId": "obs-001",\n    "symbol": "SAMPLE",\n    "decisionAt": 1700000000000,\n    "primaryTimeframe": "5m",\n    "outcomeStartAt": 1700000000000,\n    "outcomeEndAt": 1700000300000,\n    "outcomeHorizonMs": 300000,\n    "costModelId": "fees-slip-v1",\n    "datasetId": "historical-dataset-v1",\n    "universeSnapshotId": "universe-2026-12-01",\n    "foldId": "fold-1",\n    "regimeId": "trend",\n    "signals": { "strategyA": "active", "strategyB": "inactive" },\n    "netOutcomePct": 0.25\n  }\n]'}
             className={`w-full rounded-lg border px-3 py-2 text-[11px] leading-relaxed font-mono ${tc.input}`}
           />
         </label>
