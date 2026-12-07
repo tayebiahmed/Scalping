@@ -37,7 +37,7 @@ const portfolio = {
   initialEquity: 1000,
   equityCurve: [{ at: 100, equity: 1000 }, { at: 200, equity: 1010 }],
   netReturnPct: 1,
-  maxDrawdownPct: 0.5,
+  maxDrawdownPct: 0,
 };
 
 describe('separate strategy evaluation contracts', () => {
@@ -76,4 +76,19 @@ describe('separate strategy evaluation contracts', () => {
       equityCurve: [{ at: 200, equity: 1000 }, { at: 100, equity: 1010 }],
     })).toThrow('strictly chronological');
   });
+
+  it('reconciles net trade return to gross return less fees and slippage', () => {
+    expect(() => assertNativeStrategyEvaluation({
+      ...native,
+      trades: [{ ...native.trades[0], netReturnPct: 1.1 }],
+    })).toThrow('cost-adjusted returns');
+  });
+
+  it('reconciles portfolio net return and drawdown to its equity curve', () => {
+    expect(() => assertPortfolioCombinationEvaluation({
+      ...portfolio,
+      netReturnPct: 2,
+    })).toThrow('reconcile to the supplied equity curve');
+  });
+
 });
