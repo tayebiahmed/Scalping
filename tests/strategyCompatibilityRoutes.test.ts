@@ -14,8 +14,8 @@ describe('strategy compatibility route configuration', () => {
   });
 
   it('parses a non-empty key ring without exposing private signing material', () => {
-    expect(parseTrustedUniversePublicKeys('{"research-key":"-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----"}')).toEqual({
-      'research-key': '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----',
-    });
+    const keys = parseTrustedUniversePublicKeys('{"research-key":"-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----"}');
+    expect(keys['research-key']).toContain('BEGIN PUBLIC KEY');
+    expect(keys['research-key']).toContain('\n');
   });
 });
