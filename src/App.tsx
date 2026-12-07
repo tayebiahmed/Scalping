@@ -133,6 +133,9 @@ const ProTradeIntelligencePage = React.lazy(() =>
 const ProPerformancePage = React.lazy(() =>
   import('./pro/components/ProPerformancePage.tsx').then((module) => ({ default: module.ProPerformancePage }))
 );
+const ProSystemPage = React.lazy(() =>
+  import('./pro/components/ProSystemPage.tsx').then((module) => ({ default: module.ProSystemPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1928,6 +1931,32 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/system' && settings) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز النظام...' : 'Loading system center...'}</div>}>
+        <ProSystemPage
+          lang={lang}
+          settings={settings}
+          diagnostics={diagnostics}
+          alerts={alerts}
+          signalHistory={signalHistory}
+          availableSymbols={availableSymbols}
+          soundEnabled={soundEnabled}
+          onUpdateSettings={handleUpdateSettings}
+          onResetSettings={handleResetSettings}
+          onRefreshAlerts={fetchAllData}
+          onClearAlerts={handleClearAlerts}
+          onToggleSound={(enabled) => {
+            setSoundEnabled(enabled);
+            try { localStorage.setItem('scanner_inapp_sound', String(enabled)); } catch { /* ignore storage errors */ }
+          }}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
