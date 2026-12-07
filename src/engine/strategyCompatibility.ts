@@ -54,6 +54,8 @@ export interface CompatibilityCohortStats {
   flats: number;
   hitRatePct: number | null;
   hitRateWilson95Pct: { lower: number; upper: number } | null;
+  independentSymbolClusters: number;
+  clusterBootstrapMean95Pct: { lower: number; upper: number } | null;
   meanNetOutcomePct: number | null;
   medianNetOutcomePct: number | null;
 }
@@ -114,6 +116,8 @@ const EMPTY_STATS: CompatibilityCohortStats = {
   flats: 0,
   hitRatePct: null,
   hitRateWilson95Pct: null,
+  independentSymbolClusters: 0,
+  clusterBootstrapMean95Pct: null,
   meanNetOutcomePct: null,
   medianNetOutcomePct: null,
 };
@@ -143,7 +147,7 @@ function wilsonInterval(wins: number, count: number): { lower: number; upper: nu
   };
 }
 
-function summarize(values: number[]): CompatibilityCohortStats {
+function summarize(values: number[], symbols: string[] = []): CompatibilityCohortStats {
   if (values.length === 0) return { ...EMPTY_STATS };
   const wins = values.filter((value) => value > 0).length;
   const losses = values.filter((value) => value < 0).length;
@@ -155,6 +159,10 @@ function summarize(values: number[]): CompatibilityCohortStats {
     flats,
     hitRatePct: Number(((wins / values.length) * 100).toFixed(4)),
     hitRateWilson95Pct: wilsonInterval(wins, values.length),
+    independentSymbolClusters: new Set(symbols).size,
+    clusterBootstrapMean95Pct: symbols.length === values.length
+      ? clusterBootstrapMeanInterval(values.map((value, index) => ({ clusterId: symbols[index], value })))
+      : null,
     meanNetOutcomePct: Number(
       (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(6)
     ),
@@ -164,21 +172,21 @@ function summarize(values: number[]): CompatibilityCohortStats {
 
 function summarizeGroup(
   groupId: string,
-  rows: Array<{ a: boolean; b: boolean; outcome: number }>
+  rows: Array<{ a: boolean; b: boolean; outcome: number; symbol: string }>
 ): CompatibilityGroupReport {
-  const both: number[] = [];
-  const aOnly: number[] = [];
-  const bOnly: number[] = [];
-  const neither: number[] = [];
+  const both: Array<{ outcome: number; symbol: string }> = [];
+  const aOnly: Array<{ outcome: number; symbol: string }> = [];
+  const bOnly: Array<{ outcome: number; symbol: string }> = [];
+  const neither: Array<{ outcome: number; symbol: string }> = [];
   let aActiveCount = 0;
   let bActiveCount = 0;
   for (const row of rows) {
     if (row.a) aActiveCount++;
     if (row.b) bActiveCount++;
-    if (row.a && row.b) both.push(row.outcome);
-    else if (row.a) aOnly.push(row.outcome);
-    else if (row.b) bOnly.push(row.outcome);
-    else neither.push(row.outcome);
+    if (row.a && row.b) both.push({ outcome: row.outcome, symbol: row.symbol });
+    else if (row.a) aOnly.push({ outcome: row.outcome, symbol: row.symbol });
+    else if (row.b) bOnly.push({ outcome: row.outcome, symbol: row.symbol });
+    else neither.push({ outcome: row.outcome, symbol: row.symbol });
   }
   const unionCount = aActiveCount + bActiveCount - both.length;
   return {
@@ -188,22 +196,22 @@ function summarizeGroup(
     jaccardOverlapPct:
       unionCount > 0 ? Number(((both.length / unionCount) * 100).toFixed(4)) : null,
     cohorts: {
-      bothActive: summarize(both),
-      aOnly: summarize(aOnly),
-      bOnly: summarize(bOnly),
-      neitherActive: summarize(neither),
+      bothActive: summarize(both.map((row) => row.outcome), both.map((row) => row.symbol)),
+      aOnly: summarize(aOnly.map((row) => row.outcome), aOnly.map((row) => row.symbol)),
+      bOnly: summarize(bOnly.map((row) => row.outcome), bOnly.map((row) => row.symbol)),
+      neitherActive: summarize(neither.map((row) => row.outcome), neither.map((row) => row.symbol)),
     },
   };
 }
 
 function summarizeGroups(
-  rows: Array<{ a: boolean; b: boolean; outcome: number; groupId?: string }>
+  rows: Array<{ a: boolean; b: boolean; outcome: number; symbol: string; groupId?: string }>
 ): CompatibilityGroupReport[] {
-  const groups = new Map<string, Array<{ a: boolean; b: boolean; outcome: number }>>();
+  const groups = new Map<string, Array<{ a: boolean; b: boolean; outcome: number; symbol: string }>>();
   for (const row of rows) {
     if (!row.groupId?.trim()) continue;
     const current = groups.get(row.groupId) ?? [];
-    current.push({ a: row.a, b: row.b, outcome: row.outcome });
+    current.push({ a: row.a, b: row.b, outcome: row.outcome, symbol: row.symbol });
     groups.set(row.groupId, current);
   }
   return [...groups.entries()]
@@ -339,7 +347,8 @@ export function analyzeStrategyCompatibility(
   observations: StrategyCompatibilityObservation[],
   strategyA: string,
   strategyB: string,
-  minimumCohortSize: number
+  minimumCohortSize: number,
+  foldWindows?: ChronologicalFoldWindow[]
 ): StrategyCompatibilityReport {
   if (!strategyA.trim() || !strategyB.trim() || strategyA === strategyB) {
     throw new Error('Two distinct non-empty strategy IDs are required');
@@ -347,6 +356,13 @@ export function analyzeStrategyCompatibility(
   if (!Number.isInteger(minimumCohortSize) || minimumCohortSize < 1) {
     throw new Error('minimumCohortSize must be a positive integer');
   }
+
+  const hasFoldLabels = observations.some((observation) => observation.foldId !== undefined);
+  if (hasFoldLabels && (!foldWindows || observations.some((observation) => !observation.foldId))) {
+    throw new Error('Every fold-labeled observation requires a complete chronological fold schedule');
+  }
+  if (foldWindows) validateChronologicalFoldWindows(foldWindows);
+  const foldById = new Map((foldWindows ?? []).map((fold) => [fold.foldId, fold]));
 
   const seen = new Set<string>();
   const seenOpportunities = new Set<string>();
@@ -357,6 +373,7 @@ export function analyzeStrategyCompatibility(
     a: boolean;
     b: boolean;
     outcome: number;
+    symbol: string;
     foldId?: string;
     regimeId?: string;
   }> = [];
@@ -425,7 +442,9 @@ export function analyzeStrategyCompatibility(
     const validStates =
       (stateA === 'active' || stateA === 'inactive') &&
       (stateB === 'active' || stateB === 'inactive');
-    if (!validIdentity || !validStates || !Number.isFinite(observation.netOutcomePct)) {
+    const fold = observation.foldId ? foldById.get(observation.foldId) : undefined;
+    const validFold = !hasFoldLabels || (!!fold && observation.decisionAt >= fold.startAt && observation.decisionAt < fold.endAt && observation.outcomeEndAt <= fold.endAt);
+    if (!validIdentity || !validStates || !validFold || !Number.isFinite(observation.netOutcomePct)) {
       excludedObservations++;
       continue;
     }
@@ -497,25 +516,26 @@ export function analyzeStrategyCompatibility(
       a: stateA === 'active',
       b: stateB === 'active',
       outcome: observation.netOutcomePct,
+      symbol: observation.symbol.trim().toUpperCase(),
       foldId: observation.foldId,
       regimeId: observation.regimeId,
     });
   }
 
-  const both: number[] = [];
-  const aOnly: number[] = [];
-  const bOnly: number[] = [];
-  const neither: number[] = [];
+  const both: Array<{ outcome: number; symbol: string }> = [];
+  const aOnly: Array<{ outcome: number; symbol: string }> = [];
+  const bOnly: Array<{ outcome: number; symbol: string }> = [];
+  const neither: Array<{ outcome: number; symbol: string }> = [];
   let aActiveCount = 0;
   let bActiveCount = 0;
 
   for (const row of eligible) {
     if (row.a) aActiveCount++;
     if (row.b) bActiveCount++;
-    if (row.a && row.b) both.push(row.outcome);
-    else if (row.a) aOnly.push(row.outcome);
-    else if (row.b) bOnly.push(row.outcome);
-    else neither.push(row.outcome);
+    if (row.a && row.b) both.push({ outcome: row.outcome, symbol: row.symbol });
+    else if (row.a) aOnly.push({ outcome: row.outcome, symbol: row.symbol });
+    else if (row.b) bOnly.push({ outcome: row.outcome, symbol: row.symbol });
+    else neither.push({ outcome: row.outcome, symbol: row.symbol });
   }
 
   const denominator = aActiveCount + bActiveCount - both.length;
@@ -535,10 +555,10 @@ export function analyzeStrategyCompatibility(
       : null;
 
   const cohorts = {
-    bothActive: summarize(both),
-    aOnly: summarize(aOnly),
-    bOnly: summarize(bOnly),
-    neitherActive: summarize(neither),
+    bothActive: summarize(both.map((row) => row.outcome), both.map((row) => row.symbol)),
+    aOnly: summarize(aOnly.map((row) => row.outcome), aOnly.map((row) => row.symbol)),
+    bOnly: summarize(bOnly.map((row) => row.outcome), bOnly.map((row) => row.symbol)),
+    neitherActive: summarize(neither.map((row) => row.outcome), neither.map((row) => row.symbol)),
   };
   const underpoweredCohorts = (
     Object.entries(cohorts) as Array<
@@ -584,7 +604,7 @@ export function analyzeStrategyCompatibility(
       'Overlapping forward outcome windows for the same symbol, venue and timeframe are rejected; callers must apply additional fold-level purge and embargo rules before analysis.',
       'All eligible rows are validated against one venue, timeframe, outcome horizon, cost model, dataset, point-in-time universe and fixed strategy lineage.',
       'Cohort returns are conditional forward-outcome associations, not strategy-native backtest P/L or portfolio returns.',
-      'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
+      'Wilson intervals are naive hit-rate descriptors. Each cohort also reports a symbol-cluster bootstrap interval for mean outcome; fewer than two symbol clusters yields no interval, and market-wide cross-symbol dependence may remain.',
       'This analyzer does not calculate native strategy exits, portfolio returns, or causal attribution.',
       'ANALYZABLE means cohort counts meet the caller-supplied minimum; it is not a performance pass.',
     ],
