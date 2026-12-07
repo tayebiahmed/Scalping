@@ -4,8 +4,10 @@ import {
   Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 import { AlertsAndTelegramView } from '../../components/AlertsAndTelegramView.tsx';
+import { SettingsAndHealthView } from '../../components/SettingsAndHealthView.tsx';
+import type { BinanceSpotStatus } from '../../components/PaperPortfolioView.tsx';
 import type {
-  AlertLogEntry, ConnectionDiagnostics, Language, ScannerSettings, SignalHistoryEntry,
+  AlertLogEntry, ConnectionDiagnostics, Language, PaperPortfolioConfig, ScannerSettings, SignalHistoryEntry, TrainingParameterSuggestion,
 } from '../../engine/types.ts';
 
 interface Props {
@@ -16,6 +18,14 @@ interface Props {
   signalHistory: SignalHistoryEntry[];
   availableSymbols: string[];
   soundEnabled: boolean;
+  binanceSpotStatus: BinanceSpotStatus | null;
+  paperConfig: PaperPortfolioConfig;
+  pendingTrainingProposal: TrainingParameterSuggestion | null;
+  onClearPendingTrainingProposal: () => void;
+  onToggleScheduler: (pause: boolean) => Promise<void>;
+  onRefreshDiagnostics: () => Promise<void>;
+  onUpdatePaperConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<{ ok: boolean; error?: string } | void>;
+  onRefreshBinanceStatus: (forceRefresh?: boolean) => Promise<void>;
   onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
   onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
   onRefreshAlerts: () => Promise<void>;
@@ -27,8 +37,10 @@ interface Props {
 
 export const ProSystemPage: React.FC<Props> = ({
   lang, settings, diagnostics, alerts, signalHistory, availableSymbols,
-  soundEnabled, onUpdateSettings, onResetSettings, onRefreshAlerts,
-  onClearAlerts, onToggleSound, onNavigate, onLogout,
+  soundEnabled, binanceSpotStatus, paperConfig, pendingTrainingProposal,
+  onClearPendingTrainingProposal, onToggleScheduler, onRefreshDiagnostics,
+  onUpdatePaperConfig, onRefreshBinanceStatus, onUpdateSettings, onResetSettings,
+  onRefreshAlerts, onClearAlerts, onToggleSound, onNavigate, onLogout,
 }) => {
   const ar = lang === 'ar';
   const adminLinks = [
@@ -71,6 +83,25 @@ export const ProSystemPage: React.FC<Props> = ({
             onClearAlerts={onClearAlerts}
             soundEnabled={soundEnabled}
             onToggleSound={onToggleSound}
+          />
+        </section>
+        <section className="rounded-2xl border border-[#1B2942] bg-[#0B1220] p-3 sm:p-5">
+          <div className="mb-3 flex items-center gap-2 text-xs font-bold text-cyan-200"><Settings2 className="h-4 w-4"/>{ar ? 'صحة النظام وإعدادات الماسح' : 'System health & scanner configuration'}</div>
+          <SettingsAndHealthView
+            settings={settings}
+            diagnostics={diagnostics}
+            binanceSpotStatus={binanceSpotStatus}
+            paperConfig={paperConfig}
+            lang={lang}
+            readOnly
+            pendingTrainingProposal={pendingTrainingProposal}
+            onClearPendingTrainingProposal={onClearPendingTrainingProposal}
+            onUpdateSettings={onUpdateSettings}
+            onResetSettings={onResetSettings}
+            onToggleScheduler={onToggleScheduler}
+            onRefreshDiagnostics={onRefreshDiagnostics}
+            onUpdatePaperConfig={onUpdatePaperConfig}
+            onRefreshBinanceStatus={onRefreshBinanceStatus}
           />
         </section>
         <section className="space-y-3">
