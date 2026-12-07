@@ -200,11 +200,20 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 - The UI exposes the confirmation timeframe and the result records how many evaluations had valid higher-timeframe context.
 - This is an implementation correction only; the MTF performance edge still requires controlled OOS comparison.
 
+**Completed — PR #93: Trend Pullback cost parity** ([merged](https://github.com/tayebiahmed/Scalping/pull/93)):
+- The evaluator's R:R estimate now models adverse per-side slippage on entry, target exit and stop exit.
+- The historical backtest passes its configured slippage into the evaluator. Non-backtest callers retain zero slippage unless explicitly supplied.
+- The next-open gap is still realized separately by the backtest; this change does not claim the signal-close estimate equals the eventual fill.
+
+**Completed — PR #94: closed-kline and CVD provenance integrity** ([merged](https://github.com/tayebiahmed/Scalping/pull/94)):
+- Server and browser now share one validated OHLCV parser and the same conservative latest-row policy.
+- Missing/invalid taker-buy base volume remains undefined; explicit zero is preserved. This prevents missing exchange data from being mislabeled as measured zero and counted as measured CVD coverage.
+- Tests cover close-time boundaries, future rows, invalid OHLC, zero-vs-missing taker volume, and same-key cache reuse.
+
 **Remaining priorities:**
-- **P1 — Trend Pullback cost parity:** include slippage in the R:R eligibility calculation or clearly separate pre-fill estimated R:R from realized next-open R:R.
-- **P1 — Closed-kline service tests:** lock down exact final-bar and cache policy.
-- **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input.
-- **P2 — Comparative experiments:** after P1 and data readiness, run each evaluator under common signal and separate native-exit protocols.
+- **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input for each of the eight evaluators.
+- **P2 — Immutable historical datasets and run manifests:** obtain point-in-time universe snapshots and raw/normalized hashes.
+- **P2 — Comparative experiments:** after boundary tests and data readiness, run each evaluator under common signal and separate native-exit protocols.
 
 ## 7. Current phase decision
 
@@ -212,12 +221,12 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 - Performance for seven generic evaluators: **NOT ESTABLISHED** under native strategy exits.
 - Trend Pullback tested specification: **BLOCKED** by its recorded activation gates; the corrected harness does not create a new performance result.
 - Advanced Early Detection MTF path: **IMPLEMENTED AND CAUSALITY-TESTED**; incremental performance contribution **NOT ESTABLISHED** pending controlled OOS comparison.
-- Trend Pullback split and cross-symbol capital accounting: **CORRECTED IN CODE**; realized-only drawdown limitation remains explicit.
+- Trend Pullback split, cross-symbol equal-weight capital accounting, 5m→15m aggregation, and slippage-aware R:R: **CORRECTED IN CODE**; realized-only drawdown limitation remains explicit.
 - Pre-Explosion ablation: **RESEARCH-BLOCKED** pending immutable, provenance-qualified history.
 - No strategy is combined, promoted, or connected to live execution.
 
 ## 8. Reviewed source files
 
-`src/engine/strategies.ts`; `src/engine/strategies/trendPullbackScalper.ts`; `src/engine/indicators.ts`; `src/engine/backtest.ts`; `server/scannerRunner.ts`; `server/binanceService.ts`; `src/engine/strategyCatalog.ts`; `tests/scanner.test.ts`; `tests/trendPullbackScalper.test.ts`; `tests/causalBacktestGates.test.ts`; `tests/backtestAccuracy.test.ts`; `reports/trend-pullback-backtest-report.md`; studies 17 and 23.
+`src/engine/candleData.ts`; `src/engine/strategies.ts`; `src/engine/strategies/trendPullbackScalper.ts`; `src/engine/indicators.ts`; `src/engine/backtest.ts`; `server/scannerRunner.ts`; `server/binanceService.ts`; `src/engine/strategyCatalog.ts`; `tests/scanner.test.ts`; `tests/trendPullbackScalper.test.ts`; `tests/causalBacktestGates.test.ts`; `tests/candleData.test.ts`; `tests/backtestAccuracy.test.ts`; `reports/trend-pullback-backtest-report.md`; studies 17 and 23.
 
 This is the first source-audit pass of Phase 2. The issue register is the next implementation queue; the library remains open and each strategy retains its own identity and lineage.
