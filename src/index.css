@@ -332,3 +332,49 @@ html[dir="rtl"] .signal-detail-panel { animation-name: scalpingDrawerInRtl; }
 .settings-integrations-panel button:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(0,0,0,.18); }
 .settings-integrations-panel section { border-color: rgba(167,139,250,.24); background: rgba(10,17,31,.72); }
 @media (prefers-reduced-motion: reduce) { .settings-integrations-page { animation: none; } .settings-integrations-panel button:hover { transform: none; } }
+
+
+/* SCALPING DZ — unified premium admin console */
+.admin-console-shell {
+  background:
+    radial-gradient(ellipse at 82% -8%, rgba(16,185,129,.13), transparent 36%),
+    radial-gradient(ellipse at 8% 45%, rgba(59,130,246,.055), transparent 30%),
+    linear-gradient(180deg,#080f1b 0%,#060a13 62%,#080d17 100%);
+}
+.admin-console-topbar {
+  background: rgba(7,13,24,.88);
+  border-color: rgba(100,125,150,.2);
+  box-shadow: 0 10px 34px rgba(0,0,0,.24);
+}
+.admin-console-sidebar {
+  background: linear-gradient(180deg,rgba(10,18,31,.98),rgba(7,13,23,.98));
+  border-color: rgba(100,125,150,.18);
+  box-shadow: 10px 0 34px rgba(0,0,0,.12);
+}
+.admin-console-user {
+  background: linear-gradient(135deg,rgba(16,185,129,.09),rgba(15,23,42,.62));
+  border-color: rgba(52,211,153,.2);
+}
+.admin-console-action {
+  background: rgba(16,185,129,.11);
+  border-color: rgba(52,211,153,.34);
+}
+.admin-console-action:hover {
+  background: rgba(16,185,129,.2);
+  box-shadow: 0 0 22px rgba(16,185,129,.12);
+}
+.admin-console-sidebar button { transition: background .2s ease,color .2s ease,border-color .2s ease,transform .2s ease; }
+.admin-console-sidebar button:hover { transform: translateX(-2px); }
+html[dir="ltr"] .admin-console-sidebar button:hover { transform: translateX(2px); }
+.admin-console-main { animation: scalpingViewportIn .42s cubic-bezier(.2,.75,.25,1) both; }
+.admin-console-shell button:focus-visible { outline: 2px solid rgba(52,211,153,.8); outline-offset: 3px; }
+.admin-console-main > nav button { backdrop-filter: blur(12px); }
+@media (max-width: 640px) {
+  .admin-console-topbar { gap: .35rem; }
+  .admin-console-topbar > div:last-child { gap: .35rem; }
+  .admin-console-main { padding-inline: .75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-console-main { animation: none; }
+  .admin-console-sidebar button:hover { transform: none; }
+}

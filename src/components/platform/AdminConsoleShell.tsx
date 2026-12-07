@@ -153,10 +153,10 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F3F6FB] text-[#17243A] flex flex-col"
+      className="admin-console-shell min-h-screen w-full max-w-full overflow-x-clip text-slate-100 flex flex-col"
     >
       {/* Standalone Admin Management Top Bar */}
-      <header className="sticky top-0 z-30 w-full bg-[#F3F6FB]/90 backdrop-blur-xl border-b border-slate-200 shadow-[0_8px_30px_rgba(30,55,90,0.06)] px-3 sm:px-5 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+      <header className="admin-console-topbar sticky top-0 z-30 w-full backdrop-blur-xl border-b px-3 sm:px-5 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
@@ -172,24 +172,24 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
               e.preventDefault();
               onSelectPage('adminUsers');
             }}
-            className="inline-flex items-center gap-2 text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
             <ShieldCheck className="w-4 h-4 text-[#0F9D78] shrink-0" />
             <span>
-              CryptoScanner <span className="text-[#C58B16]">Admin</span>
+              SCALPING DZ <span className="text-emerald-300">CONTROL</span>
             </span>
           </a>
         </div>
 
-        <nav className="hidden xl:flex items-center gap-6 text-xs font-medium text-slate-500">
+        <nav className="hidden xl:flex items-center gap-6 text-xs font-medium text-slate-400">
           {topNavLinks.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onSelectPage(item.id)}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-700 ${
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
                 activePage === item.id
-                  ? 'text-[#C58B16] underline underline-offset-8 decoration-[#C58B16]'
+                  ? 'text-emerald-300 underline underline-offset-8 decoration-emerald-400'
                   : ''
               }`}
             >
@@ -206,7 +206,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
               window.history.pushState(null, '', '/admin/strategy-intelligence');
               window.dispatchEvent(new PopStateEvent('popstate'));
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0F9D78]/60 bg-[#0F9D78]/15 text-[#0F9D78] hover:bg-[#0F9D78]/25 text-xs font-bold whitespace-nowrap shrink-0 transition-all shadow-sm"
+            className="admin-console-action inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-emerald-300 text-xs font-bold whitespace-nowrap shrink-0 transition-all shadow-sm"
           >
             <BarChart3 className="w-3.5 h-3.5 text-[#0F9D78]" />
             <span>{isAr ? 'مركز ذكاء الاستراتيجيات المستقل ↗' : 'Strategy Intel Center (Standalone) ↗'}</span>
@@ -215,7 +215,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           <button
             type="button"
             onClick={onOpenScanner}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 hover:bg-emerald-500/25 text-emerald-100 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
           >
             <Radar className="w-3.5 h-3.5 text-[#0F9D78]" />
             <span>{isAr ? 'صفحة الفحص (Scanner)' : 'Admin Scanner'}</span>
@@ -224,7 +224,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           <button
             type="button"
             onClick={onOpenMemberPortal}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE4EF] bg-[#FFFFFF] text-xs font-medium text-slate-700 hover:border-[#0F9D78]/50 whitespace-nowrap shrink-0 transition-colors"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-slate-300 hover:border-emerald-400/40 hover:text-white whitespace-nowrap shrink-0 transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#C58B16]" />
             <span>{dict.navMemberPortalPreview}</span>
@@ -233,7 +233,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           <button
             type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE4EF] bg-[#FFFFFF] text-xs text-slate-600 hover:text-slate-700 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-slate-300 hover:text-white whitespace-nowrap shrink-0"
           >
             <Globe className="w-3.5 h-3.5 text-[#3B82F6]" />
             <span>{isAr ? 'EN' : 'AR'}</span>
@@ -243,7 +243,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             type="button"
             onClick={onLogout}
             title={isAr ? 'تسجيل الخروج' : 'Sign Out'}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DCE4EF] text-slate-600 hover:text-rose-300 hover:border-rose-500/40 text-xs shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 text-slate-300 hover:text-rose-300 hover:border-rose-500/40 text-xs shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
           </button>
@@ -264,13 +264,13 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             mobileMenuOpen
               ? 'fixed inset-y-14 start-0 z-30 block w-72 max-w-[85vw] overflow-y-auto shadow-2xl'
               : 'hidden'
-          } lg:block lg:w-64 shrink-0 bg-[#FFFFFF] border-e border-[#DCE4EF] p-4 space-y-5`}
+          } admin-console-sidebar lg:block lg:w-64 shrink-0 border-e p-4 space-y-5`}
         >
-          <div className="px-3 py-2.5 rounded-lg bg-[#F8FAFC] border border-[#DCE4EF] space-y-1">
-            <div className="text-[11px] font-semibold text-[#C58B16]">
+          <div className="admin-console-user px-3 py-2.5 rounded-lg border space-y-1">
+            <div className="text-[11px] font-semibold text-emerald-300">
               {isAr ? 'لوحة إدارة المنصة المستقلة' : 'Standalone Admin Console'}
             </div>
-            <div className="text-xs font-medium text-slate-900 truncate">
+            <div className="text-xs font-medium text-slate-100 truncate">
               {currentUser.displayName} (@{currentUser.username})
             </div>
           </div>
@@ -278,7 +278,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           <div className="space-y-5">
             {navGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1">
-                <div className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-slate-500">
+                <div className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-slate-400">
                   {group.groupLabel}
                 </div>
                 {group.items.map((item) => {
@@ -294,8 +294,8 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                       }}
                       className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#EAF1FA] text-[#C58B16] border border-[#CBD8E8]'
-                          : 'text-slate-500 hover:text-slate-700 hover:bg-[#F1F5F9]'
+                          ? 'bg-emerald-400/10 text-emerald-200 border border-emerald-400/25'
+                          : 'text-slate-400 hover:text-white hover:bg-white/[0.06]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 truncate">
@@ -303,7 +303,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                         <span className="truncate">{item.label}</span>
                       </div>
                       {item.id === 'adminStrategyIntel' && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[#0F9D78]/20 text-[#0F9D78]">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-emerald-400/15 text-emerald-300">
                           QUANT
                         </span>
                       )}
@@ -314,11 +314,11 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             ))}
           </div>
 
-          <div className="pt-4 border-t border-[#DCE4EF] space-y-2">
+          <div className="pt-4 border-t border-white/10 space-y-2">
             <button
               type="button"
               onClick={onOpenScanner}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0F9D78]/15 border border-[#0F9D78]/40 text-[#0F9D78] hover:bg-[#0F9D78]/25 text-xs font-semibold transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold transition-colors"
             >
               <Radar className="w-3.5 h-3.5" />
               <span>{isAr ? 'الانتقال إلى صفحة الفحص' : 'Open Scanner Station'}</span>
@@ -326,7 +326,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
             <button
               type="button"
               onClick={onOpenMemberPortal}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#F1F5F9] border border-[#DCE4EF] text-slate-600 hover:text-slate-700 text-xs font-medium transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#F1F5F9] border border-[#DCE4EF] text-slate-600 hover:text-white text-xs font-medium transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>{dict.navMemberPortalPreview}</span>
@@ -335,7 +335,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
         </aside>
 
         {/* Main Standalone Admin Content */}
-        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-7 space-y-6 max-w-[1600px] mx-auto">
+        <main className="admin-console-main flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-7 space-y-6 max-w-[1600px] mx-auto">
           <nav
             aria-label={isAr ? 'أقسام الإدارة' : 'Admin Sections'}
             className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1"
@@ -350,8 +350,8 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                   onClick={() => onSelectPage(item.id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
                     active
-                      ? 'bg-[#EAF1FA] text-[#C58B16] border-[#C58B16]/60'
-                      : 'bg-[#FFFFFF] text-slate-600 border-[#DCE4EF] hover:text-slate-700'
+                      ? 'bg-emerald-400/10 text-emerald-200 border-emerald-400/30'
+                      : 'bg-white/[0.04] text-slate-300 border-white/10 hover:text-white'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
