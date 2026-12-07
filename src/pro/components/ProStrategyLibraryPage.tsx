@@ -79,7 +79,7 @@ export const ProStrategyLibraryPage: React.FC<Props> = ({ lang, onNavigate, onLo
           <div><h1 className="font-black">ScalpingDZ <span className="text-cyan-300">Pro</span></h1><p className="text-[10px] text-slate-500">{ar ? 'مكتبة الاستراتيجيات الموحدة' : 'Unified strategy library'}</p></div>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => onNavigate('/pro')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs"><ArrowLeft className="inline h-3 w-3" /> {ar ? 'لوحة القيادة' : 'Command Center'}</button>
+          <button onClick={() => onNavigate('/pro')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs"><ArrowLeft className="inline h-3 w-3" /> {ar ? 'لوحة القيادة' : 'Command Center'}</button><button onClick={() => onNavigate('/pro/research')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-200">{ar ? 'مختبر الإشارات' : 'Signal Research'}</button>
           <button onClick={onLogout} aria-label="Sign out" className="rounded-lg border border-slate-700 p-2"><LogOut className="h-4 w-4" /></button>
         </div>
       </header>
