@@ -65,3 +65,9 @@ These are contract guards, not backtest engines. They intentionally do not calcu
 The symbol-cluster bootstrap interval is calculated per cohort and per fold/regime subgroup, using one cluster mean per symbol in each resample. This is a descriptive between-symbol uncertainty estimate; it does not prove independence across symbols during market-wide shocks.
 
 The verifier's test suite generates an ephemeral Ed25519 key pair and checks signature success, member/fingerprint tampering, dataset-hash tampering, snapshot-time tampering, unknown key IDs, duplicate normalized members, and unsupported key types. No production public key or private signing key is stored in the repository.
+
+## Server integration
+
+The lab UI now submits analysis to the authenticated admin-only `POST /api/admin/strategy-compatibility/analyze` route. The server reads `UNIVERSE_MANIFEST_TRUSTED_PUBLIC_KEYS_JSON` as a JSON object mapping key IDs to Ed25519 public-key PEMs. The route fails closed with HTTP 503 when this key ring is absent or malformed, and the analyzer rejects any observation whose signed manifest fails verification. No private signing key belongs in this application.
+
+The repository currently has no production trusted public key configured in code, and no upstream manifest issuer was identified during this change. Therefore the route is secure-by-default but will remain unavailable until the deployment operator provisions the trusted public-key ring and the data producer signs manifests with the corresponding private key.
