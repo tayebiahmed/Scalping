@@ -13,10 +13,10 @@ function row(
   b: 'active' | 'inactive' | 'invalid',
   outcome: number
 ): StrategyCompatibilityObservation {
-  const decisionAt = 1_700_000_000_000 + [...id].reduce((sum, char, index) => sum + char.charCodeAt(0) * (index + 1), 0);
+  const decisionAt = 1_700_000_000_000 + [...id].reduce((sum, char, index) => sum + char.charCodeAt(0) * (index + 1), 0) * 1_000_000;
   return {
     observationId: id,
-    symbol: `TEST${id}USDT`,
+    symbol: 'TESTUSDT',
     venue: 'BINANCE_SPOT',
     strategyLineage: {
       A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
@@ -33,7 +33,7 @@ function row(
     dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
     universeSnapshotAsOfAt: 1_699_999_000_000,
-    universeMembers: [`TEST${id}USDT`],
+    universeMembers: ['TESTUSDT'],
     universeMembershipFingerprint: 'sha256-universe-test',
     universeManifestSignature: 'test-signature',
     universeManifestKeyId: 'test-key-v1',
@@ -113,6 +113,8 @@ describe('offline strategy compatibility analyzer', () => {
       const source = row(id, a, b, outcome);
       return {
         ...source,
+        symbol: `TEST${id}USDT`,
+        universeMembers: ['TEST1USDT', 'TEST2USDT', 'TEST3USDT', 'TEST4USDT', 'TEST5USDT'],
         decisionAt,
         featureCutoffAt: decisionAt,
         outcomeStartAt: decisionAt + 1,
@@ -381,9 +383,10 @@ describe('offline strategy compatibility analyzer', () => {
   });
 
   it('reports symbol-cluster counts and bootstrap intervals per cohort', () => {
+    const members = ['BTCUSDT', 'ETHUSDT'];
     const result = analyzeStrategyCompatibility([
-      row('cluster-a', 'active', 'inactive', 1),
-      row('cluster-b', 'active', 'inactive', 2),
+      { ...row('cluster-a', 'active', 'inactive', 1), symbol: 'BTCUSDT', universeMembers: members },
+      { ...row('cluster-b', 'active', 'inactive', 2), symbol: 'ETHUSDT', universeMembers: members },
     ], 'A', 'B', 1);
     expect(result.cohorts.aOnly.independentSymbolClusters).toBe(2);
     expect(result.cohorts.aOnly.clusterBootstrapEqualSymbolMean95Pct).not.toBeNull();
@@ -409,7 +412,7 @@ describe('offline strategy compatibility analyzer', () => {
       },
     });
     expect(result.eligibleObservations).toBe(1);
-    expect(seen[0].members).toEqual([...observation.universeMembers].sort());
+    expect(seen[0].members).toEqual(observation.universeMembers.map((member) => member.trim().toUpperCase()).sort());
     expect(seen[0].datasetId).toBe(observation.datasetId);
     expect(seen[0].dataHash).toBe(observation.dataHash);
     expect(seen[0].manifestKeyId).toBe(observation.universeManifestKeyId);
