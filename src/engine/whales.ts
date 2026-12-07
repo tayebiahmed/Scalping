@@ -73,10 +73,40 @@ export function computeCvdMetrics(candles: Candle[]): CvdMetricsSnapshot {
       biasLabelAr: 'تدفق متوازن (محايد)',
       biasLabelEn: 'Balanced Order Flow',
       bars: [],
+      provenance: {
+        classification: 'ohlcv_estimated',
+        measuredBarsCount: 0,
+        estimatedBarsCount: 0,
+        measuredVolumeCoveragePct: 0,
+      },
     };
   }
 
   const window50 = candles.slice(-50);
+  const measuredBarsCount = window50.filter(
+    (c) => c.takerBuyVol !== undefined && Number.isFinite(c.takerBuyVol) && c.takerBuyVol >= 0
+  ).length;
+  const estimatedBarsCount = window50.length - measuredBarsCount;
+  const measuredVolume = window50.reduce((sum, c) => {
+    const isMeasured =
+      c.takerBuyVol !== undefined && Number.isFinite(c.takerBuyVol) && c.takerBuyVol >= 0;
+    return sum + (isMeasured ? Math.max(0, c.v) : 0);
+  }, 0);
+  const totalWindowVolume = window50.reduce((sum, c) => sum + Math.max(0, c.v), 0);
+  const provenance: NonNullable<CvdMetricsSnapshot['provenance']> = {
+    classification:
+      measuredBarsCount === 0
+        ? 'ohlcv_estimated'
+        : estimatedBarsCount === 0
+          ? 'exchange_measured'
+          : 'mixed',
+    measuredBarsCount,
+    estimatedBarsCount,
+    measuredVolumeCoveragePct:
+      totalWindowVolume > 0
+        ? Number(((measuredVolume / totalWindowVolume) * 100).toFixed(1))
+        : 0,
+  };
   const perBar50 = window50.map((c) => {
     const { buyVol, sellVol } = estimateCandleBuySellVolumes(c);
     const totalVol = buyVol + sellVol;
@@ -157,6 +187,7 @@ export function computeCvdMetrics(candles: Candle[]): CvdMetricsSnapshot {
     biasLabelAr,
     biasLabelEn,
     bars,
+    provenance,
   };
 }
 
