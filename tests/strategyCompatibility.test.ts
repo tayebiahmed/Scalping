@@ -12,7 +12,12 @@ function row(
 ): StrategyCompatibilityObservation {
   return {
     observationId: id,
-    symbol: 'TESTUSDT',
+    symbol: `TEST${id}USDT`,
+    venue: 'BINANCE_SPOT',
+    strategyLineage: {
+      A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
+      B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
+    },
     decisionAt: 1_700_000_000_000,
     featureCutoffAt: 1_700_000_000_000,
     primaryTimeframe: '5m',
@@ -98,7 +103,7 @@ describe('offline strategy compatibility analyzer', () => {
   it('rejects mixed timeframe, horizon, cost model, dataset or universe contracts', () => {
     const base = row('1', 'active', 'inactive', 1);
     const mixed = { ...row('2', 'inactive', 'active', 2), costModelId: 'different-costs' };
-    expect(() => analyzeStrategyCompatibility([base, mixed], 'A', 'B', 1)).toThrow('share timeframe');
+    expect(() => analyzeStrategyCompatibility([base, mixed], 'A', 'B', 1)).toThrow('must share venue, timeframe, horizon, cost model, dataset, universe and strategy lineage');
   });
 
   it('excludes invalid or non-forward outcome windows', () => {
@@ -127,6 +132,45 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
     expect(() => analyzeStrategyCompatibility([], 'A', 'B', 0)).toThrow('positive integer');
   });
+  it('rejects duplicate decision opportunities even when observation IDs differ', () => {
+    const first = row('opportunity-1', 'active', 'inactive', 1);
+    const duplicate = {
+      ...row('opportunity-2', 'inactive', 'active', 2),
+      symbol: first.symbol,
+      decisionAt: first.decisionAt,
+    };
+    expect(() => analyzeStrategyCompatibility([first, duplicate], 'A', 'B', 1)).toThrow('Decision opportunities must be unique');
+  });
+
+  it('rejects mixed venues in one comparison run', () => {
+    const first = row('venue-1', 'active', 'inactive', 1);
+    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', venue: 'OTHER_SPOT' };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue');
+  });
+
+  it('rejects changed strategy lineage within one comparison run', () => {
+    const first = row('lineage-1', 'active', 'inactive', 1);
+    const second = {
+      ...row('lineage-2', 'inactive', 'active', 2),
+      symbol: 'OTHERUSDT',
+      strategyLineage: {
+        A: { version: '2.0.0', sourceCommit: 'new-commit', ruleFingerprint: 'changed-rules', evidenceFamily: 'momentum' },
+        B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
+      },
+    };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('strategy lineage');
+  });
+
+  it('excludes observations missing reproducible strategy lineage', () => {
+    const invalid = {
+      ...row('missing-lineage', 'active', 'inactive', 1),
+      strategyLineage: { A: undefined, B: undefined },
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
   it('rejects an outcome window that starts at the decision timestamp', () => {
     const invalid = {
       ...row('strict-forward', 'active', 'inactive', 1),

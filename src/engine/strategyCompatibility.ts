@@ -12,9 +12,18 @@ export type CompatibilityDecision =
   | 'INCONCLUSIVE'
   | 'ANALYZABLE';
 
+export interface StrategyLineage {
+  version: string;
+  sourceCommit: string;
+  ruleFingerprint: string;
+  evidenceFamily: string;
+}
+
 export interface StrategyCompatibilityObservation {
   observationId: string;
   symbol: string;
+  venue: string;
+  strategyLineage: Record<string, StrategyLineage | undefined>;
   decisionAt: number;
   featureCutoffAt: number;
   primaryTimeframe: string;
@@ -60,12 +69,14 @@ export interface StrategyCompatibilityReport {
   strategyA: string;
   strategyB: string;
   metadata: {
+    venue: string;
     primaryTimeframe: string;
     outcomeHorizonMs: number;
     costModelId: string;
     datasetId: string;
     dataHash: string;
     universeSnapshotId: string;
+    strategyLineage: { strategyA: StrategyLineage; strategyB: StrategyLineage };
   } | null;
   decision: CompatibilityDecision;
   eligibleObservations: number;
@@ -211,6 +222,7 @@ export function analyzeStrategyCompatibility(
   }
 
   const seen = new Set<string>();
+  const seenOpportunities = new Set<string>();
   let runMetadata: StrategyCompatibilityReport['metadata'] = null;
   const eligible: Array<{
     a: boolean;
@@ -229,9 +241,21 @@ export function analyzeStrategyCompatibility(
 
     const stateA = observation.signals?.[strategyA];
     const stateB = observation.signals?.[strategyB];
+    const lineageA = observation.strategyLineage?.[strategyA];
+    const lineageB = observation.strategyLineage?.[strategyB];
+    const validLineage = (lineage: StrategyLineage | undefined): lineage is StrategyLineage =>
+      !!lineage &&
+      typeof lineage.version === 'string' && lineage.version.trim().length > 0 &&
+      typeof lineage.sourceCommit === 'string' && lineage.sourceCommit.trim().length > 0 &&
+      typeof lineage.ruleFingerprint === 'string' && lineage.ruleFingerprint.trim().length > 0 &&
+      typeof lineage.evidenceFamily === 'string' && lineage.evidenceFamily.trim().length > 0;
     const validIdentity =
       typeof observation.symbol === 'string' &&
       observation.symbol.trim().length > 0 &&
+      typeof observation.venue === 'string' &&
+      observation.venue.trim().length > 0 &&
+      validLineage(lineageA) &&
+      validLineage(lineageB) &&
       Number.isFinite(observation.decisionAt) &&
       Number.isFinite(observation.featureCutoffAt) &&
       observation.featureCutoffAt <= observation.decisionAt &&
@@ -262,8 +286,24 @@ export function analyzeStrategyCompatibility(
       continue;
     }
 
+    const opportunityKey = [
+      observation.symbol.trim().toUpperCase(),
+      observation.venue.trim().toLowerCase(),
+      observation.primaryTimeframe.trim().toLowerCase(),
+      observation.decisionAt,
+    ].join('|');
+    if (seenOpportunities.has(opportunityKey)) {
+      throw new Error('Decision opportunities must be unique by symbol, venue, timeframe and decision timestamp');
+    }
+    seenOpportunities.add(opportunityKey);
+
     const rowMetadata = {
+      venue: observation.venue.trim().toLowerCase(),
       primaryTimeframe: observation.primaryTimeframe,
+      strategyLineage: {
+        strategyA: lineageA,
+        strategyB: lineageB,
+      },
       outcomeHorizonMs: observation.outcomeHorizonMs,
       costModelId: observation.costModelId,
       datasetId: observation.datasetId,
@@ -273,15 +313,17 @@ export function analyzeStrategyCompatibility(
     if (!runMetadata) {
       runMetadata = rowMetadata;
     } else if (
+      runMetadata.venue !== rowMetadata.venue ||
       runMetadata.primaryTimeframe !== rowMetadata.primaryTimeframe ||
       runMetadata.outcomeHorizonMs !== rowMetadata.outcomeHorizonMs ||
       runMetadata.costModelId !== rowMetadata.costModelId ||
       runMetadata.datasetId !== rowMetadata.datasetId ||
       runMetadata.dataHash !== rowMetadata.dataHash ||
-      runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId
+      runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId ||
+      JSON.stringify(runMetadata.strategyLineage) !== JSON.stringify(rowMetadata.strategyLineage)
     ) {
       throw new Error(
-        'All eligible observations must share timeframe, horizon, cost model, dataset and universe'
+        'All eligible observations must share venue, timeframe, horizon, cost model, dataset, universe and strategy lineage'
       );
     }
 
@@ -371,7 +413,8 @@ export function analyzeStrategyCompatibility(
     byRegime: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.regimeId }))),
     minimumCohortSize,
     notes: [
-      'All eligible rows are validated against one timeframe, outcome horizon, cost model, dataset and point-in-time universe.',
+      'All eligible rows are validated against one venue, timeframe, outcome horizon, cost model, dataset, point-in-time universe and fixed strategy lineage.',
+      'Cohort returns are conditional forward-outcome associations, not strategy-native backtest P/L or portfolio returns.',
       'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
       'This analyzer does not calculate native strategy exits, portfolio returns, or causal attribution.',
       'ANALYZABLE means cohort counts meet the caller-supplied minimum; it is not a performance pass.',
