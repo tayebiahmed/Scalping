@@ -1,7 +1,6 @@
 export {
   strategyRegistry,
   researchCandidates,
-  strategyIdValues,
   getStrategyRegistryRecord,
 } from './data/strategyRegistry.ts';
 export type {
