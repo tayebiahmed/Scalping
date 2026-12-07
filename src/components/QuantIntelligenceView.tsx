@@ -64,6 +64,7 @@ interface QuantIntelligenceViewProps {
   onInspectSignal: (symbol: string) => void;
   onRefreshGlobalData: () => Promise<void> | void;
   readOnly?: boolean;
+  researchOnly?: boolean;
 }
 
 interface OverviewApiResponse {
@@ -104,6 +105,7 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
   onInspectSignal,
   onRefreshGlobalData,
   readOnly = false,
+  researchOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [activeTab, setActiveTab] = useState<QuantTabId>('countdown_strategies');
@@ -477,6 +479,12 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
   };
 
   const verdictMeta = (action: QuantFiveQuestionsAnswer['verdictAction']) => {
+    if (researchOnly) {
+      if (action === 'enter_now') return { text: isAr ? 'بيانات بحثية — ليست توصية' : 'Research evidence — not a recommendation', cls: 'text-cyan-200' };
+      if (action === 'wait_pullback') return { text: isAr ? 'تحتاج إلى أدلة إضافية' : 'Additional evidence required', cls: 'text-amber-200' };
+      if (action === 'avoid') return { text: isAr ? 'إشارة مخاطر — راجع الأسباب' : 'Risk flag — review the evidence', cls: 'text-rose-300' };
+      return { text: isAr ? 'مراقبة بحثية' : 'Research monitoring', cls: 'text-sky-300' };
+    }
     if (action === 'enter_now') {
       return {
         text: isAr ? 'جاهز للدخول الفوري' : 'Enter Now (Ready)',
@@ -544,6 +552,13 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-6">
+      {researchOnly && (
+        <section className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4 text-xs leading-6 text-cyan-100/80">
+          {isAr
+            ? 'وضع البحث الكمي: تُعرض المقاييس والفرضيات ونتائج الاختبارات لأغراض تعليمية وتحليلية فقط. لا تمثل مخرجات هذه الصفحة توصيات شراء أو بيع.'
+            : 'Quant research mode: metrics, hypotheses and test results are shown for educational analysis only. This page does not provide buy or sell recommendations.'}
+        </section>
+      )}
       {/* Unified Header & Live KPI Strip */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
