@@ -4264,6 +4264,13 @@ export default function App() {
               onUpdatePaperConfig={handleUpdatePaperConfig}
               onRefreshBinanceStatus={fetchBinanceSpotStatus}
               onOpenTelegramSettings={() => selectScannerPage('alerts')}
+              alerts={alerts}
+              signalHistory={signalHistory}
+              availableSymbols={availableSymbols}
+              onRefreshAlerts={fetchAllData}
+              onClearAlerts={handleClearAlerts}
+              soundEnabled={soundEnabled}
+              onToggleSound={(val) => { setSoundEnabled(val); try { localStorage.setItem('scanner_inapp_sound', String(val)); } catch { /* ignore storage errors */ } }}
               readOnly={isMemberMode}
             />
           )}
