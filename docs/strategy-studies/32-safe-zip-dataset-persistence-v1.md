@@ -1,0 +1,31 @@
+# Safe ZIP Extraction and Immutable Historical Dataset Persistence v1
+
+Status: implementation added; runtime verification is pending CI and a controlled public archive import.
+
+## Scope
+Connects the Binance Spot monthly archive acquirer (PR #115) to the checksum-verifying CSV importer (PR #114), then persists the original archive and normalized candles in PostgreSQL. Research-data workflow only. Supports 3m, 5m and 15m, one symbol and one month per request.
+
+## ZIP safety controls
+- Exactly one archive member; filename must exactly match the expected Binance monthly CSV basename.
+- Rejects multi-disk and ZIP64 archives, encrypted/patched entries, directories, symlinks, unsafe basenames, path separators, traversal patterns and unexpected member names.
+- Supports only ZIP Store and Deflate.
+- Enforces 256 MiB archive and 128 MiB expanded-member defaults, plus a compression-ratio ceiling.
+- Validates central/local filename, flags, compression method, offsets and bounds; verifies CRC-32.
+- UTF-8 decoding is fatal; malformed text is rejected.
+- Decompression uses Node bounded inflateRawSync output limit.
+
+## Import and persistence
+- Exact downloaded archive bytes and companion SHA-256 CHECKSUM are passed to the existing importer.
+- Existing importer validates timestamp conventions, OHLCV, chronological ordering, duplicates and gaps.
+- PostgreSQL stores untouched ZIP bytes, normalized candle JSON, quality report, hashes, parser version, retrieval time and source metadata.
+- Dataset IDs are immutable. Re-import is idempotent only when existing archive and normalized hashes match; mismatched content is rejected.
+- Table creation is idempotent. Persistence fails closed when PostgreSQL is not configured; no silent local-file fallback is used for research evidence.
+
+## Admin API
+- GET /api/admin/historical-datasets lists recent metadata without raw archive bytes or candles.
+- POST /api/admin/historical-datasets/import-month downloads, verifies, extracts, imports and persists one monthly archive.
+- Both routes require an authenticated, active, non-demo administrator.
+- Request body: symbol, interval, year, month.
+
+## Explicit non-goals
+No exchange account credentials, orders, live trading, Telegram publishing, strategy evaluation, or first-page scanner changes. Importing a dataset does not mean a strategy has been tested or validated. No real archive is claimed as imported until a successful admin API run is recorded.

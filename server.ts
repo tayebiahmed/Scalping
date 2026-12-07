@@ -77,6 +77,7 @@ import { binanceSpotTrader, generateClientOrderId } from './server/binanceSpotTr
 import { createAdminPlatformRouter, createMemberRouter } from './server/platformRoutes.ts';
 import { createStrategyIntelRouter } from './server/strategyIntelRoutes.ts';
 import { createStrategyCompatibilityRouter } from './server/strategyCompatibilityRoutes.ts';
+import { createHistoricalKlineDatasetRouter } from './server/historicalKlineDatasetRoutes.ts';
 import { createTrainingRouter } from './server/trainingRoutes.ts';
 import { createGeminiRouter } from './server/geminiRoutes.ts';
 import { platformStore } from './server/platformStore.ts';
@@ -128,6 +129,7 @@ app.use('/api/auth', createAuthRouter(platformStore));
 app.use('/api/member', createMemberRouter(platformStore));
 app.use('/api/admin/strategy-intel-center', createStrategyIntelRouter(platformStore));
 app.use('/api/admin/strategy-compatibility', createStrategyCompatibilityRouter(platformStore));
+app.use('/api/admin/historical-datasets', createHistoricalKlineDatasetRouter(platformStore));
 app.use('/api/admin/gemini', createGeminiRouter(platformStore));
 app.use('/api/admin', createAdminPlatformRouter(platformStore));
 
