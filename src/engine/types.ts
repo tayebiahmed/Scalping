@@ -1018,6 +1018,8 @@ export interface BacktestConfig {
   asOfMs?: number;
   /** Optional exact phase allowlist; default safety gates still reject invalid/failure phases. */
   allowedPhases?: string[];
+  /** Research-only Pre-Explosion pillar weights; omitted values use engine defaults. */
+  preExplosionWeights?: Partial<PreExplosionWeights>;
   stopLossPct?: number;
   takeProfitPct?: number;
   useAtrStops?: boolean;
