@@ -201,11 +201,12 @@ describe('offline strategy compatibility analyzer', () => {
   });
 
   it('rejects changed strategy lineage within one comparison run', () => {
-    const first = row('lineage-1', 'active', 'inactive', 1);
+    const sharedMembers = ['TESTUSDT', 'OTHERUSDT'];
+    const first = { ...row('lineage-1', 'active', 'inactive', 1), universeMembers: sharedMembers };
     const second = {
       ...row('lineage-2', 'inactive', 'active', 2),
       symbol: 'OTHERUSDT',
-      universeMembers: ['TESTlineage-1USDT', 'TESTlineage-2USDT', 'OTHERUSDT'],
+      universeMembers: sharedMembers,
       strategyLineage: {
         A: { version: '2.0.0', sourceCommit: 'new-commit', ruleFingerprint: 'changed-rules', evidenceFamily: 'momentum' },
         B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
