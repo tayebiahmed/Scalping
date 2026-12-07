@@ -206,7 +206,7 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
                   {report.metadata.primaryTimeframe} · {report.metadata.outcomeHorizonMs} ms · {report.metadata.costModelId}
                 </div>
                 <div className="font-mono break-all">
-                  {report.metadata.datasetId} · {report.metadata.dataHash.slice(0, 18)}… · {report.metadata.universeSnapshotId}
+                  {report.metadata.datasetId} · {report.metadata.dataHash.slice(0, 18)}… · {report.metadata.universeSnapshotId} · key:{report.metadata.universeManifestKeyId}
                 </div>
               </div>
             )}
