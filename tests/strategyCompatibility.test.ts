@@ -127,6 +127,41 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
     expect(() => analyzeStrategyCompatibility([], 'A', 'B', 0)).toThrow('positive integer');
   });
+  it('rejects duplicate decision opportunities even when observation IDs differ', () => {
+    const first = row('opportunity-1', 'active', 'inactive', 1);
+    const duplicate = { ...row('opportunity-2', 'inactive', 'active', 2) };
+    expect(() => analyzeStrategyCompatibility([first, duplicate], 'A', 'B', 1)).toThrow('Decision opportunities must be unique');
+  });
+
+  it('rejects mixed venues in one comparison run', () => {
+    const first = row('venue-1', 'active', 'inactive', 1);
+    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', venue: 'OTHER_SPOT' };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue');
+  });
+
+  it('rejects changed strategy lineage within one comparison run', () => {
+    const first = row('lineage-1', 'active', 'inactive', 1);
+    const second = {
+      ...row('lineage-2', 'inactive', 'active', 2),
+      symbol: 'OTHERUSDT',
+      strategyLineage: {
+        A: { version: '2.0.0', sourceCommit: 'new-commit', ruleFingerprint: 'changed-rules', evidenceFamily: 'momentum' },
+        B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
+      },
+    };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('strategy lineage');
+  });
+
+  it('excludes observations missing reproducible strategy lineage', () => {
+    const invalid = {
+      ...row('missing-lineage', 'active', 'inactive', 1),
+      strategyLineage: { A: undefined, B: undefined },
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
   it('rejects an outcome window that starts at the decision timestamp', () => {
     const invalid = {
       ...row('strict-forward', 'active', 'inactive', 1),
