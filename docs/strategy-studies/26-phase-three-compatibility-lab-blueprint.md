@@ -124,3 +124,25 @@ The UI must distinguish source-verified, test-verified, performance-assessed and
 ## 12. Governance
 
 The 8 implemented entry evaluators, Pre-Explosion composite and 64 research candidates retain separate identities. The Lab may compare them but must not silently rewrite their rules, merge their IDs, change scanner settings or activate execution. Every proposed composite receives a new ID and records parent lineage.
+
+
+## 13. Implementation status — 2026-12-07
+
+The first research-only implementation is merged:
+
+- **PR #100:** pure offline pairwise analyzer, four cohorts, coverage, Jaccard overlap, phi coefficient, Wilson hit-rate interval, and mean/median outcome summaries.
+- **PR #102:** chronological-fold and market-regime cohort breakdowns.
+- **PR #103:** local JSON input tab in the Strategy Intelligence Center; no network request is made by this tab.
+- **PR #104:** strict input contract: causal feature cutoff, forward outcome window, one shared timeframe/horizon/cost model/dataset ID/data hash/universe snapshot, and validated metadata displayed with the report.
+
+### Current operational boundary
+
+- The lab accepts historical observations pasted locally by the user; it does not fetch exchange data.
+- It does not generate signals, connect accounts, send Telegram alerts, place orders, or execute trades.
+- `ANALYZABLE` means only that the supplied cohort counts meet the chosen minimum. It is not evidence of profitability or a promotion decision.
+- The Wilson interval is for hit rate only and is not adjusted for serial dependence.
+- The analyzer uses a common forward-outcome horizon; it does not model each strategy's native exit or portfolio accounting.
+
+### Remaining data blocker
+
+No immutable historical dataset, verified content hash, point-in-time universe archive, or completed experiment manifest has been supplied to the Lab. Therefore **no empirical pairwise compatibility result or strategy-combination conclusion is currently available**. The first valid run must use a reproducible historical dataset and a frozen cost model; until then the Lab remains a research tool with no performance verdict.
