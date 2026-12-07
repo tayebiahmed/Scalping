@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   adjustPValuesHolm,
-  analyzeStrategyCompatibility,
+  analyzeStrategyCompatibility as analyzeWithManifestVerifier,
   clusterBootstrapMeanInterval,
   validateChronologicalFoldWindows,
   type StrategyCompatibilityObservation,
@@ -35,10 +35,27 @@ function row(
     universeSnapshotAsOfAt: 1_699_999_000_000,
     universeMembers: [`TEST${id}USDT`],
     universeMembershipFingerprint: 'sha256-universe-test',
+    universeManifestSignature: 'test-signature',
+    universeManifestKeyId: 'test-key-v1',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
   };
 }
+
+
+function analyzeStrategyCompatibility(
+  observations: StrategyCompatibilityObservation[],
+  strategyA: string,
+  strategyB: string,
+  minimumCohortSize: number,
+  foldWindows?: Array<{ foldId: string; foldIndex: number; startAt: number; endAt: number; purgeMs: number; embargoMs: number }>
+) {
+  return analyzeWithManifestVerifier(observations, strategyA, strategyB, minimumCohortSize, {
+    foldWindows,
+    verifyUniverseManifest: () => true,
+  });
+}
+
 
 describe('offline strategy compatibility analyzer', () => {
   it('assigns all four cohorts and computes overlap from the same observations', () => {
@@ -370,6 +387,32 @@ describe('offline strategy compatibility analyzer', () => {
     ], 'A', 'B', 1);
     expect(result.cohorts.aOnly.independentSymbolClusters).toBe(2);
     expect(result.cohorts.aOnly.clusterBootstrapEqualSymbolMean95Pct).not.toBeNull();
+  });
+
+
+  it('blocks observations when the signed universe manifest verifier rejects the payload', () => {
+    const observation = row('untrusted-manifest', 'active', 'inactive', 1);
+    const result = analyzeWithManifestVerifier([observation], 'A', 'B', 1, {
+      verifyUniverseManifest: () => false,
+    });
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
+  it('passes a normalized, sorted manifest payload to the trusted verifier', () => {
+    const observation = row('manifest-payload', 'active', 'inactive', 1);
+    const seen: Array<{ members: string[]; datasetId: string; dataHash: string; manifestKeyId: string }> = [];
+    const result = analyzeWithManifestVerifier([observation], 'A', 'B', 1, {
+      verifyUniverseManifest: (payload) => {
+        seen.push(payload);
+        return true;
+      },
+    });
+    expect(result.eligibleObservations).toBe(1);
+    expect(seen[0].members).toEqual([...observation.universeMembers].sort());
+    expect(seen[0].datasetId).toBe(observation.datasetId);
+    expect(seen[0].dataHash).toBe(observation.dataHash);
+    expect(seen[0].manifestKeyId).toBe(observation.universeManifestKeyId);
   });
 
 });
