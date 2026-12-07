@@ -212,6 +212,52 @@ function summarizeGroups(
 }
 
 
+
+export interface ChronologicalFoldWindow {
+  foldId: string;
+  foldIndex: number;
+  startAt: number;
+  endAt: number;
+  purgeMs: number;
+  embargoMs: number;
+}
+
+/**
+ * Validates an explicit chronological fold schedule before observations are
+ * analyzed. Adjacent folds must have a gap covering the prior embargo and
+ * next-fold purge. Outcome-window overlap is separately rejected by the
+ * observation analyzer.
+ */
+export function validateChronologicalFoldWindows(folds: ChronologicalFoldWindow[]): void {
+  if (folds.length === 0) throw new Error('At least one chronological fold is required');
+  const ids = new Set<string>();
+  const indices = new Set<number>();
+  for (const fold of folds) {
+    if (
+      !fold || !fold.foldId?.trim() ||
+      !Number.isInteger(fold.foldIndex) || fold.foldIndex < 0 ||
+      !Number.isFinite(fold.startAt) || !Number.isFinite(fold.endAt) ||
+      fold.endAt <= fold.startAt ||
+      !Number.isFinite(fold.purgeMs) || fold.purgeMs < 0 ||
+      !Number.isFinite(fold.embargoMs) || fold.embargoMs < 0 ||
+      ids.has(fold.foldId) || indices.has(fold.foldIndex)
+    ) {
+      throw new Error('Fold windows require unique IDs and indices, chronological bounds, and non-negative purge/embargo durations');
+    }
+    ids.add(fold.foldId);
+    indices.add(fold.foldIndex);
+  }
+  const ordered = [...folds].sort((a, b) => a.foldIndex - b.foldIndex);
+  for (let index = 1; index < ordered.length; index++) {
+    const previous = ordered[index - 1];
+    const current = ordered[index];
+    const requiredGap = previous.embargoMs + current.purgeMs;
+    if (current.startAt < previous.endAt + requiredGap) {
+      throw new Error('Chronological folds violate the required purge and embargo gap');
+    }
+  }
+}
+
 export interface BootstrapInterval {
   lower: number;
   upper: number;
