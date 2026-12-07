@@ -1,10 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, FlaskConical, Play } from 'lucide-react';
-import {
-  analyzeStrategyCompatibility,
-  type StrategyCompatibilityObservation,
-  type StrategyCompatibilityReport,
-} from '../../engine/strategyCompatibility.ts';
+import type { StrategyCompatibilityReport } from '../../engine/strategyCompatibility.ts';
 import type { Language } from '../../i18n.ts';
 import { getCenterThemeClasses, type CenterTheme } from './themeTokens.ts';
 
