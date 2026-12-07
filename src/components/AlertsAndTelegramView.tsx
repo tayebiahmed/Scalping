@@ -1040,7 +1040,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const activeSymbolName = textPreview?.symbol || previewSymbol || 'SOLUSDT';
 
   return (
-    <div className="space-y-5">
+    <div className="scalping-telegram-center space-y-5">
       {/* 1. Unified Telegram Status Strip */}
       {readOnly ? (
         <section className="grid grid-cols-1 md:grid-cols-3 bg-[#0B1220] border border-[#1B2942] rounded-xl divide-y md:divide-y-0 md:divide-x divide-[#1B2942] rtl:md:divide-x-reverse overflow-hidden">
