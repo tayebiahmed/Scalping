@@ -19,6 +19,13 @@ import {
 } from 'lucide-react';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type {
+  AlertLogEntry,
+  ConnectionDiagnostics,
+  ScannerSettings,
+  SignalHistoryEntry,
+} from '../../engine/types.ts';
+import type { TrainingParameterSuggestion } from '../../engine/trainingTypes.ts';
+import type {
   PaperPortfolioConfig,
   PaperPortfolioState,
   PaperPortfolioStats,
@@ -36,6 +43,7 @@ import { t } from '../../i18n.ts';
 import { AdminMarketsAndSignalsView } from './AdminMarketsAndSignalsView.tsx';
 import { AdminMemberPageEditorView } from './AdminMemberPageEditorView.tsx';
 import { AdminPlatformOpsView } from './AdminPlatformOpsView.tsx';
+import { AdminSettingsHub } from './AdminSettingsHub.tsx';
 import { AdminUsersView } from './AdminUsersView.tsx';
 import { StrategyIntelligenceCenterView } from '../strategy-intelligence/StrategyIntelligenceCenterView.tsx';
 
@@ -49,7 +57,7 @@ export type AdminConsolePageId =
   | 'adminDemo'
   | 'adminAudit'
   | 'adminData'
-  | 'adminPlatSettings';
+  | 'adminSettings';
 
 interface AdminConsoleShellProps {
   lang: Language;
@@ -78,6 +86,22 @@ interface AdminConsoleShellProps {
   onOpenPaperChart: (symbol: string, tf?: Timeframe) => void;
   onTriggerScan?: () => Promise<void>;
   onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
+  settings: ScannerSettings;
+  diagnostics: ConnectionDiagnostics | null;
+  alerts: AlertLogEntry[];
+  signalHistory: SignalHistoryEntry[];
+  availableSymbols: string[];
+  soundEnabled: boolean;
+  pendingTrainingProposal?: TrainingParameterSuggestion | null;
+  onClearPendingTrainingProposal?: () => void;
+  onUpdateSettings: (patch: Partial<ScannerSettings>) => Promise<void>;
+  onResetSettings: (preserveTelegramConnection?: boolean) => Promise<ScannerSettings>;
+  onToggleScheduler: (pause: boolean) => Promise<void>;
+  onRefreshDiagnostics: () => Promise<void>;
+  onRefreshAlerts: () => Promise<void>;
+  onClearAlerts: () => Promise<void>;
+  onToggleSound: (enabled: boolean) => void;
+  initialSettingsSection?: 'ai' | 'telegram' | 'scanner' | 'platform';
 }
 
 export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
@@ -101,6 +125,22 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
   onOpenPaperChart,
   onTriggerScan,
   onRefreshBinanceStatus,
+  settings,
+  diagnostics,
+  alerts,
+  signalHistory,
+  availableSymbols,
+  soundEnabled,
+  pendingTrainingProposal,
+  onClearPendingTrainingProposal,
+  onUpdateSettings,
+  onResetSettings,
+  onToggleScheduler,
+  onRefreshDiagnostics,
+  onRefreshAlerts,
+  onClearAlerts,
+  onToggleSound,
+  initialSettingsSection,
 }) => {
   const isAr = lang === 'ar';
   const dict = t(lang);
@@ -135,7 +175,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
         { id: 'adminDemo', label: dict.navAdminDemo, icon: FlaskConical },
         { id: 'adminAudit', label: dict.navAdminAudit, icon: FileClock },
         { id: 'adminData', label: dict.navAdminData, icon: Database },
-        { id: 'adminPlatSettings', label: dict.navAdminPlatSettings, icon: Settings2 },
+        { id: 'adminSettings', label: isAr ? 'الإعدادات' : 'Settings', icon: Settings2 },
       ],
     },
   ];
@@ -407,12 +447,29 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           {activePage === 'adminData' && (
             <AdminPlatformOpsView lang={lang} initialTab="data" />
           )}
-          {activePage === 'adminPlatSettings' && (
-            <AdminPlatformOpsView
+          {activePage === 'adminSettings' && (
+            <AdminSettingsHub
               lang={lang}
-              initialTab="settings"
+              settings={settings}
+              diagnostics={diagnostics}
+              alerts={alerts}
+              signalHistory={signalHistory}
+              availableSymbols={availableSymbols}
+              soundEnabled={soundEnabled}
               binanceSpotStatus={binanceSpotStatus}
+              paperConfig={paperPortfolio.config}
+              pendingTrainingProposal={pendingTrainingProposal}
+              onClearPendingTrainingProposal={onClearPendingTrainingProposal}
+              onUpdateSettings={onUpdateSettings}
+              onResetSettings={onResetSettings}
+              onToggleScheduler={onToggleScheduler}
+              onRefreshDiagnostics={onRefreshDiagnostics}
+              onRefreshAlerts={onRefreshAlerts}
+              onClearAlerts={onClearAlerts}
+              onToggleSound={onToggleSound}
+              onUpdatePaperConfig={onUpdatePaperConfig}
               onRefreshBinanceStatus={onRefreshBinanceStatus}
+              initialSection={initialSettingsSection}
             />
           )}
         </main>
