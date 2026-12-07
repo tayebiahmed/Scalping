@@ -125,7 +125,7 @@ describe('offline strategy compatibility analyzer', () => {
     expect(result.byFold[0].cohorts.aOnly.count).toBe(1);
     expect(result.byRegime).toHaveLength(2);
     expect(result.byRegime.find((group) => group.groupId === 'trend')?.eligibleObservations).toBe(3);
-    expect(result.byFold[0].cohorts.aOnly.clusterBootstrapMean95Pct).toBeNull();
+    expect(result.byFold[0].cohorts.aOnly.clusterBootstrapEqualSymbolMean95Pct).toBeNull();
   });
 
   it('rejects mixed timeframe, horizon, cost model, dataset or universe contracts', () => {
@@ -369,7 +369,7 @@ describe('offline strategy compatibility analyzer', () => {
       row('cluster-b', 'active', 'inactive', 2),
     ], 'A', 'B', 1);
     expect(result.cohorts.aOnly.independentSymbolClusters).toBe(2);
-    expect(result.cohorts.aOnly.clusterBootstrapMean95Pct).not.toBeNull();
+    expect(result.cohorts.aOnly.clusterBootstrapEqualSymbolMean95Pct).not.toBeNull();
   });
 
 });
