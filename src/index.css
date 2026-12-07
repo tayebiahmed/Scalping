@@ -323,3 +323,12 @@ html[dir="rtl"] .signal-detail-panel { animation-name: scalpingDrawerInRtl; }
 @media (prefers-reduced-motion: reduce) {
   .scalping-pro-page *, .scalping-telegram-center * { transition-duration: .01ms !important; }
 }
+
+
+/* Settings integration hub */
+.settings-integrations-page { animation: scalpingViewportIn .42s cubic-bezier(.2,.75,.25,1) both; }
+.settings-integrations-panel { background: radial-gradient(ellipse at 88% 0%, rgba(16,185,129,.09), transparent 42%), linear-gradient(145deg, rgba(10,20,33,.98), rgba(7,13,23,.96)); box-shadow: 0 18px 46px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.025); }
+.settings-integrations-panel button:focus-visible { outline: 2px solid rgba(56,189,248,.85); outline-offset: 3px; }
+.settings-integrations-panel button:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(0,0,0,.18); }
+.settings-integrations-panel section { border-color: rgba(167,139,250,.24); background: rgba(10,17,31,.72); }
+@media (prefers-reduced-motion: reduce) { .settings-integrations-page { animation: none; } .settings-integrations-panel button:hover { transform: none; } }
