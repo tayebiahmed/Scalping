@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateRollingQuoteVolume24h,
+  calculateUnannualizedTradeSharpe,
   runBacktest,
 } from '../src/engine/backtest.ts';
 import type { Candle } from '../src/engine/types.ts';
@@ -27,6 +28,13 @@ function makeCandles(count: number, intervalMs = HOUR): Candle[] {
 }
 
 describe('Audited historical paper backtest', () => {
+  it('reports an unannualized per-trade Sharpe ratio without sqrt(trade count) scaling', () => {
+    expect(calculateUnannualizedTradeSharpe([2, 0])).toBe(0.71);
+    expect(calculateUnannualizedTradeSharpe([1])).toBeNull();
+    expect(calculateUnannualizedTradeSharpe([1, 1])).toBeNull();
+    expect(calculateUnannualizedTradeSharpe([1, Number.NaN])).toBeNull();
+  });
+
   it('requires a complete rolling 24-hour quote-volume window', () => {
     const full3m = makeCandles(500, 3 * 60 * 1000);
     const short3m = makeCandles(300, 3 * 60 * 1000);
