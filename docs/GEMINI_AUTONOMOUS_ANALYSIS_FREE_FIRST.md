@@ -95,3 +95,23 @@ Status: approved project specification. Documentation only; implementation and d
 - Strategy performance is evaluated only on clearly defined historical/simulation datasets with fees, slippage, sample size, uncertainty intervals and out-of-sample separation. No profit guarantees or automatic parameter tuning based on a single outcome.
 - Gemini reads the normalized snapshot and lineage records but cannot mutate signals, strategy configuration, paper ledgers or execution state.
 - The same normalized event model feeds the opportunity center, signal center, strategy tracker, simulation reports and on-demand Gemini reports.
+
+
+## Opportunity visual taxonomy and status colors
+- Every opportunity card and Telegram visual uses two independent visual dimensions: (1) movement/event type and (2) evidence quality/lifecycle status. Never let one color encode multiple meanings.
+- Event-type identity:
+  - Pre-pump / early unusual activity: violet accent, radar icon, label “نشاط مبكر”.
+  - Momentum: cyan accent, gauge/trend icon, label “زخم”.
+  - Breakout: orange accent, chart-up icon, label “اختراق”.
+  - Rebound / recovery: teal accent, rotate/turn-up icon, label “ارتداد”.
+  - Volume anomaly: indigo accent, bars icon, label “حجم غير اعتيادي”.
+  - Cross-engine agreement: emerald accent, network/check icon, label “توافق محركات”.
+  - Conflict / mixed evidence: amber accent, alert-triangle icon, label “تعارض”.
+  - Late move / stale observation: slate accent, clock icon, label “حركة متأخرة” or “بيانات قديمة”.
+  - Invalidated / rejected: neutral slate with red warning marker, label “أُبطلت الفرضية” or “مرفوض”.
+- Evidence grade is a separate badge: A = emerald (stronger/more complete evidence); B = blue (moderate/early evidence); C = amber (weak/incomplete evidence); REJECT = neutral slate/red warning. These grades describe evidence quality only, never probability of profit or a trading instruction.
+- Lifecycle state is shown as explicit text and a small icon (detected, confirming, monitoring, weakened, stale, invalidated, outcome observed). Lifecycle must not be inferred from evidence grade or event-type color.
+- Use accessible contrast, do not rely on color alone, and keep labels/icons visible in RTL and Telegram compact layouts.
+- The visual prominence of a card reflects evidence completeness, freshness and source agreement, not expected return, urgency, or an instruction to act.
+- Telegram text messages cannot depend on colored text rendering. Use consistent emoji/icon-like markers, labels and section order; when a rendered image card is sent, use the same palette and include textual labels for accessibility.
+- Avoid countdowns or claims such as “pump in X minutes”. Time estimates are omitted unless a validated, calibrated research model and uncertainty range exist; even then they are descriptive research outputs, not promises.
