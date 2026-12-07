@@ -427,4 +427,14 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => analyzeStrategyCompatibility([labeled], 'A', 'B', 1, [])).toThrow('complete chronological fold schedule');
   });
 
+
+  it('rejects a change of trusted manifest key within one comparison run', () => {
+    const first = row('manifest-key-a', 'active', 'inactive', 1);
+    const second = {
+      ...row('manifest-key-b', 'inactive', 'active', 2),
+      universeManifestKeyId: 'rotated-key-v2',
+    };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue, timeframe');
+  });
+
 });
