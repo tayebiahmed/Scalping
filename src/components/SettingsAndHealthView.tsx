@@ -23,6 +23,8 @@ import { DEFAULT_PRE_EXPLOSION_WEIGHTS } from '../engine/defaultSettings.ts';
 import {
   ALL_TIMEFRAMES,
   type ConnectionDiagnostics,
+  type AlertLogEntry,
+  type SignalHistoryEntry,
   type Language,
   type PaperPortfolioConfig,
   type PreExplosionWeights,
