@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adjustPValuesHolm,
   analyzeStrategyCompatibility,
+  clusterBootstrapMeanInterval,
   type StrategyCompatibilityObservation,
 } from '../src/engine/strategyCompatibility.ts';
 
@@ -89,11 +91,11 @@ describe('offline strategy compatibility analyzer', () => {
 
   it('reports pairwise cohorts separately by chronological fold and market regime', () => {
     const rows = [
-      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend', regimeObservedAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeFeatureCutoffAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeFeatureCutoffAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeFeatureCutoffAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeFeatureCutoffAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend', regimeObservedAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeFeatureCutoffAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
     ];
     const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
 
@@ -191,6 +193,43 @@ describe('offline strategy compatibility analyzer', () => {
     expect(result.decision).toBe('BLOCKED');
     expect(result.excludedObservations).toBe(1);
     expect(result.metadata).toBeNull();
+  });
+
+
+  it('rejects overlapping forward outcome windows for the same instrument', () => {
+    const first = row('overlap-a', 'active', 'inactive', 1);
+    const secondBase = row('overlap-b', 'inactive', 'active', 2);
+    const second = {
+      ...secondBase,
+      symbol: first.symbol,
+      universeMembers: first.universeMembers,
+      decisionAt: first.decisionAt + 60_000,
+      featureCutoffAt: first.decisionAt + 60_000,
+      outcomeStartAt: first.decisionAt + 60_001,
+      outcomeEndAt: first.decisionAt + 360_001,
+    };
+    expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('Outcome windows must not overlap');
+  });
+
+  it('computes deterministic symbol-cluster bootstrap intervals and blocks one-cluster intervals', () => {
+    const observations = [
+      { clusterId: 'BTCUSDT', value: 1 },
+      { clusterId: 'BTCUSDT', value: 3 },
+      { clusterId: 'ETHUSDT', value: -1 },
+      { clusterId: 'SOLUSDT', value: 2 },
+    ];
+    const first = clusterBootstrapMeanInterval(observations, 1000, 7);
+    const second = clusterBootstrapMeanInterval(observations, 1000, 7);
+    expect(first).toEqual(second);
+    expect(first).not.toBeNull();
+    expect(clusterBootstrapMeanInterval([{ clusterId: 'BTCUSDT', value: 1 }])).toBeNull();
+    expect(() => clusterBootstrapMeanInterval(observations, 10)).toThrow('at least 100');
+  });
+
+  it('applies Holm family-wise correction and validates p-values', () => {
+    expect(adjustPValuesHolm([0.01, 0.04, 0.03])).toEqual([0.03, 0.06, 0.06]);
+    expect(adjustPValuesHolm([])).toEqual([]);
+    expect(() => adjustPValuesHolm([0.01, 1.2])).toThrow('between zero and one');
   });
 
 });
