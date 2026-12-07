@@ -32,8 +32,8 @@ Existing strict-forward-window guard remains in place.
 - Cryptographically verify the upstream universe membership fingerprint against an immutable snapshot manifest. The analyzer currently checks snapshot as-of time, symbol membership, consistent sorted member lists, and fingerprint consistency, but does not independently recompute or authenticate the fingerprint.
 - Regime labels are accepted only with an observation timestamp no later than the decision and a source version; the analyzer cannot independently prove that the upstream regime calculation itself was causal.
 - Wilson intervals remain descriptive only. A deterministic symbol-cluster bootstrap utility now estimates a cluster-level mean interval (and returns null for fewer than two symbol clusters); it does not model within-symbol dependence beyond clustering. Holm family-wise correction is available for externally computed p-value families; this analyzer does not manufacture p-values or declare statistical significance.
-- Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. Fold-level purge/embargo remains an upstream split-construction requirement and is not inferred from a fold label.
-- Keep native entry/exit evaluation and portfolio-combination evaluation as separate evaluation contracts and result types. The pairwise compatibility report remains conditional association only; these distinct evaluators are not computed by this analyzer and require their own frozen inputs, cost accounting, and tests.
+- Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. `validateChronologicalFoldWindows` validates explicit fold bounds, ordering, and the required previous-embargo plus next-fold-purge gap; the caller must run it on the full fold schedule before constructing per-fold observations.
+- Keep native entry/exit evaluation and portfolio-combination evaluation as separate evaluation contracts and result types. Separate native-strategy and portfolio-combination result contracts and validators now prevent either result type (or a pairwise compatibility report) from being substituted for the other. These validators do not themselves simulate entries/exits or calculate portfolio equity; those calculations still require their own evaluator implementations, frozen inputs, cost accounting, and tests.
 - Add symbol-cluster and overlapping-outcome purge/embargo validation.
 
 No scanner, Telegram, exchange connection, or execution behavior is changed.
@@ -52,3 +52,13 @@ If a regime label is supplied, it must include an observation timestamp no later
 - `clusterBootstrapMeanInterval` resamples symbol-level cluster means with a deterministic seed. It returns no interval for fewer than two clusters. It assumes symbols are independent clusters and does not remove serial dependence inside a symbol; cross-symbol market-wide dependence can still remain.
 - `adjustPValuesHolm` applies Holm step-down family-wise error correction to a supplied family of p-values. The compatibility analyzer itself does not calculate p-values, so callers must define the full tested family before interpreting corrected values.
 - Native strategy entry/exit P&L and portfolio combination results must be produced by distinct evaluators. This analyzer deliberately reports only shared forward-outcome association and overlap. A passing compatibility report cannot be re-labeled as strategy profitability or portfolio performance.
+
+## Fold, native evaluation, and portfolio boundaries
+
+The fold-window validator requires unique IDs and indices, valid chronological bounds, and a gap of at least the preceding fold's embargo plus the next fold's purge. The caller must supply the full ordered fold schedule; validating a partial schedule cannot prove global chronology.
+
+The new evaluation contract validators enforce distinct discriminated result types:
+- Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return.
+- Portfolio combination results carry distinct component run IDs, allocation/rebalance policy IDs, cost model, and a strictly chronological positive equity curve.
+
+These are contract guards, not backtest engines. They intentionally do not calculate or assert profitability.
