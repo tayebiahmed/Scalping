@@ -43,6 +43,7 @@ export const PRO_SECTION_GROUPS = [
     en: 'System & administration',
     items: [
       { path: '/pro/system', ar: 'التنبيهات والنظام', en: 'Alerts & system', descAr: 'حالة تيليغرام والتنبيهات وروابط الإدارة', descEn: 'Telegram status, alerts and admin modules', icon: ShieldCheck },
+      { path: '/pro/admin', ar: 'إدارة الأعضاء والبوابة', en: 'Members & portal admin', descAr: 'الحسابات والمجموعات ومحرر صفحة الأعضاء', descEn: 'Accounts, groups and member-page editor', icon: Users },
     ],
   },
 ] as const;
