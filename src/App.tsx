@@ -4263,6 +4263,7 @@ export default function App() {
               onRefreshDiagnostics={fetchAllData}
               onUpdatePaperConfig={handleUpdatePaperConfig}
               onRefreshBinanceStatus={fetchBinanceSpotStatus}
+              onOpenTelegramSettings={() => selectScannerPage('alerts')}
               readOnly={isMemberMode}
             />
           )}
