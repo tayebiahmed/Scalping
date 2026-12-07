@@ -219,4 +219,4 @@ PR #70 contains a separate Momentum Confirmation implementation and tests. It is
 
 ### Audit conclusion
 
-The reviewed source modules support the current count of **8 implemented entry strategies + 1 composite engine**, alongside supporting components and workflow methods. The **63 research records** remain unimplemented candidates. No candidate was activated, and this audit made no changes to scanner behavior, signals, paper execution, or order execution.
+The reviewed source modules support the current count of **8 implemented entry strategies + 1 composite engine**, alongside supporting components and workflow methods. The **64 research records** remain unimplemented candidates. No candidate was activated, and this audit made no changes to scanner behavior, signals, paper execution, or order execution.
