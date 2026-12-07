@@ -45,7 +45,9 @@ export const GeminiConnectionPanel: React.FC<{ lang: Language }> = ({ lang }) =>
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setConfigured(false);
+        // Keep the key state unknown when the status request itself fails.
+        // The test endpoint can still report whether the server has a key.
+        setConfigured(null);
         setMessage(error instanceof Error ? error.message : 'Status unavailable');
       });
     return () => { active = false; };
