@@ -141,6 +141,7 @@ describe('offline strategy compatibility analyzer', () => {
     const duplicate = {
       ...row('opportunity-2', 'inactive', 'active', 2),
       symbol: first.symbol,
+      universeMembers: first.universeMembers,
       decisionAt: first.decisionAt,
       featureCutoffAt: first.featureCutoffAt,
       outcomeStartAt: first.outcomeStartAt,
