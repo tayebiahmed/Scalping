@@ -16,12 +16,14 @@ export interface StrategyCompatibilityObservation {
   observationId: string;
   symbol: string;
   decisionAt: number;
+  featureCutoffAt: number;
   primaryTimeframe: string;
   outcomeStartAt: number;
   outcomeEndAt: number;
   outcomeHorizonMs: number;
   costModelId: string;
   datasetId: string;
+  dataHash: string;
   universeSnapshotId: string;
   foldId?: string;
   regimeId?: string;
@@ -62,6 +64,7 @@ export interface StrategyCompatibilityReport {
     outcomeHorizonMs: number;
     costModelId: string;
     datasetId: string;
+    dataHash: string;
     universeSnapshotId: string;
   } | null;
   decision: CompatibilityDecision;
@@ -230,6 +233,8 @@ export function analyzeStrategyCompatibility(
       typeof observation.symbol === 'string' &&
       observation.symbol.trim().length > 0 &&
       Number.isFinite(observation.decisionAt) &&
+      Number.isFinite(observation.featureCutoffAt) &&
+      observation.featureCutoffAt <= observation.decisionAt &&
       typeof observation.primaryTimeframe === 'string' &&
       observation.primaryTimeframe.trim().length > 0 &&
       Number.isFinite(observation.outcomeStartAt) &&
@@ -245,6 +250,8 @@ export function analyzeStrategyCompatibility(
       observation.costModelId.trim().length > 0 &&
       typeof observation.datasetId === 'string' &&
       observation.datasetId.trim().length > 0 &&
+      typeof observation.dataHash === 'string' &&
+      observation.dataHash.trim().length > 0 &&
       typeof observation.universeSnapshotId === 'string' &&
       observation.universeSnapshotId.trim().length > 0;
     const validStates =
@@ -260,6 +267,7 @@ export function analyzeStrategyCompatibility(
       outcomeHorizonMs: observation.outcomeHorizonMs,
       costModelId: observation.costModelId,
       datasetId: observation.datasetId,
+      dataHash: observation.dataHash,
       universeSnapshotId: observation.universeSnapshotId,
     };
     if (!runMetadata) {
@@ -269,6 +277,7 @@ export function analyzeStrategyCompatibility(
       runMetadata.outcomeHorizonMs !== rowMetadata.outcomeHorizonMs ||
       runMetadata.costModelId !== rowMetadata.costModelId ||
       runMetadata.datasetId !== rowMetadata.datasetId ||
+      runMetadata.dataHash !== rowMetadata.dataHash ||
       runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId
     ) {
       throw new Error(
