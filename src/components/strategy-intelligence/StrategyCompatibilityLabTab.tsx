@@ -3,6 +3,7 @@ import { AlertTriangle, FlaskConical, Play } from 'lucide-react';
 import type { StrategyCompatibilityReport } from '../../engine/strategyCompatibility.ts';
 import type { Language } from '../../i18n.ts';
 import { getCenterThemeClasses, type CenterTheme } from './themeTokens.ts';
+import { HistoricalDatasetManager } from './HistoricalDatasetManager.tsx';
 
 const COHORTS = [
   { key: 'bothActive', ar: 'كلاهما نشط', en: 'Both active' },
@@ -132,6 +133,8 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
           </span>
         </div>
       </div>
+
+      <HistoricalDatasetManager lang={lang} theme={theme} />
 
       <div className={`border rounded-xl p-5 space-y-4 ${tc.surface}`}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
