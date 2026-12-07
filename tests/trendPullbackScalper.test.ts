@@ -4,6 +4,7 @@ import {
   resampleClosed5mTo15m,
   runTrendPullbackBacktest,
   runTrendPullbackPortfolioBacktest,
+  getTrendPullbackWalkForwardSplitIndex,
   summarizeTrendPullbackPortfolioTrades,
   selectTopLiquidPairsForTrendPullback,
 } from '../src/engine/strategies/trendPullbackScalper.ts';
@@ -544,7 +545,11 @@ describe('Trend Pullback Scalper — Isolated Strategy & Guards', () => {
       openTime: now + idx * 300_000,
       closeTime: now + (idx + 1) * 300_000 - 1,
     }));
+    expect(getTrendPullbackWalkForwardSplitIndex(700)).toBe(668);
+    expect(getTrendPullbackWalkForwardSplitIndex(630)).toBe(619);
+
     const btResult = runTrendPullbackBacktest('ETHUSDT', synthetic, { minOosTrades: 100 });
+    expect(btResult.splitEmbargoBars).toBe(60);
     expect(btResult.passedActivation).toBe(false);
     expect(btResult.failureReasonsEn.some((r) => r.includes('Out-of-sample trade count'))).toBe(true);
 
