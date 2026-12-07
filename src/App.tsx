@@ -142,6 +142,9 @@ const ProOpportunityPage = React.lazy(() =>
 const ProMarketEnginesPage = React.lazy(() =>
   import('./pro/components/ProMarketEnginesPage.tsx').then((module) => ({ default: module.ProMarketEnginesPage }))
 );
+const StrategyIntelligenceStandalonePage = React.lazy(() =>
+  import('./components/strategy-intelligence/StrategyIntelligenceStandalonePage.tsx').then((module) => ({ default: module.StrategyIntelligenceStandalonePage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1937,6 +1940,20 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/strategy-intelligence') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز ذكاء الاستراتيجيات...' : 'Loading strategy intelligence center...'}</div>}>
+        <StrategyIntelligenceStandalonePage
+          lang={lang}
+          onToggleLang={handleToggleLanguage}
+          currentUser={currentUser}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
