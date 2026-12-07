@@ -364,13 +364,6 @@ export function analyzeStrategyCompatibility(
   if (foldWindows) validateChronologicalFoldWindows(foldWindows);
   const foldById = new Map((foldWindows ?? []).map((fold) => [fold.foldId, fold]));
 
-  const hasFoldLabels = observations.some((observation) => observation.foldId !== undefined);
-  if (hasFoldLabels && (!foldWindows || observations.some((observation) => !observation.foldId))) {
-    throw new Error('Every fold-labeled observation requires a complete chronological fold schedule');
-  }
-  if (foldWindows) validateChronologicalFoldWindows(foldWindows);
-  const foldById = new Map((foldWindows ?? []).map((fold) => [fold.foldId, fold]));
-
   const seen = new Set<string>();
   const seenOpportunities = new Set<string>();
   const outcomeWindowsByInstrument = new Map<string, Array<{ start: number; end: number }>>();
