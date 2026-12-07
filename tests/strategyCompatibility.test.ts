@@ -331,4 +331,45 @@ describe('offline strategy compatibility analyzer', () => {
     ])).toThrow('purge and embargo gap');
   });
 
+
+  it('rejects duplicate normalized symbols inside a universe membership list', () => {
+    const base = row('duplicate-member', 'active', 'inactive', 1);
+    const invalid = {
+      ...base,
+      universeMembers: [base.symbol, base.symbol.toLowerCase()],
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+  });
+
+  it('rejects regime source version drift within a comparison run', () => {
+    const first = row('regime-source-a', 'active', 'inactive', 1);
+    const secondBase = row('regime-source-b', 'inactive', 'active', 2);
+    const firstRegime = {
+      ...first,
+      regimeId: 'bull',
+      regimeObservedAt: first.decisionAt - 1,
+      regimeFeatureCutoffAt: first.decisionAt - 1,
+      regimeSourceVersion: 'regime-v1',
+    };
+    const secondRegime = {
+      ...secondBase,
+      regimeId: 'range',
+      regimeObservedAt: secondBase.decisionAt - 1,
+      regimeFeatureCutoffAt: secondBase.decisionAt - 1,
+      regimeSourceVersion: 'regime-v2',
+    };
+    expect(() => analyzeStrategyCompatibility([firstRegime, secondRegime], 'A', 'B', 1)).toThrow('share a regime source version');
+  });
+
+  it('reports symbol-cluster counts and bootstrap intervals per cohort', () => {
+    const result = analyzeStrategyCompatibility([
+      row('cluster-a', 'active', 'inactive', 1),
+      row('cluster-b', 'active', 'inactive', 2),
+    ], 'A', 'B', 1);
+    expect(result.cohorts.aOnly.independentSymbolClusters).toBe(2);
+    expect(result.cohorts.aOnly.clusterBootstrapMean95Pct).not.toBeNull();
+  });
+
 });
