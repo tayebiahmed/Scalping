@@ -1,0 +1,82 @@
+import React from 'react';
+import { Activity, ArrowLeft, Bell, Bot, ChartNoAxesCombined, LogOut, ShieldCheck, Wallet } from 'lucide-react';
+import type { Language } from '../../engine/types.ts';
+
+interface Props {
+  lang: Language;
+  onNavigate: (path: string) => void;
+  onLogout: () => void;
+  scanner: { symbols: number; lastUpdatedAt: number | null; btcLabel: string };
+  signals: { total: number; active: number; resolved: number; winRatePct: number };
+  paper: { openPositions: number; closedTrades: number; totalPnlUsd: number; winRatePct: number; profitFactor: number };
+  automation: { enabled: boolean; hasError: boolean };
+  integration: { configured: boolean; testnet: boolean; hasError: boolean };
+  alertsCount: number;
+  signalHistoryCount: number;
+}
+
+const usd = (value: number) => Number.isFinite(value) ? value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }) : '—';
+const pct = (value: number) => Number.isFinite(value) ? value.toFixed(1) + '%' : '—';
+
+export const ProOperationsPage: React.FC<Props> = (props) => {
+  const ar = props.lang === 'ar';
+  const metric = (label: string, value: string | number, icon: React.ReactNode) => (
+    <div className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-4">
+      <div className="flex items-center gap-2 text-[10px] text-slate-400">{icon}{label}</div>
+      <div className="mt-2 text-xl font-black text-white">{value}</div>
+    </div>
+  );
+  const status = (ok: boolean) => ok ? (ar ? 'مفعّل / متصل' : 'Enabled / connected') : (ar ? 'غير مفعّل / غير متصل' : 'Disabled / unavailable');
+  return (
+    <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-[#060A13] text-slate-100">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B2942] bg-[#080E1A]/95 px-4 py-3">
+        <div className="flex items-center gap-3"><Activity className="h-6 w-6 text-cyan-300"/><div><h1 className="font-black">ScalpingDZ <span className="text-cyan-300">Pro</span></h1><p className="text-[10px] text-slate-500">{ar ? 'مركز العمليات والأداء — عرض للقراءة فقط' : 'Operations & performance — read-only view'}</p></div></div>
+        <div className="flex gap-2"><button onClick={() => props.onNavigate('/pro')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs"><ArrowLeft className="inline h-3 w-3"/> {ar ? 'لوحة القيادة' : 'Command Center'}</button><button onClick={props.onLogout} aria-label="Sign out" className="rounded-lg border border-slate-700 p-2"><LogOut className="h-4 w-4"/></button></div>
+      </header>
+      <main className="mx-auto max-w-[1500px] space-y-5 p-4 sm:p-6">
+        <section className="rounded-2xl border border-[#1B2942] bg-gradient-to-br from-[#10223A] to-[#0B1220] p-5">
+          <h2 className="text-xl font-black">{ar ? 'صورة موحدة لحالة المنصة' : 'Unified platform overview'}</h2>
+          <p className="mt-2 text-xs leading-6 text-slate-400">{ar ? 'هذه الصفحة تعرض قراءات من حالة App الحالية. لا تنشئ فحصاً إضافياً ولا تغيّر الإعدادات أو تفتح أوامر تنفيذ.' : 'This page projects existing App state. It does not start another scan, change settings, or submit execution orders.'}</p>
+        </section>
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold">{ar ? 'الفحص والسوق' : 'Scanner & market'}</h3>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {metric(ar ? 'الرموز في اللقطة' : 'Symbols in snapshot', props.scanner.symbols, <Activity className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'نظام BTC' : 'BTC regime', props.scanner.btcLabel, <ShieldCheck className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'آخر تحديث' : 'Last snapshot', props.scanner.lastUpdatedAt ? new Date(props.scanner.lastUpdatedAt).toLocaleString() : '—', <ChartNoAxesCombined className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'سجل الإشارات' : 'Signal history', props.signalHistoryCount, <Bell className="h-4 w-4 text-cyan-300"/>)}
+          </div>
+        </section>
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold">{ar ? 'نتائج الإشارات المتتبعة' : 'Tracked signal outcomes'}</h3>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {metric(ar ? 'كل الإشارات' : 'Tracked signals', props.signals.total, <Bell className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'نشطة' : 'Active', props.signals.active, <Activity className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'محسومة' : 'Resolved', props.signals.resolved, <ShieldCheck className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'نسبة النجاح المسجلة' : 'Recorded win rate', pct(props.signals.winRatePct), <ChartNoAxesCombined className="h-4 w-4 text-cyan-300"/>)}
+          </div>
+          <p className="text-[10px] text-slate-500">{ar ? 'هذه إحصاءات سجل الإشارات فقط، وليست نتائج الباكتيست أو المحفظة الورقية.' : 'These metrics belong only to tracked signals, not backtests or the paper portfolio.'}</p>
+        </section>
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold">{ar ? 'المحفظة الورقية' : 'Paper portfolio'}</h3>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+            {metric(ar ? 'مراكز مفتوحة' : 'Open positions', props.paper.openPositions, <Wallet className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'صفقات مغلقة' : 'Closed trades', props.paper.closedTrades, <Wallet className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'الربح/الخسارة الورقي' : 'Paper P/L', usd(props.paper.totalPnlUsd), <ChartNoAxesCombined className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'نسبة الفوز الورقية' : 'Paper win rate', pct(props.paper.winRatePct), <ShieldCheck className="h-4 w-4 text-cyan-300"/>)}
+            {metric(ar ? 'عامل الربح الورقي' : 'Paper profit factor', Number.isFinite(props.paper.profitFactor) ? props.paper.profitFactor.toFixed(2) : '—', <ChartNoAxesCombined className="h-4 w-4 text-cyan-300"/>)}
+          </div>
+          <p className="text-[10px] text-slate-500">{ar ? 'بيانات محاكاة فقط، منفصلة عن سجل الإشارات والاختبارات التاريخية.' : 'Simulation data only, separate from tracked signals and historical backtests.'}</p>
+        </section>
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold">{ar ? 'حالة الأتمتة والتكاملات' : 'Automation & integrations status'}</h3>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <article className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-4"><div className="flex items-center gap-2 text-sm font-bold"><Bot className="h-4 w-4 text-cyan-300"/>{ar ? 'المحاكاة الآلية' : 'Paper automation'}</div><p className="mt-3 text-xs text-slate-300">{status(props.automation.enabled)}</p><p className="mt-2 text-[10px] text-slate-500">{props.automation.hasError ? (ar ? 'توجد ملاحظة خطأ؛ راجع لوحة الإدارة.' : 'An error is reported; review the admin console.') : (ar ? 'لا يوجد خطأ مبلغ عنه حالياً.' : 'No reported error at the moment.')}</p></article>
+            <article className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-4"><div className="flex items-center gap-2 text-sm font-bold"><ShieldCheck className="h-4 w-4 text-cyan-300"/>{ar ? 'تكامل بيانات Binance Spot' : 'Binance Spot data integration'}</div><p className="mt-3 text-xs text-slate-300">{status(props.integration.configured)}</p><p className="mt-2 text-[10px] text-slate-500">{props.integration.configured ? (props.integration.testnet ? (ar ? 'بيئة اختبار' : 'Test environment') : (ar ? 'مصدر بيانات مضبوط' : 'Configured data source')) : (ar ? 'لم يتم تأكيد الإعداد.' : 'Configuration not confirmed.')}</p><p className="mt-2 text-[10px] text-amber-300">{props.integration.hasError ? (ar ? 'يوجد خطأ في حالة التكامل.' : 'Integration reports an error.') : (ar ? 'لا يتم عرض مفاتيح أو بيانات اعتماد.' : 'Credentials are never displayed here.')}</p></article>
+          </div>
+        </section>
+        <section className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-100">{ar ? 'مهم: مركز Pro هنا للعرض والتحليل فقط. إعدادات التنفيذ المالي وأي إجراءات حساسة لم تُنقل إلى هذه الصفحة، ولا يوجد فيها مسار لإرسال أوامر شراء أو بيع حقيقية.' : 'Important: this Pro workspace is read-only. Financial execution settings and sensitive actions are not exposed here; there is no path to submit real buy or sell orders.'}</section>
+      </main>
+    </div>
+  );
+};
