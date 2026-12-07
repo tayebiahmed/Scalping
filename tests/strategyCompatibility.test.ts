@@ -14,6 +14,13 @@ function row(
     observationId: id,
     symbol: 'TESTUSDT',
     decisionAt: 1_700_000_000_000,
+    primaryTimeframe: '5m',
+    outcomeStartAt: 1_700_000_000_000,
+    outcomeEndAt: 1_700_000_300_000,
+    outcomeHorizonMs: 300_000,
+    costModelId: 'fees-slip-v1',
+    datasetId: 'dataset-test-v1',
+    universeSnapshotId: 'universe-test-v1',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
   };
@@ -84,6 +91,23 @@ describe('offline strategy compatibility analyzer', () => {
     expect(result.byFold[0].cohorts.aOnly.count).toBe(1);
     expect(result.byRegime).toHaveLength(2);
     expect(result.byRegime.find((group) => group.groupId === 'trend')?.eligibleObservations).toBe(3);
+  });
+
+  it('rejects mixed timeframe, horizon, cost model, dataset or universe contracts', () => {
+    const base = row('1', 'active', 'inactive', 1);
+    const mixed = { ...row('2', 'inactive', 'active', 2), costModelId: 'different-costs' };
+    expect(() => analyzeStrategyCompatibility([base, mixed], 'A', 'B', 1)).toThrow('share timeframe');
+  });
+
+  it('excludes invalid or non-forward outcome windows', () => {
+    const invalid = {
+      ...row('1', 'active', 'inactive', 1),
+      outcomeEndAt: 1_700_000_100_000,
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+    expect(result.metadata).toBeNull();
   });
 
   it('rejects duplicate IDs, identical strategy IDs and invalid sample thresholds', () => {
