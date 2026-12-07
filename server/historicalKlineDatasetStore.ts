@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto';
 import { platformDatabase } from './platformDatabase.ts';
-import type { HistoricalKlineImportResult } from '../src/engine/historicalKlineImporter.ts';
+import {
+  serializeHistoricalKlineData,
+  type HistoricalKline,
+  type HistoricalKlineImportResult,
+} from '../src/engine/historicalKlineImporter.ts';
 
 let schemaReady: Promise<void> | null = null;
 async function ensureSchema(): Promise<void> {
@@ -17,18 +22,51 @@ async function ensureSchema(): Promise<void> {
   }
   await schemaReady;
 }
+
+function sha256(bytes: Uint8Array | string): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
 export interface HistoricalDatasetProvenance {
-  provider: 'binance-spot-public-data'; archiveUrl: string; checksumUrl: string; archivePath: string;
-  archiveBytes: Uint8Array; retrievedAt: string; archiveByteLength: number; zipMemberName: string;
-  zipMemberCrc32: string; zipExpandedBytes: number;
+  provider: 'binance-spot-public-data';
+  archiveUrl: string;
+  checksumUrl: string;
+  archivePath: string;
+  archiveBytes: Uint8Array;
+  retrievedAt: string;
+  archiveByteLength: number;
+  zipMemberName: string;
+  zipMemberCrc32: string;
+  zipExpandedBytes: number;
 }
+
 export interface PersistHistoricalDatasetResult {
-  datasetId: string; created: boolean; archiveSha256: string; normalizedDataHash: string; candleCount: number;
+  datasetId: string;
+  created: boolean;
+  archiveSha256: string;
+  normalizedDataHash: string;
+  candleCount: number;
 }
+
+export interface HistoricalDatasetVerification {
+  datasetId: string;
+  verified: boolean;
+  candleCount: number;
+  checks: {
+    archiveSha256: boolean;
+    normalizedDataHash: boolean;
+    candleCountMatchesQuality: boolean;
+  };
+}
+
 export async function persistHistoricalKlineDataset(
-  imported: HistoricalKlineImportResult, provenance: HistoricalDatasetProvenance,
+  imported: HistoricalKlineImportResult,
+  provenance: HistoricalDatasetProvenance,
 ): Promise<PersistHistoricalDatasetResult> {
   await ensureSchema();
+  if (provenance.archiveByteLength !== provenance.archiveBytes.byteLength) {
+    throw new Error('Archive byte length does not match the exact bytes supplied for persistence');
+  }
   const metadata = {
     provider: provenance.provider, archiveUrl: provenance.archiveUrl, checksumUrl: provenance.checksumUrl,
     archivePath: provenance.archivePath, archiveByteLength: provenance.archiveByteLength,
@@ -50,6 +88,7 @@ export async function persistHistoricalKlineDataset(
     datasetId: imported.datasetId, created: true, archiveSha256: imported.archiveSha256,
     normalizedDataHash: imported.normalizedDataHash, candleCount: imported.quality.rowCount,
   };
+
   const existing = await platformDatabase!.query<{ archive_sha256: string; normalized_data_hash: string; symbol: string; interval: string }>(
     'SELECT archive_sha256, normalized_data_hash, symbol, interval FROM scalpingdz_historical_datasets WHERE dataset_id = $1',
     [imported.datasetId],
@@ -59,11 +98,59 @@ export async function persistHistoricalKlineDataset(
       row.symbol !== imported.symbol || row.interval !== imported.interval) {
     throw new Error('Immutable dataset ID collision: stored content does not match the incoming dataset');
   }
+  const verification = await verifyHistoricalKlineDataset(imported.datasetId);
+  if (!verification?.verified) {
+    throw new Error('Existing immutable dataset failed read-back integrity verification');
+  }
   return {
     datasetId: imported.datasetId, created: false, archiveSha256: imported.archiveSha256,
     normalizedDataHash: imported.normalizedDataHash, candleCount: imported.quality.rowCount,
   };
 }
+
+export async function verifyHistoricalKlineDataset(datasetId: string): Promise<HistoricalDatasetVerification | null> {
+  if (!datasetId || datasetId.length > 512) throw new Error('A valid historical dataset ID is required');
+  await ensureSchema();
+  const result = await platformDatabase!.query<{
+    archive_bytes: Buffer | Uint8Array;
+    archive_sha256: string;
+    normalized_data_hash: string;
+    candles: unknown;
+    quality: { rowCount?: number } | string;
+  }>(
+    'SELECT archive_bytes, archive_sha256, normalized_data_hash, candles, quality ' +
+    'FROM scalpingdz_historical_datasets WHERE dataset_id = $1',
+    [datasetId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+
+  const archiveBytes = row.archive_bytes instanceof Uint8Array
+    ? row.archive_bytes
+    : new Uint8Array(row.archive_bytes as unknown as ArrayLike<number>);
+  const candles = typeof row.candles === 'string' ? JSON.parse(row.candles) as unknown : row.candles;
+  const quality = typeof row.quality === 'string'
+    ? JSON.parse(row.quality) as { rowCount?: number }
+    : row.quality;
+  const candleCount = Array.isArray(candles) ? candles.length : 0;
+  const archiveSha256 = sha256(archiveBytes) === row.archive_sha256;
+  let normalizedDataHash = false;
+  if (Array.isArray(candles)) {
+    try {
+      normalizedDataHash = sha256(serializeHistoricalKlineData(candles as HistoricalKline[])) === row.normalized_data_hash;
+    } catch {
+      normalizedDataHash = false;
+    }
+  }
+  const candleCountMatchesQuality = Number.isInteger(quality?.rowCount) && quality.rowCount === candleCount;
+  return {
+    datasetId,
+    verified: archiveSha256 && normalizedDataHash && candleCountMatchesQuality,
+    candleCount,
+    checks: { archiveSha256, normalizedDataHash, candleCountMatchesQuality },
+  };
+}
+
 export async function listHistoricalKlineDatasets(limit = 100): Promise<Array<Record<string, unknown>>> {
   await ensureSchema();
   const safeLimit = Math.max(1, Math.min(250, Math.floor(limit)));
