@@ -32,6 +32,7 @@ import {
 import type { BinanceSpotStatus } from './PaperPortfolioView.tsx';
 import { formatDateTime } from '../utils/format.ts';
 import { ApiKeyManager } from './ApiKeyManager.tsx';
+import { GeminiConnectionPanel } from './strategy-intelligence/GeminiConnectionPanel.tsx';
 import { safeFetchJson } from '../engine/binanceClient.ts';
 import { platformApi } from '../engine/platformClient.ts';
 import type { TrainingParameterSuggestion } from '../engine/trainingTypes.ts';
@@ -53,6 +54,7 @@ interface SettingsAndHealthViewProps {
     patch: Partial<PaperPortfolioConfig>
   ) => Promise<{ ok: boolean; error?: string } | void>;
   onRefreshBinanceStatus?: (forceRefresh?: boolean) => Promise<void>;
+  onOpenTelegramSettings?: () => void;
 }
 
 export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
@@ -70,6 +72,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   onRefreshDiagnostics,
   onUpdatePaperConfig,
   onRefreshBinanceStatus,
+  onOpenTelegramSettings,
 }) => {
   const isAr = lang === 'ar';
   const [newExcluded, setNewExcluded] = useState('');
@@ -423,7 +426,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   ].join('\n');
 
   return (
-    <div className="space-y-5">
+    <div className="settings-integrations-page space-y-5">
       {!readOnly && (
         <ApiKeyManager
           isOpen={showApiKeyModal}
@@ -432,6 +435,22 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           binanceSpotStatus={binanceSpotStatus}
           onRefreshBinanceStatus={onRefreshBinanceStatus}
         />
+      )}
+      {!readOnly && (
+        <section dir={isAr ? "rtl" : "ltr"} className="settings-integrations-panel rounded-2xl border border-emerald-400/20 bg-[#0A1421]/90 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300"><Sliders className="h-5 w-5" /></div>
+              <div><h2 className="text-sm font-black text-white">{isAr ? "مركز التكاملات والذكاء الاصطناعي" : "Integrations & AI Settings"}</h2><p className="mt-1 text-xs text-slate-400">{isAr ? "إدارة الخدمات المتصلة من مكان واحد" : "Manage connected services from one place"}</p></div>
+            </div>
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">{isAr ? "إعدادات المسؤول" : "Admin settings"}</span>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <div className="min-w-0"><GeminiConnectionPanel lang={lang} /></div>
+            <button type="button" onClick={onOpenTelegramSettings} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-sky-400/25 bg-sky-400/[0.08] px-4 py-3 text-xs font-bold text-sky-200 transition-all hover:border-sky-300/50 hover:bg-sky-400/15"><MessageSquareText className="h-4 w-4" />{isAr ? "فتح إعدادات Telegram والتنسيق" : "Open Telegram settings & formatting"}</button>
+          </div>
+          <p className="text-[11px] leading-6 text-slate-400">{isAr ? "حالة Gemini لا تكشف المفاتيح السرية. إعدادات Telegram التفصيلية وقوالب الرسائل محفوظة في مركز التنبيهات الحالي." : "Gemini status never exposes secret keys. Detailed Telegram settings and message templates remain in the existing Alerts center."}</p>
+        </section>
       )}
       {!readOnly && pendingTrainingProposal && (
         <section
