@@ -855,7 +855,7 @@ export function runTrendPullbackBacktest(
   let ptrBtc = 0;
   const btcBarsSorted = options?.btcCandles1h ?? [];
   let lastLossCloseTime = -Infinity;
-  let i = 600;
+  let i = firstEvaluationIndex;
 
   while (i < candles5m.length - 2) {
     // Purge the final maximum-holding-period window of IS signal bars so no
