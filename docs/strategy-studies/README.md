@@ -42,6 +42,7 @@ See [01-scalping-explosion.md](./01-scalping-explosion.md).
 - [Backtest window and indicator readiness](./20-backtest-window-and-indicator-readiness.md)
 - [Pre-Explosion pillar ablation protocol](./21-pre-explosion-pillar-ablation-protocol.md)
 - [Phase 2 controlled experiment queue](./22-phase-two-experiment-queue.md)
+- [Reproducible experiment run manifest](./23-reproducible-experiment-run-manifest.md)
 
 ## Governance
 
