@@ -3,7 +3,7 @@ import { createAuthMiddlewares } from './authMiddleware.ts';
 import { acquireBinanceSpotKlineArchive } from '../src/engine/historicalKlineArchiveAcquirer.ts';
 import { importBinanceSpotKlineCsv } from '../src/engine/historicalKlineImporter.ts';
 import { extractBinanceKlineCsvZip } from '../src/engine/historicalKlineZipExtractor.ts';
-import { listHistoricalKlineDatasets, persistHistoricalKlineDataset } from './historicalKlineDatasetStore.ts';
+import { listHistoricalKlineDatasets, persistHistoricalKlineDataset, verifyHistoricalKlineDataset } from './historicalKlineDatasetStore.ts';
 import { platformStore, type PlatformStore } from './platformStore.ts';
 
 const VALID_INTERVALS = new Set(['3m', '5m', '15m']);
@@ -23,6 +23,20 @@ export function createHistoricalKlineDatasetRouter(store: PlatformStore = platfo
     }
   });
 
+  router.get('/:datasetId/verify', async (req: Request, res: Response) => {
+    try {
+      const verification = await verifyHistoricalKlineDataset(req.params.datasetId);
+      res.setHeader('Cache-Control', 'no-store');
+      if (!verification) {
+        res.status(404).json({ ok: false, error: 'Historical dataset was not found' });
+        return;
+      }
+      res.json({ ok: true, verification });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Historical dataset verification failed';
+      res.status(503).json({ ok: false, error: message });
+    }
+  });
   router.post('/import-month', async (req: Request, res: Response) => {
     const body = req.body as { symbol?: unknown; interval?: unknown; year?: unknown; month?: unknown } | null;
     const symbol = typeof body?.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
@@ -45,12 +59,19 @@ export function createHistoricalKlineDatasetRouter(store: PlatformStore = platfo
         interval: acquired.interval, symbol: acquired.symbol, archivePath: acquired.archivePath,
         retrievedAt: acquired.retrievedAt, parserVersion: 'binance-spot-kline-importer-v1',
       });
-      const persisted = await persistHistoricalKlineDataset(imported, {
-        provider: acquired.provider, archiveUrl: acquired.archiveUrl, checksumUrl: acquired.checksumUrl,
-        archivePath: acquired.archivePath, archiveBytes: acquired.archiveBytes, retrievedAt: acquired.retrievedAt,
-        archiveByteLength: acquired.archiveByteLength, zipMemberName: extracted.filename,
-        zipMemberCrc32: extracted.crc32, zipExpandedBytes: extracted.expandedBytes,
-      });
+      let persisted: Awaited<ReturnType<typeof persistHistoricalKlineDataset>>;
+      try {
+        persisted = await persistHistoricalKlineDataset(imported, {
+          provider: acquired.provider, archiveUrl: acquired.archiveUrl, checksumUrl: acquired.checksumUrl,
+          archivePath: acquired.archivePath, archiveBytes: acquired.archiveBytes, retrievedAt: acquired.retrievedAt,
+          archiveByteLength: acquired.archiveByteLength, zipMemberName: extracted.filename,
+          zipMemberCrc32: extracted.crc32, zipExpandedBytes: extracted.expandedBytes,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Historical dataset persistence failed';
+        res.status(503).json({ ok: false, error: message });
+        return;
+      }
       res.status(persisted.created ? 201 : 200).json({
         ok: true, persisted, quality: imported.quality,
         provenance: {

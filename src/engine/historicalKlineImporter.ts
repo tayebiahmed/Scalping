@@ -66,6 +66,23 @@ function sha256(bytes: Uint8Array | string): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** Stable JSON encoding so hashes survive PostgreSQL JSONB key reordering. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
+  }
+  const encoded = JSON.stringify(value);
+  if (encoded === undefined) throw new Error('Historical data contains a value that cannot be serialized');
+  return encoded;
+}
+
+export function serializeHistoricalKlineData(candles: readonly HistoricalKline[]): string {
+  return stableJson(candles);
+}
+
 function parseChecksum(checksumText: string): string {
   const match = checksumText.trim().match(/^([a-f0-9]{64})(?:\s+\*?[^\s]+)?$/i);
   if (!match) throw new Error('Checksum file must contain one SHA-256 digest and an optional filename');
@@ -183,7 +200,7 @@ export function importBinanceSpotKlineCsv(input: HistoricalKlineImportInput): Hi
   }
   if (duplicateCount > 0) throw new Error('Duplicate candle open times are not allowed');
 
-  const normalizedPayload = JSON.stringify(candles);
+  const normalizedPayload = serializeHistoricalKlineData(candles);
   const normalizedDataHash = sha256(normalizedPayload);
   const datasetId = `binance-spot:${symbol}:${input.interval}:${candles[0].openTime}-${candles[candles.length - 1].openTime}:${normalizedDataHash.slice(0, 16)}`;
   const warnings = gapCount > 0 ? [`Detected ${gapCount} missing interval(s); dataset is not gap-free.`] : [];

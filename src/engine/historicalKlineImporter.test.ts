@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { importBinanceSpotKlineCsv } from './historicalKlineImporter.ts';
+import { importBinanceSpotKlineCsv, serializeHistoricalKlineData } from './historicalKlineImporter.ts';
 
 const archiveBytes = new TextEncoder().encode('fixture-archive-bytes');
 const checksum = createHash('sha256').update(archiveBytes).digest('hex');
@@ -18,6 +18,13 @@ function row(openTime: number, closeTime: number, open = '100'): string {
   return [openTime, open, '105', '99', '103', '12.5', closeTime, '1280', '42', '6.2', '635', '0'].join(',');
 }
 
+describe('serializeHistoricalKlineData', () => {
+  it('produces the same canonical payload when object keys are reordered by JSONB', () => {
+    const first = [{ openTime: 1, closeTime: 2, open: 10, close: 11 }] as any;
+    const reordered = [{ close: 11, open: 10, closeTime: 2, openTime: 1 }] as any;
+    expect(serializeHistoricalKlineData(first)).toBe(serializeHistoricalKlineData(reordered));
+  });
+});
 describe('historicalKlineImporter', () => {
   it('verifies archive checksum and imports a valid millisecond CSV', () => {
     const csvText = [row(1735689000000, 1735689299999), row(1735689300000, 1735689599999)].join('\n');
