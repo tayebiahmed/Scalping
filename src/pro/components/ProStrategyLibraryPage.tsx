@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpen, LogOut, Search } from 'lucide-react';
 import {
   IMPLEMENTED_STRATEGIES,
   SUPPORTING_CAPABILITIES,
-  RESEARCH_CANDIDATES,
+  ALL_RESEARCH_CANDIDATES,
   EXECUTION_METHODS,
   RESEARCH_MODELS,
 } from '../../engine/strategyCatalog.ts';
@@ -31,7 +31,7 @@ export const ProStrategyLibraryPage: React.FC<Props> = ({ lang, onNavigate, onLo
         group: item.kind === 'implemented_entry_strategy' ? 'entry' : 'composite',
       })),
       ...SUPPORTING_CAPABILITIES.map((item) => ({ ...item, group: 'supporting' })),
-      ...RESEARCH_CANDIDATES.map(([id, nameEn, nameAr, _kind, descriptionAr]) => ({
+      ...ALL_RESEARCH_CANDIDATES.map(([id, nameEn, nameAr, _kind, descriptionAr]) => ({
         id,
         nameEn,
         nameAr,
@@ -92,7 +92,7 @@ export const ProStrategyLibraryPage: React.FC<Props> = ({ lang, onNavigate, onLo
               [ar ? 'استراتيجيات دخول' : 'Entry strategies', IMPLEMENTED_STRATEGIES.filter(x => x.kind === 'implemented_entry_strategy').length],
               [ar ? 'محركات مركبة' : 'Composite engines', IMPLEMENTED_STRATEGIES.filter(x => x.kind === 'implemented_composite_engine').length],
               [ar ? 'أدوات مساعدة' : 'Supporting tools', SUPPORTING_CAPABILITIES.length],
-              [ar ? 'مرشحات بحثية' : 'Research candidates', RESEARCH_CANDIDATES.length],
+              [ar ? 'مرشحات بحثية' : 'Research candidates', ALL_RESEARCH_CANDIDATES.length],
             ].map(([label, value]) => <div key={String(label)} className="rounded-xl border border-slate-700 bg-[#07101D] p-3"><div className="text-[10px] text-slate-500">{label}</div><div className="mt-1 text-2xl font-black">{value}</div></div>)}
           </div>
         </section>
