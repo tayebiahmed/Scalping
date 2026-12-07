@@ -29,7 +29,7 @@ Existing strict-forward-window guard remains in place.
 
 ## Remaining gates
 
-- Cryptographically verify the upstream universe membership fingerprint against an immutable snapshot manifest. The analyzer currently checks snapshot as-of time, symbol membership, consistent sorted member lists, and fingerprint consistency, but does not independently recompute or authenticate the fingerprint.
+- Wire the required universe-manifest verifier to the production trusted-key store. The analyzer now refuses to process eligible rows unless a verifier callback authenticates the signed manifest payload binding normalized members, membership fingerprint, snapshot ID/time, dataset ID, and data hash. Tests use a stub verifier only; production key management and signature verification must be supplied by the ingestion layer.
 - Regime labels are accepted only with an observation timestamp no later than the decision and a source version; the analyzer cannot independently prove that the upstream regime calculation itself was causal.
 - Wilson intervals remain descriptive only. A deterministic symbol-cluster bootstrap utility now estimates a cluster-level mean interval (and returns null for fewer than two symbol clusters); it does not model within-symbol dependence beyond clustering. Holm family-wise correction is available for externally computed p-value families; this analyzer does not manufacture p-values or declare statistical significance.
 - Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. `validateChronologicalFoldWindows` validates explicit fold bounds, ordering, and the required previous-embargo plus next-fold-purge gap; the caller must run it on the full fold schedule before constructing per-fold observations.
@@ -54,7 +54,7 @@ If a regime label is supplied, it must include observation and feature-cutoff ti
 
 ## Fold, native evaluation, and portfolio boundaries
 
-When observations carry fold labels, the analyzer now requires the complete fold schedule, validates unique IDs and indices, chronological bounds, and a gap of at least the preceding fold's embargo plus the next fold's purge. Each decision must fall inside its declared fold and its forward outcome must end before that fold closes. The caller must supply the full schedule; a partial schedule cannot prove global chronology.
+When observations carry fold labels, the analyzer now requires the complete fold schedule, validates unique IDs and indices, chronological bounds, and a gap of at least the preceding fold's embargo plus the next fold's purge. Each decision must fall inside its declared fold and its forward outcome must end before that fold closes. The caller must supply the full schedule; a partial schedule cannot prove global chronology. Fold-labeled observations cannot be analyzed without that schedule.
 
 The new evaluation contract validators enforce distinct discriminated result types:
 - Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return; the validator reconciles net return to gross return less both cost components.
