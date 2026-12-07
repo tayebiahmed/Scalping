@@ -26,13 +26,32 @@ Each strategy is reviewed independently before any combination is considered.
 - **Out-of-sample assessed:** performance was evaluated on data not used to design/tune the rules.
 - **Unverified:** evidence is not yet available.
 
-## Review queue
+## Phase 1 inventory closure
 
-The first review group is the eight implemented entry evaluators in the canonical catalog. The composite engine is reviewed separately after the entry evaluators. Research candidates follow after the implemented strategies. Supporting filters, market features, execution methods, and research models remain separately classified.
+- [Phase 1 — full inventory closure audit](./24-phase-one-inventory-closure-audit.md)
+- [Quality and evaluation addendum](./00-quality-and-evaluation-addendum.md)
+- [Pro registry 32-record audit](./10-pro-registry-32-record-audit.md)
+- [Repository implementation matrix](./15-repository-implementation-matrix.md)
+- [Source review findings and test plan](./16-source-review-findings-and-test-plan.md)
 
-## Study 01 — Scalping Explosion
+## Implemented strategy studies
 
-See [01-scalping-explosion.md](./01-scalping-explosion.md).
+- [01 — Scalping Explosion](./01-scalping-explosion.md)
+- [02 — Advanced Early Detection](./02-advanced-early-detection.md)
+- [03 — Explosion / Oversold Rebound](./03-explosion-oversold-rebound.md)
+- [04 — Pre-Breakout](./04-pre-breakout.md)
+- [05 — Momentum](./05-momentum.md)
+- [06 — Scalping](./06-scalping.md)
+- [07 — Breakout](./07-breakout.md)
+- [08 — Trend Pullback Scalper](./08-trend-pullback-scalper.md)
+- [09 — Pre-Explosion Composite](./09-pre-explosion-composite.md)
+
+## Research candidate studies
+
+- [Research candidates — batch 1](./11-research-candidates-batch-1.md)
+- [Research candidates — batch 2](./12-research-candidates-batch-2.md)
+- [Batch 1 deep dive](./13-batch-1-deep-dive.md)
+- [Batch 2 deep dive](./14-batch-2-deep-dive.md)
 
 ## Research standards and experiment queue
 
@@ -43,6 +62,12 @@ See [01-scalping-explosion.md](./01-scalping-explosion.md).
 - [Pre-Explosion pillar ablation protocol](./21-pre-explosion-pillar-ablation-protocol.md)
 - [Phase 2 controlled experiment queue](./22-phase-two-experiment-queue.md)
 - [Reproducible experiment run manifest](./23-reproducible-experiment-run-manifest.md)
+
+## Governance
+
+- The [canonical source catalog](../../src/engine/strategyCatalog.ts) is the machine-readable inventory; this README is the human navigation index.
+- This audit is a dated snapshot. New candidates remain welcome and must be appended with source, type and lineage.
+- Do not combine candidates during individual review or count support components as independent entries.
 
 ## Governance
 
