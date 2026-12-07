@@ -145,6 +145,9 @@ const ProMarketEnginesPage = React.lazy(() =>
 const ProQuantResearchPage = React.lazy(() =>
   import('./pro/components/ProQuantResearchPage.tsx').then((module) => ({ default: module.ProQuantResearchPage }))
 );
+const ProMemberAdminPage = React.lazy(() =>
+  import('./pro/components/ProMemberAdminPage.tsx').then((module) => ({ default: module.ProMemberAdminPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1940,6 +1943,20 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/admin') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل إدارة الأعضاء...' : 'Loading member administration...'}</div>}>
+        <ProMemberAdminPage
+          lang={lang}
+          currentUser={currentUser}
+          onToggleLang={handleToggleLanguage}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
