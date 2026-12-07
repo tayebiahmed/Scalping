@@ -655,17 +655,21 @@ function normalizeAblationWeights(weights: PreExplosionWeights): PreExplosionWei
  */
 export function runPreExplosionPillarAblations(
   candles: Candle[],
-  baseConfig: Omit<BacktestConfig, 'strategy' | 'preExplosionWeights'>
+  baseConfig: Omit<BacktestConfig, 'strategy'>
 ): PreExplosionPillarAblationReport {
+  const baseWeights = normalizeAblationWeights({
+    ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+    ...baseConfig.preExplosionWeights,
+  });
   const baseline = runBacktest(candles, {
     ...baseConfig,
     strategy: 'preExplosion',
-    preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
+    preExplosionWeights: baseWeights,
   });
 
   const variants = PRE_EXPLOSION_PILLARS.map((omittedPillar) => {
     const rawWeights = {
-      ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+      ...baseWeights,
       [omittedPillar]: 0,
     };
     const effectiveWeights = normalizeAblationWeights(rawWeights);
