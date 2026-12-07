@@ -29,7 +29,7 @@ Existing strict-forward-window guard remains in place.
 
 ## Remaining gates
 
-- Wire the required universe-manifest verifier to the production trusted-key store. The analyzer now refuses to process eligible rows unless a verifier callback authenticates the signed manifest payload binding normalized members, membership fingerprint, snapshot ID/time, dataset ID, and data hash. Tests use a stub verifier only; production key management and signature verification must be supplied by the ingestion layer.
+- Wire the Ed25519 universe-manifest verifier to the production trusted-key store and ingestion path. The reusable verifier now recomputes the SHA-256 membership fingerprint, canonicalizes the signed payload, verifies Ed25519 signatures, and binds normalized members, snapshot ID/time, dataset ID, and data hash. The analyzer refuses eligible rows unless the injected verifier returns true. Tests cover valid signatures and tampering with generated ephemeral keys; production key provisioning, rotation/revocation, and caller integration remain required.
 - Regime labels are accepted only with an observation timestamp no later than the decision and a source version; the analyzer cannot independently prove that the upstream regime calculation itself was causal.
 - Wilson intervals remain descriptive only. A deterministic symbol-cluster bootstrap utility now estimates a cluster-level mean interval (and returns null for fewer than two symbol clusters); it does not model within-symbol dependence beyond clustering. Holm family-wise correction is available for externally computed p-value families; this analyzer does not manufacture p-values or declare statistical significance.
 - Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. `validateChronologicalFoldWindows` validates explicit fold bounds, ordering, and the required previous-embargo plus next-fold-purge gap; the caller must run it on the full fold schedule before constructing per-fold observations.
@@ -63,3 +63,5 @@ The new evaluation contract validators enforce distinct discriminated result typ
 These are contract guards, not backtest engines. They intentionally do not calculate or assert profitability.
 
 The symbol-cluster bootstrap interval is calculated per cohort and per fold/regime subgroup, using one cluster mean per symbol in each resample. This is a descriptive between-symbol uncertainty estimate; it does not prove independence across symbols during market-wide shocks.
+
+The verifier's test suite generates an ephemeral Ed25519 key pair and checks signature success, member/fingerprint tampering, dataset-hash tampering, snapshot-time tampering, unknown key IDs, duplicate normalized members, and unsupported key types. No production public key or private signing key is stored in the repository.
