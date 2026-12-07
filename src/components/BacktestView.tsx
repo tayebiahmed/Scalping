@@ -9,13 +9,13 @@ import {
 import { Play } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { runClientBacktest, safeFetchJson } from '../engine/binanceClient.ts';
+import { ALL_TIMEFRAMES } from '../engine/types.ts';
 import type {
   BacktestStrategyId,
   BacktestSummary,
   Candle,
   Language,
   Timeframe,
-  ALL_TIMEFRAMES,
 } from '../engine/types.ts';
 import { formatDateTime, formatPct, formatPrice } from '../utils/format.ts';
 
