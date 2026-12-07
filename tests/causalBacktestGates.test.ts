@@ -173,4 +173,24 @@ describe('P0 causal safeguards for research backtests', () => {
     expect(getBacktestWarmupBars('preExplosion', '1m')).toBe(1440);
     expect(getBacktestWarmupBars('preExplosion', '5m')).toBe(288);
   });
+
+
+  it('reports no evaluation bars when the selected window is shorter than warmup', () => {
+    const result = runBacktest(makeCandles(80), {
+      symbol: 'TESTUSDT',
+      strategy: 'scalping',
+      timeframe: '1m',
+      lookbackBars: 80,
+      holdingBars: 3,
+      feePct: 0.1,
+      slippagePct: 0.05,
+      minScore: 0,
+    });
+
+    expect(result.totalBars).toBe(80);
+    expect(result.trades).toHaveLength(0);
+    expect(result.inSample?.barsCount).toBe(0);
+    expect(result.outOfSample?.barsCount).toBe(0);
+    expect(result.walkForwardFolds?.every((fold) => fold.barsCount === 0)).toBe(true);
+  });
 });
