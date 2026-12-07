@@ -114,6 +114,10 @@ import type {
 } from './engine/types.ts';
 import type { TrainingParameterSuggestion } from './engine/trainingTypes.ts';
 import { t } from './i18n.ts';
+
+const ScalpingDZProPage = React.lazy(() =>
+  import('./pro/components/ScalpingDZProPage.tsx').then((module) => ({ default: module.ScalpingDZProPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1893,6 +1897,20 @@ export default function App() {
   }
 
   const currentUser = authSession.user;
+
+  if (currentUser.role === 'admin' && pathname === '/pro') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل ScalpingDZ Pro...' : 'Loading ScalpingDZ Pro...'}</div>}>
+        <ScalpingDZProPage
+          results={results}
+          btcRegime={btcRegime}
+          lang={lang}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
+    );
+  }
   const memberSignalMatch = pathname.match(/^\/members\/signals\/([^/]+)/);
   const memberSignalId = memberSignalMatch ? decodeURIComponent(memberSignalMatch[1]) : null;
 
@@ -2049,6 +2067,14 @@ export default function App() {
               >
                 <BarChart3 className="w-3.5 h-3.5 text-[#38D6C5]" />
                 <span>{isAr ? 'مركز ذكاء الاستراتيجيات' : 'Strategy Intel Center'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePath('/pro')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/50 bg-cyan-400/10 text-xs font-bold text-cyan-200 hover:bg-cyan-400/20 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>ScalpingDZ Pro</span>
               </button>
               <button
                 type="button"
