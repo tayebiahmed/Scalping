@@ -1,53 +1,73 @@
-# Gemini Autonomous Analysis — Free-First Provider Policy
+# Gemini On-Demand Analysis — Free-First Provider Policy
 
-Status: approved project specification; implementation and deployment are not implied.
+Status: approved project specification. Documentation only; implementation and deployment are not implied.
 
-## Product behavior
-- The Gemini analysis center is enabled by default only when an administrator has configured a valid provider credential and the provider free-tier quota is available.
-- The server scheduler wakes every 5 minutes. A scheduler tick is not a promise to call an AI provider: it first checks for new or materially changed analysis inputs, cached results, daily budgets, provider quota and in-flight jobs.
-- Produce a daily summary when there is sufficient new data. Telegram delivery is an optional summary notification and must use the existing Telegram configuration; do not send a message for every scheduler tick.
-- Keep an audit record: provider, model, prompt/schema version, input snapshot hash, timestamps, usage metadata when available, status, retry count and output.
-- AI output is explanatory analysis of supplied public/derived market data. It must not place orders, control exchange accounts, or override deterministic engine outputs.
+## Operating mode
+- Automatic periodic analysis is disabled. Remove the five-minute scheduler and do not run background Gemini/OpenRouter analysis jobs.
+- Gemini runs only after an authenticated user explicitly presses the “Analyze with Gemini” action.
+- A click starts one bounded analysis job using the latest available normalized snapshot from all enabled strategy engines, scanners, opportunity groups, signal feeds and relevant historical evaluation summaries.
+- The UI must show the snapshot timestamp and data coverage. Missing, stale or unavailable sources must be disclosed; do not imply every engine contributed when it did not.
+- The analysis ranks observed assets by strength/completeness of evidence for descriptive research and comparison only. It must not issue buy/sell/hold instructions, personalized investment recommendations, price targets, guarantees or trade execution commands.
+- Each candidate report includes supporting evidence, contradicting evidence, engine agreement/disagreement, timeframe and freshness, missing inputs, uncertainty and limitations.
+- Preserve the original engine scores and outputs. Gemini adds a separately stored interpretation and must never overwrite, boost, suppress or alter deterministic engine signals.
+- Save each completed report with provider/model, prompt/schema version, input snapshot hash, timestamps, available usage metadata, status and output. Allow later comparison with subsequent observed outcomes using clearly stated evaluation windows; do not present retrospective correlation as proof of predictive ability.
+- No order placement, exchange-account control or real-money execution capability is exposed to Gemini.
+
+## User-triggered workflow
+1. User presses “Analyze with Gemini”.
+2. Server gathers the newest available data from the configured engines and validates timestamps, symbol identity, venue, timeframe and provenance.
+3. Server builds a bounded, privacy-minimized snapshot and checks cache, provider quota and per-click limits.
+4. The configured free provider analyzes the snapshot and returns structured descriptive findings.
+5. Server validates the response schema, stores the report and displays it in the Gemini Suggestions center.
+6. If the user has enabled Telegram summaries, the system may send a concise digest of this newly generated report through the existing Telegram configuration. Never send a Telegram message on a timer.
+
+## Daily report and notifications
+- Daily report is optional and disabled by default.
+- A daily report may be assembled from reports already saved during the day without making an AI-provider request. If fresh AI analysis is desired, the user must press the analysis button.
+- Telegram digest is optional and disabled by default. It is sent only after a user-triggered analysis/report and only when explicitly enabled.
+- No scheduled or background API requests are permitted, including for daily summaries, health checks, retries or fallback. Provider status checks must be user-triggered or use non-billable local configuration metadata; do not poll provider APIs automatically.
 
 ## Free-first provider policy
-1. Primary: configured Gemini API model explicitly available on the account free tier.
-2. Fallback: administrator-configured OpenRouter free model or free-model router, only when the primary is temporarily unavailable or its free quota is exhausted.
-3. No automatic paid-model fallback, credit purchase or paid top-up. Paid providers/models remain disabled unless a separate future administrator decision explicitly changes this policy.
-4. If both free providers are unavailable or their limits are reached, defer the job, preserve its input snapshot and show quota/deferred status. Never silently switch to a paid model.
-5. Provider/model availability, prices, free-tier limits and terms can change. Verify current provider metadata at configuration time and expose last-checked time in the admin UI.
+1. Primary: Gemini API model explicitly available on the configured account free tier.
+2. Optional fallback: administrator-configured OpenRouter free model or free-model router, used only within the same user-triggered request when the primary is unavailable or its free quota is exhausted.
+3. Never automatically switch to a paid model, purchase credits or use paid top-ups. Paid providers/models remain disabled.
+4. If free quotas are unavailable, show a clear quota/deferred message and do not call a paid provider. The user may retry later.
+5. Provider/model availability, prices, free-tier limits and terms can change. Verify current provider metadata when an administrator configures or manually tests a provider; display the last verification time.
+6. Reuse a valid cached report for an identical input snapshot and prompt/schema version, and clearly label it as cached rather than fresh.
 
-## Scheduler and quota safeguards
-- Server-side scheduler only; it must continue when browsers are closed.
-- Use a database lease or equivalent atomic lock so only one worker processes a scheduled job across instances.
-- Idempotency key: analysis type + normalized input snapshot hash + prompt/schema version. Do not reprocess unchanged snapshots.
-- Coalesce changes during a running job; process the newest snapshot after completion rather than spawning parallel calls.
-- Use exponential backoff with jitter for transient network, 429 and 5xx errors; honor Retry-After when supplied. Do not retry permanent authentication, invalid-model or malformed-request errors indefinitely.
-- Enforce per-provider requests/minute, requests/day and tokens/day budgets from configured limits. Keep an internal safety ceiling below provider limits; reserve daily capacity for the daily report and Telegram digest.
-- Initial OpenRouter free-tier safety ceiling: at most 40 requests/day and 10 requests/minute, configurable downward. Public free-model limits may be 50/day and 20/minute for free variants, but limits can vary and failed attempts may count. Never assume these values are guaranteed.
-- A five-minute scheduler tick is 288 ticks/day. Therefore use change detection, batching, caching and priority queueing; do not issue 288 AI requests/day by default.
-- Set request timeouts, maximum input/output tokens, maximum retries and a circuit breaker. On quota exhaustion, pause that provider until its reset window rather than hot-looping.
-- Track estimated/actual usage and alert the administrator before any configured budget is reached.
+## Request and cost safeguards
+- API requests are permitted only as a direct consequence of an explicit user click. Enforce this server-side; hiding a frontend timer is insufficient.
+- Require authentication and appropriate admin/member permissions before starting analysis.
+- Apply per-click request limits, maximum input/output tokens, request timeout and a small bounded retry policy. Do not run indefinite retries.
+- Retry only transient network/429/5xx failures, honor Retry-After when supplied, and never retry permanent authentication, invalid-model or malformed-request errors automatically.
+- Use a per-user/per-report idempotency key to prevent double-clicks and duplicate provider calls. Enforce a server-side lock for concurrent requests.
+- Keep conservative configurable provider quotas. Suggested initial OpenRouter free-tier safety ceiling: at most 40 requests/day and 10 requests/minute, configurable downward; actual provider limits can vary and may change. The cap is a guardrail, not a target.
+- Show estimated/actual usage when available, remaining internal allowance, quota errors and last successful request. Do not imply provider usage metadata is exact if the provider does not return it.
+- No periodic polling, scheduled calls, automated retries after quota reset, or automatic paid fallback.
 
 ## Data minimization and provider privacy
 - Never send API keys, exchange credentials, account identifiers, personal data or private server configuration to an AI provider.
-- Send only the minimum normalized, non-identifying analysis snapshot required for the task.
-- Clearly disclose that free-tier provider data handling may differ from paid tiers. Google states that content on its Gemini API free tier may be used to improve products; the administrator must review current terms before enabling it.
+- Send only the minimum normalized, non-identifying market-data snapshot needed for the requested analysis.
+- Clearly disclose provider data-handling terms before enabling a provider. Google states that Gemini API content on the free tier may be used to improve products; administrators must review current terms before configuration.
 - Store provider keys only in server-side secret storage/environment variables; never return them to the browser or logs.
 
 ## Suggested admin settings
-- Enable/disable automatic analysis.
-- Scheduler interval (default 5 minutes).
-- Primary provider/model and free-tier status.
+- Enable/disable the “Analyze with Gemini” action.
+- Primary provider/model and verified free-tier status.
 - Optional OpenRouter free fallback and selected free model.
-- Daily report toggle and Telegram digest toggle.
-- Per-provider request/token budgets, max retries, timeout and defer behavior.
-- Last successful run, next scheduled check, quota status, deferred jobs, error history and usage ledger.
+- Optional daily report assembled from saved analyses (no automatic AI call).
+- Optional Telegram digest after user-triggered analysis only.
+- Per-provider request/token ceilings, maximum output tokens, timeout and bounded retry policy.
+- Last user-triggered run, last provider verification, quota status, cached reports, error history and usage ledger.
 
 ## Acceptance criteria
-- With both providers configured and free quota available, a changed input can be analyzed using Gemini.
-- When Gemini returns a transient availability/quota error, the job can be retried through the configured free OpenRouter fallback without duplicate output.
-- When all free quotas are exhausted, no paid provider is called; the job is deferred and visible.
-- Repeated scheduler ticks with no changed inputs do not generate duplicate provider requests.
-- Concurrent workers cannot process the same idempotency key twice.
-- Daily report and Telegram digest are generated at most once per configured reporting window.
-- Tests cover lock contention, idempotency, quota exhaustion, fallback, backoff, permanent errors and no-paid-fallback behavior.
+- No Gemini or OpenRouter API request occurs without an explicit authenticated user action.
+- The five-minute scheduler and all background AI request paths are absent or disabled.
+- One user action gathers the latest available data from all configured engines and reports missing/stale sources honestly.
+- Candidate ordering is descriptive and evidence-based, with supporting/contradicting evidence and uncertainty; it is not framed as a trading instruction or guarantee.
+- Gemini output is stored separately and cannot mutate engine signals or execute transactions.
+- Identical snapshots can reuse a clearly labelled cached report without an extra API request.
+- Double-clicks and concurrent requests do not duplicate provider calls.
+- If free quotas are exhausted, the request stops or offers the configured free fallback; no paid provider is called.
+- Daily report and Telegram digest do not generate autonomous provider calls; Telegram sends only after a user-triggered report and explicit opt-in.
+- Tests cover authorization, no-background-call enforcement, idempotency, caching, quota exhaustion, free fallback, bounded retries, schema validation and no-paid-fallback behavior.
