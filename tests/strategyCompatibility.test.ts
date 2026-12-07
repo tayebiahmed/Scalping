@@ -103,7 +103,7 @@ describe('offline strategy compatibility analyzer', () => {
   it('rejects mixed timeframe, horizon, cost model, dataset or universe contracts', () => {
     const base = row('1', 'active', 'inactive', 1);
     const mixed = { ...row('2', 'inactive', 'active', 2), costModelId: 'different-costs' };
-    expect(() => analyzeStrategyCompatibility([base, mixed], 'A', 'B', 1)).toThrow('share timeframe');
+    expect(() => analyzeStrategyCompatibility([base, mixed], 'A', 'B', 1)).toThrow('must share venue, timeframe, horizon, cost model, dataset, universe and strategy lineage');
   });
 
   it('excludes invalid or non-forward outcome windows', () => {
