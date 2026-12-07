@@ -148,6 +148,9 @@ const ProQuantResearchPage = React.lazy(() =>
 const ProMemberAdminPage = React.lazy(() =>
   import('./pro/components/ProMemberAdminPage.tsx').then((module) => ({ default: module.ProMemberAdminPage }))
 );
+const ProContentPage = React.lazy(() =>
+  import('./pro/components/ProContentPage.tsx').then((module) => ({ default: module.ProContentPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1944,6 +1947,14 @@ export default function App() {
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
         />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/content') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز المحتوى...' : 'Loading content center...'}</div>}>
+        <ProContentPage lang={lang} onNavigate={navigatePath} onLogout={handleLogout}/>
       </React.Suspense>
     );
   }
