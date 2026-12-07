@@ -9,6 +9,7 @@ import type { Language } from '../../i18n.ts';
 import type { DocumentationStatus, StrategyCenterKind, StrategyRegistryRecord } from '../data/strategyRegistry.ts';
 import { useStrategyRegistry } from '../hooks/useStrategyRegistry.ts';
 import type { RegistryFilters } from '../utils/registryUtils.ts';
+import { displayFieldValue } from '../utils/displayFieldValue.ts';
 
 interface StrategyResearchCenterPageProps {
   lang: Language;
@@ -331,7 +332,8 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
                   </div>
                   <div className="space-y-2">
                     {selected.fields.map((field) => {
-                      const undocumented = field.valueAr.includes('غير موثق') || field.valueEn.toLowerCase().includes('undocumented');
+                      const displayedValue = displayFieldValue(isAr ? field.valueAr : field.valueEn, lang);
+                      const undocumented = displayedValue === 'غير موثق' || displayedValue === 'Undocumented';
                       return (
                         <div key={field.key} className="rounded-lg border border-slate-800 bg-[#080E1A] p-3">
                           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
@@ -340,7 +342,7 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
                               {undocumented ? (isAr ? 'غير موثق' : 'Undocumented') : (isAr ? 'موجود في الكود' : 'Present in code')}
                             </span>
                           </div>
-                          <p className="text-xs leading-6 text-slate-300">{isAr ? field.valueAr : field.valueEn}</p>
+                          <p className="text-xs leading-6 text-slate-300">{displayedValue}</p>
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {field.evidence.map((source, index) => (
                               <a key={source.file + index} href={sourceUrl(source.file, source.line)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:underline">
