@@ -95,3 +95,31 @@ Backtests and paper results are observations, not guarantees. The UI must show s
 - Documentation or a UI toggle alone does not mean auto mode is active.
 - Activation is complete only after implementation, schema/API validation, persistence/restart tests, deterministic selector tests, simulator lifecycle tests, admin authorization tests, and a full build/test run on the exact commit.
 - The default remains paused until an Admin explicitly enables simulation mode in the application. No deployment or production activation is implied by a code commit or pull request.
+
+
+## Environment separation: Local Paper vs Binance Spot Testnet vs Real
+
+### Product naming and navigation
+- Rename the existing simulator navigation label to **Local Paper Trading** / **المحاكاة المحلية**. Keep its portfolio and fills fully internal to ScalpingDZ.
+- Add a separate **Binance Spot Testnet** workspace with a permanent TESTNET badge and a distinct purple visual identity. It is a test-data/connection-observation workspace only; it must not submit exchange orders or request account-trading permissions.
+- Keep **Real Trading** as a separate informational, read-only workspace with a persistent REAL / غير مفعّل label. Do not add API-key forms, order controls, enablement switches, or live execution routes.
+- Never use a shared balance, position table, PnL aggregate, credential store, or execution service across these three workspaces.
+
+### Testnet workspace contract (read-only)
+- Use only public, unsigned Testnet market-data endpoints for connectivity and market-data diagnostics. Do not implement signed/private account endpoints, order placement, order cancellation, or order modification.
+- Display environment name, configured public base URL, connection state, last successful fetch time, data age, symbol availability, and sanitized error details.
+- If the Testnet feed is unavailable or stale, show DISCONNECTED / STALE and do not silently fall back to production market data.
+- Tag every stored observation with `environment: "binance_spot_testnet"`; local simulator records must use `environment: "local_paper"`. Reject cross-environment joins and portfolio aggregation.
+- Do not store API secrets in frontend state, logs, analytics, database snapshots, or documentation. This read-only workspace should not require API credentials.
+- Provide a manual connection check and a read-only market-data refresh. Do not add continuous polling unless explicitly bounded, rate-limited, and visible to the Admin.
+- The Testnet workspace is for validating UI states, data freshness, symbol mapping, and error handling. It is not an exchange-order simulator.
+
+### Environment isolation and acceptance checks
+- Add a visible environment label to every card, position, event, export, and history row.
+- Enforce environment separation in server-side schemas and query filters, not only by frontend tabs.
+- Verify that local paper positions never appear in Testnet history and Testnet observations never affect local paper balances or PnL.
+- Verify that no production Binance base URL, signed request, API secret, or order endpoint is reachable from the Testnet workspace.
+- Verify stale-feed, timeout, rate-limit, malformed-response, and unavailable-symbol UI states.
+- Verify the Real Trading workspace is read-only and contains no credential input or order action.
+- Keep all three workspaces visibly distinct on desktop and mobile, including RTL layouts.
+- Do not mark Testnet as connected or enabled until a real connectivity check succeeds. Do not claim implementation or activation based on this document alone.
