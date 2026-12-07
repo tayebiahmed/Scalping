@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
-import type { DocumentationStatus, StrategyCenterKind, StrategyRegistryRecord } from '../data/strategyRegistry.ts';
+import type { DocumentationStatus, StrategyCenterKind, StrategyField, StrategyRegistryRecord } from '../data/strategyRegistry.ts';
 import { useStrategyRegistry } from '../hooks/useStrategyRegistry.ts';
 import type { RegistryFilters } from '../utils/registryUtils.ts';
 import { displayFieldValue } from '../utils/displayFieldValue.ts';
@@ -115,6 +115,25 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
     () => records.find((record) => record.id === selectedId) ?? records[0],
     [records, selectedId],
   );
+
+  const requiredFieldSpecs = [
+    { key: 'logic', labelAr: 'المنطق الفعلي', labelEn: 'Actual logic' },
+    { key: 'indicators', labelAr: 'المؤشرات المستخدمة', labelEn: 'Indicators used' },
+    { key: 'entry', labelAr: 'شروط الدخول / الإشارة', labelEn: 'Entry / signal conditions' },
+    { key: 'exit', labelAr: 'شروط الخروج', labelEn: 'Exit conditions' },
+    { key: 'invalidation', labelAr: 'إلغاء الإشارة', labelEn: 'Signal invalidation' },
+    { key: 'filters', labelAr: 'الفلاتر', labelEn: 'Filters' },
+    { key: 'risk', labelAr: 'إدارة المخاطر', labelEn: 'Risk management' },
+    { key: 'defaults', labelAr: 'الإعدادات الافتراضية', labelEn: 'Default settings' },
+  ];
+  const detailFields: StrategyField[] = selected
+    ? requiredFieldSpecs.map((spec) => selected.fields.find((field) => field.key === spec.key) ?? ({
+        ...spec,
+        valueAr: 'غير موثق',
+        valueEn: 'Undocumented',
+        evidence: selected.evidence.slice(0, 1),
+      }))
+    : [];
 
   const updateFilter = <K extends keyof RegistryFilters,>(key: K, value: RegistryFilters[K]) => {
     setFilters((previous) => ({ ...previous, [key]: value }));
@@ -331,7 +350,7 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
                     </div>
                   </div>
                   <div className="space-y-2">
-                    {selected.fields.map((field) => {
+                    {detailFields.map((field) => {
                       const displayedValue = displayFieldValue(isAr ? field.valueAr : field.valueEn, lang);
                       const undocumented = displayedValue === 'غير موثق' || displayedValue === 'Undocumented';
                       return (
