@@ -181,14 +181,20 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 | Reproducibility | manifest specification exists | immutable dataset, raw/normalized hashes, point-in-time universe, per-run manifest |
 | Comparisons | experiment and ablation protocol docs | common protocol, trial registry, overlap/error correlation, uncertainty |
 
-## 6. Phase 2 issue register
+## 6. Phase 2 issue register — updated after PR #91
 
-- **P0 — Trend Pullback split boundary:** purge trades crossing IS/OOS and add deterministic regression tests.
-- **P0 — Trend Pullback portfolio accounting:** add concurrent exposure/capital allocation or stop calling sequential compounding a portfolio return/drawdown.
-- **P0 — Early Detection MTF backtest:** supply higher-timeframe bars only after their close timestamp; otherwise mark MTF contribution untested.
-- **P1 — Trend Pullback resampling:** require exactly three unique contiguous 5m bars per 15m bucket; test gaps and duplicates.
-- **P1 — Trend Pullback cost parity:** include slippage in R:R eligibility or label pre-fill R:R separately from realized R:R.
-- **P1 — Closed-kline service tests:** lock down final-bar and cache policy.
+<badge>Completed</badge> **PR #91 — Trend Pullback backtest integrity** ([merged](https://github.com/tayebiahmed/Scalping/pull/91)):
+- 70/30 split now applies to evaluable bars after the 600-bar warmup.
+- A 60-bar pre-OOS embargo prevents an in-sample trade from using OOS candles to determine its exit.
+- 5m-to-15m resampling now requires exactly three distinct, contiguous, correctly aligned bars.
+- Multi-symbol aggregation now uses equal-weight per-symbol subaccounts rather than sequentially compounding each symbol's trades as 100% of capital.
+- The report exposes allocation and drawdown assumptions. Drawdown is realized-at-trade-close only, not mark-to-market.
+- The previous 90-day report is retained but explicitly marked as a historical artifact whose aggregate return/drawdown are superseded; no new result is claimed without immutable data and a run manifest.
+
+**Remaining priorities:**
+- **P0 — Advanced Early Detection MTF backtest:** supply higher-timeframe bars only after their close timestamp; until then its MTF contribution remains untested.
+- **P1 — Trend Pullback cost parity:** include slippage in the R:R eligibility calculation or clearly separate pre-fill estimated R:R from realized next-open R:R.
+- **P1 — Closed-kline service tests:** lock down exact final-bar and cache policy.
 - **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input.
 - **P2 — Comparative experiments:** after P0/P1 and data readiness, run each evaluator under common signal and separate native-exit protocols.
 
@@ -196,9 +202,9 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 
 - Eight individual source reviews: **SOURCE-VERIFIED**.
 - Performance for seven generic evaluators: **NOT ESTABLISHED** under native strategy exits.
-- Trend Pullback tested specification: **BLOCKED** by its own recorded activation gates.
+- Trend Pullback tested specification: **BLOCKED** by its recorded activation gates; the corrected harness does not create a new performance result.
 - Advanced Early Detection MTF contribution: **RESEARCH-BLOCKED** in current generic backtest.
-- Trend Pullback portfolio risk metrics: **RESEARCH-BLOCKED** pending concurrent allocation and split correction.
+- Trend Pullback split and cross-symbol capital accounting: **CORRECTED IN CODE**; realized-only drawdown limitation remains explicit.
 - Pre-Explosion ablation: **RESEARCH-BLOCKED** pending immutable, provenance-qualified history.
 - No strategy is combined, promoted, or connected to live execution.
 
