@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Activity, BookOpen, BrainCircuit, ChartNoAxesCombined,
-  Compass, FlaskConical, Radar, Settings2, ShieldCheck, Users, Waves,
+  Compass, FlaskConical, Newspaper, Radar, Settings2, ShieldCheck, Users, Waves,
 } from 'lucide-react';
 import type { Language } from '../../engine/types.ts';
 
@@ -44,6 +44,7 @@ export const PRO_SECTION_GROUPS = [
     items: [
       { path: '/pro/system', ar: 'التنبيهات والنظام', en: 'Alerts & system', descAr: 'حالة تيليغرام والتنبيهات وروابط الإدارة', descEn: 'Telegram status, alerts and admin modules', icon: ShieldCheck },
       { path: '/pro/admin', ar: 'إدارة الأعضاء والبوابة', en: 'Members & portal admin', descAr: 'الحسابات والمجموعات ومحرر صفحة الأعضاء', descEn: 'Accounts, groups and member-page editor', icon: Users },
+      { path: '/pro/content', ar: 'الأسواق والإشارات', en: 'Markets & signals', descAr: 'مراجعة سجل الإشارات والأسواق وظهورها', descEn: 'Review signal history, markets and member visibility', icon: Newspaper },
     ],
   },
 ] as const;

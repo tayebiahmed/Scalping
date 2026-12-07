@@ -46,7 +46,7 @@ export const ProSystemPage: React.FC<Props> = ({
   const ar = lang === 'ar';
   const adminLinks = [
     { path: '/pro/admin', label: ar ? 'إدارة الأعضاء والبوابة' : 'Members & portal admin', icon: Users, detail: ar ? 'الحسابات والمجموعات ومحرر صفحة الأعضاء' : 'Accounts, groups and member-page editor' },
-    { path: '/admin/markets', label: ar ? 'الأسواق والإشارات' : 'Markets & signals', icon: Bell, detail: ar ? 'إدارة محتوى الإشارات المنشورة' : 'Published signal content management' },
+    { path: '/pro/content', label: ar ? 'الأسواق والإشارات' : 'Markets & signals', icon: Bell, detail: ar ? 'مراجعة سجل الإشارات والأسواق بوضع القراءة فقط' : 'Review signal history and markets in read-only mode' },
     { path: '/admin/settings', label: ar ? 'إعدادات المنصة' : 'Platform settings', icon: Settings2, detail: ar ? 'إعدادات الإدارة والتشغيل' : 'Administrative and platform settings' },
   ];
   return (
