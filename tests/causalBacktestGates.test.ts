@@ -204,9 +204,11 @@ describe('P0 causal safeguards for research backtests', () => {
       feePct: 0.1,
       slippagePct: 0.05,
       minScore: 101,
+      preExplosionWeights: { accumulation: 30 },
     });
 
     expect(report.variants).toHaveLength(7);
+    expect(report.baseline.config.preExplosionWeights?.accumulation).toBeCloseTo(27.27, 1);
     expect(report.baseline.totalBars).toBe(130);
     for (const variant of report.variants) {
       expect(variant.summary.totalBars).toBe(130);
