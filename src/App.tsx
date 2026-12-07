@@ -124,6 +124,9 @@ const ProStrategyLibraryPage = React.lazy(() =>
 const ProOperationsPage = React.lazy(() =>
   import('./pro/components/ProOperationsPage.tsx').then((module) => ({ default: module.ProOperationsPage }))
 );
+const ProSignalResearchPage = React.lazy(() =>
+  import('./pro/components/ProSignalResearchPage.tsx').then((module) => ({ default: module.ProSignalResearchPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1919,6 +1922,20 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/research') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مختبر الإشارات...' : 'Loading signal research...'}</div>}>
+        <ProSignalResearchPage
+          lang={lang}
+          results={results}
+          trackedSignals={outcomes}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
