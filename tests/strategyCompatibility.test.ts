@@ -29,7 +29,7 @@ function row(
     datasetId: 'dataset-test-v1',
     dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
-    universeSnapshotAsOfAt: decisionAt - 100_000,
+    universeSnapshotAsOfAt: 1_699_999_000_000,
     universeMembers: ['TESTUSDT'],
     universeMembershipFingerprint: 'sha256-universe-test',
     signals: { A: a, B: b },
