@@ -3,7 +3,13 @@ import { GoogleGenAI } from '@google/genai';
 import { createAuthMiddlewares } from './authMiddleware.ts';
 import { platformStore, type PlatformStore } from './platformStore.ts';
 
-const MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+const configuredModel = process.env.GEMINI_MODEL?.trim();
+// Google retired Gemini 2.5 Flash for API requests from 2026-12-01.
+// Use Google's moving Flash alias by default and transparently migrate stale
+// production overrides without requiring a secret/configuration edit.
+const MODEL = !configuredModel || configuredModel === 'gemini-2.5-flash'
+  ? 'gemini-flash-latest'
+  : configuredModel;
 const TEST_COOLDOWN_MS = 30_000;
 const lastTestByIp = new Map<string, number>();
 
