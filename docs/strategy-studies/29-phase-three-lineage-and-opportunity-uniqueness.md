@@ -33,7 +33,7 @@ Existing strict-forward-window guard remains in place.
 - Regime labels are accepted only with an observation timestamp no later than the decision and a source version; the analyzer cannot independently prove that the upstream regime calculation itself was causal.
 - Wilson intervals remain descriptive only. A deterministic symbol-cluster bootstrap utility now estimates a cluster-level mean interval (and returns null for fewer than two symbol clusters); it does not model within-symbol dependence beyond clustering. Holm family-wise correction is available for externally computed p-value families; this analyzer does not manufacture p-values or declare statistical significance.
 - Overlapping forward outcome windows for the same symbol/venue/timeframe are now rejected. `validateChronologicalFoldWindows` validates explicit fold bounds, ordering, and the required previous-embargo plus next-fold-purge gap; the caller must run it on the full fold schedule before constructing per-fold observations.
-- Complete native entry/exit and portfolio-combination evaluator implementations as separate work packages. Their result contracts and validators now prevent either result type (or a pairwise compatibility report) from being substituted for the other, but do not themselves simulate entries/exits or calculate portfolio equity.
+- The existing causal runBacktest engine is the native entry/exit evaluator. A projection adapter now maps its trade ledger, candle timestamps, and round-trip fee/slippage costs into the native result contract. A true portfolio-combination evaluator remains a separate work package; the portfolio contract validator does not synthesize combined equity or allocate capital.
 
 No scanner, Telegram, exchange connection, or execution behavior is changed.
 
@@ -57,7 +57,7 @@ If a regime label is supplied, it must include observation and feature-cutoff ti
 When observations carry fold labels, the analyzer now requires the complete fold schedule, validates unique IDs and indices, chronological bounds, and a gap of at least the preceding fold's embargo plus the next fold's purge. Each decision must fall inside its declared fold and its forward outcome must end before that fold closes. The caller must supply the full schedule; a partial schedule cannot prove global chronology. Fold-labeled observations cannot be analyzed without that schedule.
 
 The new evaluation contract validators enforce distinct discriminated result types:
-- Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return; the validator reconciles net return to gross return less both cost components.
+- Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return; the runBacktest projection adapter uses the signal bar's next candle open as entry and the exit candle close timestamp as the exit-time boundary, reconstructs gross return from round-trip costs, and the validator reconciles net return to gross return less both cost components.
 - Portfolio combination results carry distinct component run IDs, allocation/rebalance policy IDs, cost model, and a strictly chronological positive equity curve; headline net return and maximum drawdown must reconcile to that curve.
 
 These are contract guards, not backtest engines. They intentionally do not calculate or assert profitability.
