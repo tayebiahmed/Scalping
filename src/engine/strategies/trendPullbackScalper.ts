@@ -835,7 +835,7 @@ export function runTrendPullbackBacktest(
       outOfSampleStats: emptyStats,
       trades: [],
       splitEmbargoBars: 0,
-      passedActivation: false;
+      passedActivation: false,
       failureReasonsAr: ['بيانات الشموع لا تكفي لحساب EMA200 على 15m وتقسيم 70/30'],
       failureReasonsEn: ['Insufficient 5m bars for 15m EMA200 warmup and 70/30 split'],
     };
