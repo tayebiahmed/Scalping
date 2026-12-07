@@ -2057,6 +2057,14 @@ export default function App() {
           signalHistory={signalHistory}
           availableSymbols={availableSymbols}
           soundEnabled={soundEnabled}
+          binanceSpotStatus={binanceSpotStatus}
+          paperConfig={paperPortfolio.config}
+          pendingTrainingProposal={pendingTrainingProposal}
+          onClearPendingTrainingProposal={() => setPendingTrainingProposal(null)}
+          onToggleScheduler={handleToggleScheduler}
+          onRefreshDiagnostics={fetchAllData}
+          onUpdatePaperConfig={handleUpdatePaperConfig}
+          onRefreshBinanceStatus={fetchBinanceSpotStatus}
           onUpdateSettings={handleUpdateSettings}
           onResetSettings={handleResetSettings}
           onRefreshAlerts={fetchAllData}
