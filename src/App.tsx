@@ -1918,6 +1918,7 @@ export default function App() {
           integration={{ configured: Boolean(binanceSpotStatus?.configured), testnet: Boolean(binanceSpotStatus?.testnet), hasError: Boolean(binanceSpotStatus?.error) }}
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
+          trackedSignals={outcomes}
         />
       </React.Suspense>
     );
