@@ -39,8 +39,9 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-function SignalCard({ coin, lang, onInspect }: {
+function SignalCard({ coin, btcRegime, lang, onInspect }: {
   coin: UnifiedScanResult;
+  btcRegime: BtcRegimeSnapshot | null;
   lang: Language;
   onInspect: (symbol: string) => void;
 }) {
@@ -54,7 +55,7 @@ function SignalCard({ coin, lang, onInspect }: {
     coin.ignition?.score, coin.ignition?.ladderProgressPct,
   ].filter((value) => typeof value === 'number' && Number.isFinite(value)).length;
   const phase = ar ? coin.ignition?.ladderLabelAr : coin.ignition?.ladderLabelEn;
-  const btcLabel = coin.ignition ? (ar ? 'بيانات توافق BTC مشتركة في لقطة الماسح' : 'BTC context is embedded in scanner snapshot') : (ar ? 'غير متاح' : 'Unavailable');
+  const btcLabel = btcRegime ? (ar ? btcRegime.labelAr : btcRegime.labelEn) : (ar ? 'غير متاح' : 'Unavailable');
   const showPrice = money(coin.price);
   const entry = money(levels?.entryPrice);
   const stop = money(levels?.stopLoss);
@@ -116,7 +117,7 @@ function SignalCard({ coin, lang, onInspect }: {
           <span>{ar ? 'حالة BTC' : 'BTC context'}: {btcLabel}</span>
         </div>
         <button type="button" onClick={() => onInspect(coin.symbol)} className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 font-semibold text-cyan-200 hover:bg-cyan-400/20">
-          {ar ? 'فتح التفاصيل' : 'Inspect'} <ExternalLink className="h-3 w-3" />
+          {ar ? 'فتح الواجهة الكلاسيكية' : 'Open classic UI'} <ExternalLink className="h-3 w-3" />
         </button>
       </div>
       <div className="mt-2 text-[9px] text-slate-600">{ar ? 'الدرجة والحالة والأسباب من مخرجات محركات المنصة الحالية؛ اكتمال الحقول فقط محسوب داخل Pro.' : 'Scores, states and reasons come from existing engine outputs; only field coverage is calculated by Pro.'}</div>
@@ -195,7 +196,7 @@ export const ScalpingDZProPage: React.FC<ScalpingDZProPageProps> = ({
           </div>
           <div className="mt-3 flex items-center justify-between text-[10px] text-slate-500"><span>{ar ? `عرض ${filtered.length} نتيجة` : `${filtered.length} results`}</span><span>{ar ? 'الدرجة ليست ضماناً للنتيجة' : 'Scores do not guarantee outcomes'}</span></div>
           <div ref={listRef} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} className="mt-3 max-h-[calc(100vh-330px)] min-h-[360px] overflow-auto rounded-xl" role="region" aria-label={ar ? 'قائمة الفرص' : 'Opportunity list'}>
-            {filtered.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">{ar ? 'لا توجد نتائج مطابقة أو لم تصل بيانات الماسح بعد.' : 'No matching results or scanner data has not arrived yet.'}</div> : <div style={{ height: filtered.length * rowHeight, position: 'relative' }}><div style={{ position: 'absolute', top: start * rowHeight, left: 0, right: 0 }} className="space-y-3">{shown.map((coin) => <div key={coin.symbol} style={{ minHeight: rowHeight - 12 }}><SignalCard coin={coin} lang={lang} onInspect={() => onNavigate('/scanner')} /></div>)}</div></div>}
+            {filtered.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">{ar ? 'لا توجد نتائج مطابقة أو لم تصل بيانات الماسح بعد.' : 'No matching results or scanner data has not arrived yet.'}</div> : <div style={{ height: filtered.length * rowHeight, position: 'relative' }}><div style={{ position: 'absolute', top: start * rowHeight, left: 0, right: 0 }} className="space-y-3">{shown.map((coin) => <div key={coin.symbol} style={{ minHeight: rowHeight - 12 }}><SignalCard coin={coin} btcRegime={btcRegime} lang={lang} onInspect={() => onNavigate('/scanner')} /></div>)}</div></div>}
           </div>
         </section>
 
