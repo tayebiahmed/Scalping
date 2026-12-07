@@ -183,7 +183,7 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 
 ## 6. Phase 2 issue register — updated after PR #91
 
-<badge>Completed</badge> **PR #91 — Trend Pullback backtest integrity** ([merged](https://github.com/tayebiahmed/Scalping/pull/91)):
+**Completed — PR #91: Trend Pullback backtest integrity** ([merged](https://github.com/tayebiahmed/Scalping/pull/91)):
 - 70/30 split now applies to evaluable bars after the 600-bar warmup.
 - A 60-bar pre-OOS embargo prevents an in-sample trade from using OOS candles to determine its exit.
 - 5m-to-15m resampling now requires exactly three distinct, contiguous, correctly aligned bars.
