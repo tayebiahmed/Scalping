@@ -160,10 +160,16 @@ describe('P0 causal safeguards for research backtests', () => {
     const fromExtendedInput = runBacktest(extendedHistory, config);
     const fromWindowOnly = runBacktest(sameTrailingWindow, config);
 
-    const { generatedAt: _extendedGeneratedAt, ...extendedResult } = fromExtendedInput;
-    const { generatedAt: _windowGeneratedAt, ...windowResult } = fromWindowOnly;
+    const normalizeCalibrationTimestamp = (result: typeof fromExtendedInput) => ({
+      ...result,
+      calibration: result.calibration
+        ? { ...result.calibration, generatedAt: 0 }
+        : undefined,
+    });
 
-    expect(extendedResult).toEqual(windowResult);
+    expect(normalizeCalibrationTimestamp(fromExtendedInput)).toEqual(
+      normalizeCalibrationTimestamp(fromWindowOnly)
+    );
     expect(fromExtendedInput.totalBars).toBe(140);
   });
 
