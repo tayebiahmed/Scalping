@@ -1056,8 +1056,16 @@ export function evaluateScalpingExplosion(
     ind.macd.histogram > ind.macd.prevHistogram * 1.05 &&
     ind.rsi >= 52 &&
     ind.rsi <= 78;
+  // Compare the previous candle with the earlier base, excluding that
+  // candle itself. Comparing it with microResistance (which includes prev)
+  // made this condition tautologically true for every finite candle.
+  const priorBaseLookback = candles.slice(-17, -2);
+  const priorBaseResistance = priorBaseLookback.length
+    ? Math.max(...priorBaseLookback.map((c) => c.h))
+    : Number.NEGATIVE_INFINITY;
   const priorBaseTight =
-    ind.convergingStructure || prev.h <= microResistance;
+    ind.convergingStructure ||
+    (priorBaseLookback.length > 0 && prev.h <= priorBaseResistance);
 
   const conditions: ConditionItem[] = [
     {
