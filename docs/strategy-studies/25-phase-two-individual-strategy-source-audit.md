@@ -23,9 +23,11 @@ The scanner obtains candles through `binanceService.getClosedKlines`, which filt
 
 `runBacktest` calculates signals using bars through index `i`, enters at the next bar open, then applies the configured generic holding horizon and optional generic stop/target/ATR exits. It does not reproduce a unique native exit policy for the seven point/phase evaluators. Label these results **signal evaluation under a common exit protocol**, not native strategy P&L. Trend Pullback has a separate backtest and must be assessed independently.
 
-### 2.3 Advanced Early Detection MTF mismatch
+### 2.3 Advanced Early Detection MTF backtest — corrected in PR #92
 
-The generic backtest calls `evaluateEarlyDetection(slice, timeframe, ind, timeframe, ind)`: confirmation timeframe and snapshot are identical to the primary timeframe. This does not test the live scanner's higher-timeframe confirmation. MTF contribution is **RESEARCH-BLOCKED** until the backtest accepts higher-timeframe bars/snapshots with verified close-time availability.
+The generic backtest now accepts a separate `confirmTimeframe` and confirmation candle series. The API and client fallback fetch that series separately; for each primary decision bar, only confirmation candles with `closeTime <= primary.closeTime` are admitted. If higher-timeframe data is missing or has not completed its 120-bar warmup, that primary evaluation is skipped rather than silently falling back to the same timeframe. The summary records the confirmation timeframe and number of evaluations with a valid higher-timeframe snapshot.
+
+This corrects the implementation mismatch, but **does not establish that MTF improves outcomes**. The incremental contribution remains **NOT ESTABLISHED** until same-timeframe and higher-timeframe variants are compared on identical immutable data, costs, exits and OOS folds.
 
 ### 2.4 Shared indicator definitions
 
@@ -191,19 +193,25 @@ Pre-Explosion is one composite engine, not a ninth independent entry evaluator o
 - The report exposes allocation and drawdown assumptions. Drawdown is realized-at-trade-close only, not mark-to-market.
 - The previous 90-day report is retained but explicitly marked as a historical artifact whose aggregate return/drawdown are superseded; no new result is claimed without immutable data and a run manifest.
 
+**Completed — PR #92: causal higher-timeframe Early Detection backtest** ([merged](https://github.com/tayebiahmed/Scalping/pull/92)):
+- The backtest accepts a separately fetched higher timeframe.
+- Each higher-timeframe candle is available only after its own close time is no later than the primary decision candle close.
+- Missing/insufficient higher-timeframe history fails closed; no silent same-timeframe substitution.
+- The UI exposes the confirmation timeframe and the result records how many evaluations had valid higher-timeframe context.
+- This is an implementation correction only; the MTF performance edge still requires controlled OOS comparison.
+
 **Remaining priorities:**
-- **P0 — Advanced Early Detection MTF backtest:** supply higher-timeframe bars only after their close timestamp; until then its MTF contribution remains untested.
 - **P1 — Trend Pullback cost parity:** include slippage in the R:R eligibility calculation or clearly separate pre-fill estimated R:R from realized next-open R:R.
 - **P1 — Closed-kline service tests:** lock down exact final-bar and cache policy.
 - **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input.
-- **P2 — Comparative experiments:** after P0/P1 and data readiness, run each evaluator under common signal and separate native-exit protocols.
+- **P2 — Comparative experiments:** after P1 and data readiness, run each evaluator under common signal and separate native-exit protocols.
 
 ## 7. Current phase decision
 
 - Eight individual source reviews: **SOURCE-VERIFIED**.
 - Performance for seven generic evaluators: **NOT ESTABLISHED** under native strategy exits.
 - Trend Pullback tested specification: **BLOCKED** by its recorded activation gates; the corrected harness does not create a new performance result.
-- Advanced Early Detection MTF contribution: **RESEARCH-BLOCKED** in current generic backtest.
+- Advanced Early Detection MTF path: **IMPLEMENTED AND CAUSALITY-TESTED**; incremental performance contribution **NOT ESTABLISHED** pending controlled OOS comparison.
 - Trend Pullback split and cross-symbol capital accounting: **CORRECTED IN CODE**; realized-only drawdown limitation remains explicit.
 - Pre-Explosion ablation: **RESEARCH-BLOCKED** pending immutable, provenance-qualified history.
 - No strategy is combined, promoted, or connected to live execution.
