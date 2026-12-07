@@ -288,3 +288,38 @@ html[dir="rtl"] .signal-detail-panel { animation-name: scalpingDrawerInRtl; }
 @keyframes scalpingDrawerInRtl { from { opacity: .65; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
 @media (max-width: 640px) { .scalping-topbar { gap: .4rem; } .scalping-telegram-shortcut { padding: .55rem; } .scalping-main { padding-inline: .75rem; } }
 @media (prefers-reduced-motion: reduce) { .scalping-main, .signal-detail-overlay, .signal-detail-panel { animation: none !important; } .scalping-sidebar button:hover, .scalping-telegram-shortcut:hover { transform: none; } }
+
+
+/* Premium sub-centres: opportunity intelligence and Telegram */
+.scalping-pro-page, .scalping-telegram-center {
+  background: radial-gradient(ellipse at 80% 0%, rgba(16,185,129,.075), transparent 38%), linear-gradient(180deg, #080f1b 0%, #060a13 100%);
+}
+.scalping-pro-header {
+  box-shadow: 0 10px 30px rgba(0,0,0,.2);
+  border-color: rgba(71,100,128,.28);
+}
+.scalping-pro-page button, .scalping-telegram-center button {
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background-color .2s ease, color .2s ease;
+}
+.scalping-pro-page button:hover:not(:disabled), .scalping-telegram-center button:hover:not(:disabled) {
+  box-shadow: 0 7px 20px rgba(0,0,0,.18);
+}
+.scalping-pro-page button:focus-visible, .scalping-telegram-center button:focus-visible,
+.scalping-pro-page input:focus-visible, .scalping-telegram-center input:focus-visible,
+.scalping-pro-page select:focus-visible, .scalping-telegram-center select:focus-visible,
+.scalping-telegram-center textarea:focus-visible {
+  outline: 2px solid rgba(52,211,153,.78); outline-offset: 2px;
+}
+.scalping-telegram-center section {
+  border-color: rgba(71,100,128,.32);
+  box-shadow: 0 12px 30px rgba(0,0,0,.14), inset 0 1px 0 rgba(255,255,255,.018);
+}
+.scalping-telegram-center [class*="rounded-xl"][class*="border"] {
+  transition: border-color .22s ease, background-color .22s ease, box-shadow .22s ease;
+}
+.scalping-telegram-center [class*="rounded-xl"][class*="border"]:hover {
+  border-color: rgba(52,211,153,.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .scalping-pro-page *, .scalping-telegram-center * { transition-duration: .01ms !important; }
+}
