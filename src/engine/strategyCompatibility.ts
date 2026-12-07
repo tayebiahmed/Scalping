@@ -231,6 +231,7 @@ export function analyzeStrategyCompatibility(
   const seen = new Set<string>();
   const seenOpportunities = new Set<string>();
   let runMetadata: StrategyCompatibilityReport['metadata'] = null;
+  let runUniverseMembersKey: string | null = null;
   const eligible: Array<{
     a: boolean;
     b: boolean;
@@ -317,6 +318,10 @@ export function analyzeStrategyCompatibility(
     }
     seenOpportunities.add(opportunityKey);
 
+    const universeMembersKey = observation.universeMembers
+      .map((member) => member.trim().toUpperCase())
+      .sort()
+      .join('|');
     const rowMetadata = {
       venue: observation.venue.trim().toLowerCase(),
       primaryTimeframe: observation.primaryTimeframe,
@@ -334,6 +339,7 @@ export function analyzeStrategyCompatibility(
     };
     if (!runMetadata) {
       runMetadata = rowMetadata;
+      runUniverseMembersKey = universeMembersKey;
     } else if (
       runMetadata.venue !== rowMetadata.venue ||
       runMetadata.primaryTimeframe !== rowMetadata.primaryTimeframe ||
@@ -344,6 +350,7 @@ export function analyzeStrategyCompatibility(
       runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId ||
       runMetadata.universeSnapshotAsOfAt !== rowMetadata.universeSnapshotAsOfAt ||
       runMetadata.universeMembershipFingerprint !== rowMetadata.universeMembershipFingerprint ||
+      runUniverseMembersKey !== universeMembersKey ||
       JSON.stringify(runMetadata.strategyLineage) !== JSON.stringify(rowMetadata.strategyLineage)
     ) {
       throw new Error(
