@@ -127,4 +127,16 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
     expect(() => analyzeStrategyCompatibility([], 'A', 'B', 0)).toThrow('positive integer');
   });
+  it('rejects an outcome window that starts at the decision timestamp', () => {
+    const invalid = {
+      ...row('strict-forward', 'active', 'inactive', 1),
+      outcomeStartAt: 1_700_000_000_000,
+      outcomeEndAt: 1_700_000_300_000,
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+    expect(result.metadata).toBeNull();
+  });
+
 });
