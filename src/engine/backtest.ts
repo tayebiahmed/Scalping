@@ -1,5 +1,5 @@
 import { buildCalibrationReport, type CalibrationSample } from './calibration.ts';
-import { calcIndicators } from './indicators.ts';
+import { calcIndicators, filterClosedCandles } from './indicators.ts';
 import { evaluatePreExplosionEngine } from './preExplosion.ts';
 import {
   evaluateBreakout,
@@ -140,6 +140,50 @@ function summarizeTradeSubset(
 }
 
 /**
+ * Enforces explicit phase acceptance for historical evaluations.
+ * Failure/risk phases are never accepted by default. Breakout entries require
+ * the evaluator's confirmed-breakout phase; a high score alone is insufficient.
+ */
+export function isBacktestPhaseAllowed(
+  strategy: BacktestConfig['strategy'],
+  classification: string,
+  allowedPhases?: string[]
+): boolean {
+  const normalized = classification
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  if (
+    normalized.startsWith('failed_breakout') ||
+    normalized.startsWith('false_breakout') ||
+    normalized === 'high_volatility_risk'
+  ) {
+    return false;
+  }
+
+  if (strategy === 'preBreakout' && normalized === 'compression_only') {
+    return false;
+  }
+
+  if (allowedPhases?.length) {
+    const allow = new Set(
+      allowedPhases.map((phase) =>
+        phase.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+      )
+    );
+    return allow.has(normalized);
+  }
+
+  if (strategy === 'breakout') {
+    return normalized === 'breakout_confirmed';
+  }
+
+  return true;
+}
+
+/**
  * Strictly zero-lookahead historical backtesting engine.
  * - At bar `i`, indicators and strategy scores ONLY see `candles.slice(0, i + 1)`.
  * - Entry is simulated at `candles[i + 1].o`.
@@ -153,6 +197,8 @@ export function runBacktest(
   config: BacktestConfig,
   explosionConfig?: Partial<ExplosionConfig>
 ): BacktestSummary {
+  // Backtests must never treat a still-forming candle as historical evidence.
+  candles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
   const warmup = 60;
   const holdingBars = Math.max(1, config.holdingBars);
   const endIdx = candles.length - holdingBars - 1;
@@ -244,6 +290,9 @@ export function runBacktest(
     }
 
     if (score < config.minScore) continue;
+    if (!isBacktestPhaseAllowed(config.strategy, classification, config.allowedPhases)) {
+      continue;
+    }
 
     // Entry simulated at next bar open (realistic execution without look-ahead)
     const entryCandle = candles[i + 1];
