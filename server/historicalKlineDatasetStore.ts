@@ -114,6 +114,49 @@ export async function persistHistoricalKlineDataset(
   };
 }
 
+export interface HistoricalDatasetReadbackInput {
+  datasetId: string;
+  archiveBytes: Uint8Array;
+  archiveSha256: string;
+  normalizedDataHash: string;
+  candles: unknown;
+  quality: unknown;
+}
+
+export function evaluateHistoricalDatasetReadbackIntegrity(
+  input: HistoricalDatasetReadbackInput,
+): HistoricalDatasetVerification {
+  const archiveSha256 = sha256(input.archiveBytes) === input.archiveSha256;
+  let candles = input.candles;
+  let quality = input.quality;
+  try {
+    if (typeof candles === 'string') candles = JSON.parse(candles) as unknown;
+    if (typeof quality === 'string') quality = JSON.parse(quality) as unknown;
+  } catch {
+    candles = null;
+    quality = null;
+  }
+  const candleCount = Array.isArray(candles) ? candles.length : 0;
+  let normalizedDataHash = false;
+  if (Array.isArray(candles)) {
+    try {
+      normalizedDataHash = sha256(serializeHistoricalKlineData(candles as HistoricalKline[])) === input.normalizedDataHash;
+    } catch {
+      normalizedDataHash = false;
+    }
+  }
+  const qualityRecord = quality !== null && typeof quality === 'object'
+    ? quality as { rowCount?: unknown }
+    : null;
+  const candleCountMatchesQuality = Number.isInteger(qualityRecord?.rowCount) && qualityRecord.rowCount === candleCount;
+  return {
+    datasetId: input.datasetId,
+    verified: archiveSha256 && normalizedDataHash && candleCountMatchesQuality,
+    candleCount,
+    checks: { archiveSha256, normalizedDataHash, candleCountMatchesQuality },
+  };
+}
+
 export async function verifyHistoricalKlineDataset(datasetId: string): Promise<HistoricalDatasetVerification | null> {
   if (!datasetId || datasetId.length > 512) throw new Error('A valid historical dataset ID is required');
   await ensureSchema();
@@ -122,7 +165,7 @@ export async function verifyHistoricalKlineDataset(datasetId: string): Promise<H
     archive_sha256: string;
     normalized_data_hash: string;
     candles: unknown;
-    quality: { rowCount?: number } | string;
+    quality: unknown;
   }>(
     'SELECT archive_bytes, archive_sha256, normalized_data_hash, candles, quality ' +
     'FROM scalpingdz_historical_datasets WHERE dataset_id = $1',
@@ -130,33 +173,14 @@ export async function verifyHistoricalKlineDataset(datasetId: string): Promise<H
   );
   const row = result.rows[0];
   if (!row) return null;
-
   const archiveBytes = row.archive_bytes instanceof Uint8Array
     ? row.archive_bytes
     : new Uint8Array(row.archive_bytes as unknown as ArrayLike<number>);
-  const candles = typeof row.candles === 'string' ? JSON.parse(row.candles) as unknown : row.candles;
-  const quality = typeof row.quality === 'string'
-    ? JSON.parse(row.quality) as { rowCount?: number }
-    : row.quality;
-  const candleCount = Array.isArray(candles) ? candles.length : 0;
-  const archiveSha256 = sha256(archiveBytes) === row.archive_sha256;
-  let normalizedDataHash = false;
-  if (Array.isArray(candles)) {
-    try {
-      normalizedDataHash = sha256(serializeHistoricalKlineData(candles as HistoricalKline[])) === row.normalized_data_hash;
-    } catch {
-      normalizedDataHash = false;
-    }
-  }
-  const candleCountMatchesQuality = Number.isInteger(quality?.rowCount) && quality.rowCount === candleCount;
-  return {
-    datasetId,
-    verified: archiveSha256 && normalizedDataHash && candleCountMatchesQuality,
-    candleCount,
-    checks: { archiveSha256, normalizedDataHash, candleCountMatchesQuality },
-  };
+  return evaluateHistoricalDatasetReadbackIntegrity({
+    datasetId, archiveBytes, archiveSha256: row.archive_sha256,
+    normalizedDataHash: row.normalized_data_hash, candles: row.candles, quality: row.quality,
+  });
 }
-
 export async function listHistoricalKlineDatasets(limit = 100): Promise<Array<Record<string, unknown>>> {
   await ensureSchema();
   const safeLimit = Math.max(1, Math.min(250, Math.floor(limit)));
