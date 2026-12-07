@@ -5,6 +5,7 @@ import type {
   Candle,
   Timeframe,
 } from '../src/engine/types.ts';
+import { parseClosedKlineRows } from '../src/engine/candleData.ts';
 
 const REST_ENDPOINTS = [
   'https://api.binance.com',
@@ -699,25 +700,7 @@ export class BinanceService {
       return [];
     }
 
-    // Drop the last candle if its closeTime is still in the future (or unconditionally drop the latest active candle)
-    const closedOnly = raw
-      .filter((k) => Number(k[6]) <= now)
-      .map((k) => ({
-        openTime: Number(k[0]),
-        o: Number(k[1]),
-        h: Number(k[2]),
-        l: Number(k[3]),
-        c: Number(k[4]),
-        v: Number(k[5]),
-        closeTime: Number(k[6]),
-        quoteVol: Number(k[7]),
-        tradesCount: Number(k[8]) || 0,
-        takerBuyVol: Number(k[9]) || 0,
-      }));
-
-    // Always ensure at least the latest live candle was excluded if filter kept it due to clock drift
-    const finalClosed =
-      closedOnly.length === raw.length ? closedOnly.slice(0, -1) : closedOnly;
+    const finalClosed = parseClosedKlineRows(raw, now);
 
     this.klineCache.set(key, {
       value: finalClosed,
