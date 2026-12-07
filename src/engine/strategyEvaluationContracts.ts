@@ -99,7 +99,7 @@ export function buildNativeStrategyEvaluationFromBacktest(
     return {
       entryAt: entryCandle.openTime,
       exitAt: exitCandle.closeTime,
-      grossReturnPct: trade.netReturnPct + feesPct + slippagePct,
+      grossReturnPct: Number((trade.netReturnPct + feesPct + slippagePct).toFixed(6)),
       feesPct,
       slippagePct,
       netReturnPct: trade.netReturnPct,
