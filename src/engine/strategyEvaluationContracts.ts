@@ -67,6 +67,7 @@ export function assertNativeStrategyEvaluation(
   }
   for (const trade of record.trades) {
     if (
+      !trade || typeof trade !== 'object' ||
       !Number.isFinite(trade.entryAt) || !Number.isFinite(trade.exitAt) ||
       trade.exitAt <= trade.entryAt || !Number.isFinite(trade.grossReturnPct) ||
       !Number.isFinite(trade.feesPct) || trade.feesPct < 0 ||
@@ -103,7 +104,7 @@ export function assertPortfolioCombinationEvaluation(
   }
   let previousAt = Number.NEGATIVE_INFINITY;
   for (const point of record.equityCurve) {
-    if (!Number.isFinite(point.at) || point.at <= previousAt || !Number.isFinite(point.equity) || point.equity <= 0) {
+    if (!point || typeof point !== 'object' || !Number.isFinite(point.at) || point.at <= previousAt || !Number.isFinite(point.equity) || point.equity <= 0) {
       throw new Error('Portfolio equity points must be positive and strictly chronological');
     }
     previousAt = point.at;
