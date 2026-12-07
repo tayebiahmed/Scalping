@@ -3,6 +3,7 @@ import {
   adjustPValuesHolm,
   analyzeStrategyCompatibility,
   clusterBootstrapMeanInterval,
+  validateChronologicalFoldWindows,
   type StrategyCompatibilityObservation,
 } from '../src/engine/strategyCompatibility.ts';
 
