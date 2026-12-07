@@ -76,8 +76,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   const effectiveConfirmTimeframe = confirmTimeframeOptions.includes(confirmTimeframe)
     ? confirmTimeframe
     : confirmTimeframeOptions[0] ?? timeframe;
-  const lookbackBars = 500;
-  const [lookbackBarsState, setLookbackBarsState] = useState(lookbackBars);
+  const [lookbackBars, setLookbackBars] = useState(500);
   const [holdingBars, setHoldingBars] = useState(8);
   const [feePct, setFeePct] = useState(0.1);
   const [slippagePct, setSlippagePct] = useState(0.05);
@@ -108,7 +107,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
         strategy === 'earlyDetection' && confirmTimeframeOptions.length > 0
           ? effectiveConfirmTimeframe
           : undefined,
-      lookbackBars: lookbackBarsState,
+      lookbackBars,
       holdingBars,
       feePct,
       slippagePct,
