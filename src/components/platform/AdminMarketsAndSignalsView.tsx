@@ -15,11 +15,13 @@ import { formatCompactUsd, formatDateTime, formatPrice } from '../../utils/forma
 interface AdminMarketsAndSignalsViewProps {
   lang: Language;
   initialTab?: 'markets' | 'signals';
+  readOnly?: boolean;
 }
 
 export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProps> = ({
   lang,
   initialTab = 'signals',
+  readOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [tab, setTab] = useState<'markets' | 'signals'>(initialTab);
@@ -77,6 +79,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
 
   const handleAddMarket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setError(null);
     const sym = newSymbol.trim().toUpperCase();
     if (!sym) return;
@@ -94,6 +97,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
     m: PlatformMarket,
     field: 'isEnabled' | 'isVisibleToMembers'
   ) => {
+    if (readOnly) return;
     const res = await platformApi.updateMarket(m.id, { [field]: !m[field] });
     if (!res.ok) {
       setError(res.error || 'Failed to update market');
@@ -103,6 +107,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
   };
 
   const handlePublish = async (s: PlatformSignal) => {
+    if (readOnly) return;
     const res = await platformApi.publishSignal(s.id);
     if (!res.ok) {
       setError(res.error || 'Publish failed');
@@ -113,6 +118,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
   };
 
   const handleHide = async (s: PlatformSignal) => {
+    if (readOnly) return;
     const res = await platformApi.hideSignal(s.id);
     if (!res.ok) {
       setError(res.error || 'Hide failed');
@@ -123,6 +129,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
   };
 
   const handleArchive = async (s: PlatformSignal) => {
+    if (readOnly) return;
     const res = await platformApi.archiveSignal(s.id);
     if (!res.ok) {
       setError(res.error || 'Archive failed');
@@ -149,6 +156,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
 
   const handleSaveSignalMeta = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (!selectedDetail) return;
     const res = await platformApi.updateSignal(selectedDetail.signal.id, {
       status: editStatus,
@@ -261,7 +269,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
               placeholder={isAr ? 'تصفية العملات...' : 'Filter pairs...'}
               className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#F3F6FB] border border-[#DCE4EF] text-slate-900"
             />
-            <form onSubmit={handleAddMarket} className="flex items-center gap-2">
+            {!readOnly && (            <form onSubmit={handleAddMarket} className="flex items-center gap-2">
               <input
                 type="text"
                 value={newSymbol}
@@ -276,7 +284,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                 <Plus className="w-3.5 h-3.5" />
                 <span>{isAr ? 'إضافة زوج' : 'Add Pair'}</span>
               </button>
-            </form>
+            </form>)}
           </div>
 
           <div>
@@ -330,7 +338,12 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                         {m.categoryTags.slice(0, 2).map((tag) => <span key={tag} className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-medium text-violet-700">{tag}</span>)}
                         {m.allowedTimeframes.length === 0 && <span className="text-[10px] text-slate-500">{isAr ? 'لا توجد أطر زمنية محددة' : 'No timeframes configured'}</span>}
                       </div>
-                      <div className="mt-4 grid grid-cols-2 gap-2">
+                      {readOnly ? (
+                        <div className="mt-4 grid grid-cols-2 gap-2 text-[10px]">
+                          <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">{m.isEnabled ? (isAr ? 'الفحص مفعّل' : 'Scanning enabled') : (isAr ? 'الفحص متوقف' : 'Scanning disabled')}</span>
+                          <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">{m.isVisibleToMembers ? (isAr ? 'ظاهر للأعضاء' : 'Visible to members') : (isAr ? 'مخفي عن الأعضاء' : 'Hidden from members')}</span>
+                        </div>
+                      ) : (<div className="mt-4 grid grid-cols-2 gap-2">
                         <button type="button" onClick={() => toggleMarketProp(m, 'isEnabled')} className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${m.isEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'}`}>
                           {m.isEnabled ? (isAr ? '✓ الفحص مفعّل' : '✓ Scanning on') : (isAr ? 'الفحص متوقف' : 'Scanning off')}
                         </button>
@@ -338,7 +351,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                           {m.isVisibleToMembers ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                           {m.isVisibleToMembers ? (isAr ? 'ظاهر للأعضاء' : 'Member visible') : (isAr ? 'مخفي عن الأعضاء' : 'Hidden from members')}
                         </button>
-                      </div>
+                      </div>)}
                       <p className="mt-3 text-end text-[10px] text-slate-500">{m.lastUpdatedAt ? formatDateTime(m.lastUpdatedAt, lang) : (isAr ? 'لم يحدّث بعد' : 'Not updated yet')}</p>
                     </article>
                   );
@@ -389,7 +402,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'الاستراتيجية' : 'Strategy'}</th>
                       <th className="py-3 px-4 text-end font-medium">{isAr ? 'التقييم' : 'Score'}</th>
                       <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحالة' : 'Lifecycle'}</th>
-                      <th className="py-3 px-4 text-end font-medium">{isAr ? 'تحكم سريع' : 'Controls'}</th>
+                      <th className="py-3 px-4 text-end font-medium">{readOnly ? (isAr ? 'التفاصيل' : 'Details') : (isAr ? 'تحكم سريع' : 'Controls')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -414,7 +427,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                           className="py-2.5 px-4 text-end"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="inline-flex items-center gap-1.5">
+                          {readOnly ? <span className="text-[10px] text-slate-500">{isAr ? 'عرض فقط' : 'View only'}</span> : (                          <div className="inline-flex items-center gap-1.5">
                             {s.status !== 'published' && s.status !== 'active' && (
                               <button
                                 type="button"
@@ -446,7 +459,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                                 <Archive className="w-3 h-3" />
                               </button>
                             )}
-                          </div>
+                          </div>)}
                         </td>
                       </tr>
                     ))}
@@ -474,7 +487,7 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                 </button>
               </div>
 
-              <form onSubmit={handleSaveSignalMeta} className="space-y-3 text-xs">
+              {!readOnly ? (              <form onSubmit={handleSaveSignalMeta} className="space-y-3 text-xs">
                 <div>
                   <label className="block text-slate-600 mb-1">{isAr ? 'الحالة' : 'Lifecycle Status'}</label>
                   <select
@@ -558,7 +571,14 @@ export const AdminMarketsAndSignalsView: React.FC<AdminMarketsAndSignalsViewProp
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{isAr ? 'حفظ التغييرات' : 'Save Signal Changes'}</span>
                 </button>
-              </form>
+              </form>) : (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  <div><span className="text-slate-500">{isAr ? 'الحالة:' : 'Status:'}</span> <b>{selectedDetail.signal.status}</b></div>
+                  <div><span className="text-slate-500">{isAr ? 'عنوان الأعضاء:' : 'Member title:'}</span> {selectedDetail.signal.visibility.customTitle || selectedDetail.signal.symbol}</div>
+                  <div><span className="text-slate-500">{isAr ? 'تفاصيل الأهداف والوقف:' : 'TP/SL details:'}</span> {selectedDetail.signal.visibility.showFullDetails ? (isAr ? 'ظاهرة' : 'Visible') : (isAr ? 'مخفية' : 'Hidden')}</div>
+                  <div><span className="text-slate-500">{isAr ? 'عدد المجموعات المصرح لها:' : 'Allowed groups:'}</span> {selectedDetail.signal.visibility.visibleGroupIds.length}</div>
+                </div>
+              )}
 
               {/* Events Timeline */}
               <div className="border-t border-[#DCE4EF] pt-3 space-y-2">
