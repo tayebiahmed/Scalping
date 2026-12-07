@@ -20,7 +20,7 @@ function row(openTime: number, closeTime: number, open = '100'): string {
 
 describe('historicalKlineImporter', () => {
   it('verifies archive checksum and imports a valid millisecond CSV', () => {
-    const csvText = [row(1735689300000, 1735689599999), row(1735689600000, 1735689899999)].join('\n');
+    const csvText = [row(1735689000000, 1735689299999), row(1735689300000, 1735689599999)].join('\n');
     const result = importBinanceSpotKlineCsv({ ...metadata, csvText });
     expect(result.symbol).toBe('BTCUSDT');
     expect(result.timestampUnit).toBe('milliseconds');
