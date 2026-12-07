@@ -39,6 +39,34 @@ const TIMEFRAME_MS: Partial<Record<Timeframe, number>> = {
 };
 
 /**
+ * Minimum causal history required before a strategy is evaluated.
+ * This is indicator readiness, not a claim that the strategy is profitable.
+ */
+export function getBacktestWarmupBars(
+  strategy: BacktestConfig['strategy'],
+  timeframe: Timeframe
+): number {
+  if (strategy === 'scalping') return 200; // explicit EMA200 condition
+  if (
+    strategy === 'earlyDetection' ||
+    strategy === 'preBreakout' ||
+    strategy === 'scalpingExplosion'
+  ) {
+    return 120; // 20-bar Bollinger calculation plus up to 100 width observations
+  }
+  if (strategy === 'preExplosion') {
+    const intervalMs = TIMEFRAME_MS[timeframe];
+    const rollingDayBars = intervalMs
+      ? Math.ceil(86_400_000 / intervalMs)
+      : 120;
+    return Math.max(120, rollingDayBars);
+  }
+  // Momentum and Breakout treat EMA200 as optional in their current evaluators.
+  return 60;
+}
+
+
+/**
  * Calculates a true rolling 24-hour quote volume from historical candles.
  * Returns null when the supplied history does not cover the full 24-hour window.
  */
@@ -198,8 +226,15 @@ export function runBacktest(
   explosionConfig?: Partial<ExplosionConfig>
 ): BacktestSummary {
   // Backtests must never treat a still-forming candle as historical evidence.
-  candles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
-  const warmup = 60;
+  const closedCandles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
+  // lookbackBars is the complete trailing historical window, including warmup.
+  // A non-positive/invalid value preserves the legacy "use all supplied history" behavior.
+  const requestedLookbackBars =
+    Number.isFinite(config.lookbackBars) && config.lookbackBars > 0
+      ? Math.max(1, Math.floor(config.lookbackBars))
+      : closedCandles.length;
+  candles = closedCandles.slice(-requestedLookbackBars);
+  const warmup = getBacktestWarmupBars(config.strategy, config.timeframe);
   const holdingBars = Math.max(1, config.holdingBars);
   const endIdx = candles.length - holdingBars - 1;
   const roundTripCostPct = config.feePct * 2 + config.slippagePct * 2;
