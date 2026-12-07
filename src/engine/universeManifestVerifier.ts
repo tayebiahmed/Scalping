@@ -45,6 +45,9 @@ export function createEd25519UniverseManifestVerifier(
   const keys = new Map<string, KeyObject>();
   for (const [keyId, pem] of Object.entries(trustedPublicKeys)) {
     if (!keyId.trim() || !pem.trim()) throw new Error('Trusted manifest keys require non-empty IDs and PEM values');
+    if (!pem.includes('-----BEGIN PUBLIC KEY-----') || pem.includes('PRIVATE KEY')) {
+      throw new Error('Trusted manifest key configuration must contain public-key PEMs only');
+    }
     const key = createPublicKey(pem);
     if (key.asymmetricKeyType !== 'ed25519') {
       throw new Error(`Trusted manifest key ${keyId} must be Ed25519`);
