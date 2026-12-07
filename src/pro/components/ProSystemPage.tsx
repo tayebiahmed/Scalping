@@ -6,8 +6,9 @@ import {
 import { AlertsAndTelegramView } from '../../components/AlertsAndTelegramView.tsx';
 import { SettingsAndHealthView } from '../../components/SettingsAndHealthView.tsx';
 import type { BinanceSpotStatus } from '../../components/PaperPortfolioView.tsx';
+import type { TrainingParameterSuggestion } from '../../engine/trainingTypes.ts';
 import type {
-  AlertLogEntry, ConnectionDiagnostics, Language, PaperPortfolioConfig, ScannerSettings, SignalHistoryEntry, TrainingParameterSuggestion,
+  AlertLogEntry, ConnectionDiagnostics, Language, PaperPortfolioConfig, ScannerSettings, SignalHistoryEntry,
 } from '../../engine/types.ts';
 
 interface Props {
