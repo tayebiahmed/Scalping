@@ -130,6 +130,9 @@ const ProSignalResearchPage = React.lazy(() =>
 const ProTradeIntelligencePage = React.lazy(() =>
   import('./pro/components/ProTradeIntelligencePage.tsx').then((module) => ({ default: module.ProTradeIntelligencePage }))
 );
+const ProPerformancePage = React.lazy(() =>
+  import('./pro/components/ProPerformancePage.tsx').then((module) => ({ default: module.ProPerformancePage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1925,6 +1928,22 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/performance') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز الأداء...' : 'Loading performance center...'}</div>}>
+        <ProPerformancePage
+          lang={lang}
+          availableSymbols={availableSymbols}
+          trackedSignals={outcomes}
+          signalStats={outcomeStats}
+          paper={{ openPositions: paperStats.openPositionsCount, closedTrades: paperStats.closedTradesCount, totalPnlUsd: paperStats.totalPnlUsd, winRatePct: paperStats.winRatePct, profitFactor: paperStats.profitFactor }}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );

@@ -54,7 +54,7 @@ export const ProTradeIntelligencePage: React.FC<Props> = ({
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => onNavigate('/pro')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs"><ArrowLeft className="inline h-3 w-3"/> {ar ? 'لوحة القيادة' : 'Command Center'}</button>
-          <button onClick={() => onNavigate('/pro/research')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{ar ? 'مختبر الإشارات' : 'Signal Research'}</button>
+          <button onClick={() => onNavigate('/pro/research')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{ar ? 'مختبر الإشارات' : 'Signal Research'}</button><button onClick={() => onNavigate('/pro/performance')} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{ar ? 'الأداء والتدريب' : 'Performance & Training'}</button>
           <button onClick={onLogout} aria-label={ar ? 'تسجيل الخروج' : 'Sign out'} className="rounded-lg border border-slate-700 p-2"><LogOut className="h-4 w-4"/></button>
         </div>
       </header>
