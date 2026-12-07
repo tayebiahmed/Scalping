@@ -241,7 +241,7 @@ export function analyzeStrategyCompatibility(
       Number.isFinite(observation.outcomeEndAt) &&
       Number.isFinite(observation.outcomeHorizonMs) &&
       observation.outcomeHorizonMs > 0 &&
-      observation.outcomeStartAt >= observation.decisionAt &&
+      observation.outcomeStartAt > observation.decisionAt &&
       observation.outcomeEndAt > observation.outcomeStartAt &&
       Math.abs(
         observation.outcomeEndAt - observation.outcomeStartAt - observation.outcomeHorizonMs

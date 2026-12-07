@@ -16,8 +16,8 @@ function row(
     decisionAt: 1_700_000_000_000,
     featureCutoffAt: 1_700_000_000_000,
     primaryTimeframe: '5m',
-    outcomeStartAt: 1_700_000_000_000,
-    outcomeEndAt: 1_700_000_300_000,
+    outcomeStartAt: 1_700_000_000_001,
+    outcomeEndAt: 1_700_000_300_001,
     outcomeHorizonMs: 300_000,
     costModelId: 'fees-slip-v1',
     datasetId: 'dataset-test-v1',
@@ -127,4 +127,16 @@ describe('offline strategy compatibility analyzer', () => {
     expect(() => analyzeStrategyCompatibility([], 'A', 'A', 1)).toThrow('distinct');
     expect(() => analyzeStrategyCompatibility([], 'A', 'B', 0)).toThrow('positive integer');
   });
+  it('rejects an outcome window that starts at the decision timestamp', () => {
+    const invalid = {
+      ...row('strict-forward', 'active', 'inactive', 1),
+      outcomeStartAt: 1_700_000_000_000,
+      outcomeEndAt: 1_700_000_300_000,
+    };
+    const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
+    expect(result.decision).toBe('BLOCKED');
+    expect(result.excludedObservations).toBe(1);
+    expect(result.metadata).toBeNull();
+  });
+
 });
