@@ -2253,9 +2253,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#060A13] text-[#E6EDF7] flex flex-col">
+    <div className="scalping-shell min-h-screen w-full max-w-full overflow-x-clip bg-[#060A13] text-[#E6EDF7] flex flex-col">
       {/* Top Bar Contract: 3 clean zones (Brand wordmark — concise nav links — 1 primary CTA) */}
-      <header className="sticky top-0 z-30 w-full bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-3 lg:gap-8">
+      <header className="scalping-topbar sticky top-0 z-30 w-full bg-[#060A13]/95 backdrop-blur border-b border-[#1B2942] px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-3 lg:gap-8">
         <div className="flex items-center gap-2.5 min-w-0 flex-1 xl:flex-initial">
           <button
             type="button"
@@ -2277,7 +2277,7 @@ export default function App() {
             }}
             className="text-xs sm:text-sm md:text-base font-bold tracking-tight text-white truncate whitespace-nowrap min-w-0"
           >
-            BINANCE SMART <span className="text-[#F0B90B]">SCANNER AI</span>
+            SCALPING <span className="text-[#10B981]">DZ</span>
           </a>
         </div>
 
@@ -2299,6 +2299,17 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => { selectScannerPage('alerts'); setUnreadAlerts(0); }}
+            aria-label={isAr ? 'التنبيهات وTelegram' : 'Alerts and Telegram'}
+            title={isAr ? 'التنبيهات وTelegram' : 'Alerts and Telegram'}
+            className="scalping-telegram-shortcut relative inline-flex items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.07] px-3 py-2 text-xs font-semibold text-emerald-200 transition-all hover:border-emerald-300/50 hover:bg-emerald-400/15"
+          >
+            <Bell className="h-4 w-4" />
+            <span className="hidden 2xl:inline">{isAr ? 'التنبيهات وTelegram' : 'Alerts & Telegram'}</span>
+            {unreadAlerts > 0 && <span className="absolute -end-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-[9px] leading-4 text-white">{unreadAlerts > 9 ? '9+' : unreadAlerts}</span>}
+          </button>
           {isMemberMode ? (
             <>
               {currentUser.role === 'admin' && (
@@ -2397,7 +2408,7 @@ export default function App() {
         )}
         {/* Sidebar Navigation (Scanner Doors 01-03) */}
         <aside
-          className={`${
+          className={`scalping-sidebar ${
             mobileMenuOpen
               ? 'fixed inset-y-14 start-0 z-30 block w-72 max-w-[85vw] overflow-y-auto shadow-2xl'
               : 'hidden'
@@ -2521,7 +2532,7 @@ export default function App() {
         </aside>
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 w-full p-3 sm:p-4 lg:p-6 space-y-5 max-w-[1440px] mx-auto">
+        <main className="scalping-main flex-1 min-w-0 w-full p-3 sm:p-4 lg:p-6 space-y-5 max-w-[1440px] mx-auto">
           {/* Mobile / Tablet Quick Door Strip (Non-sticky, smooth horizontal scroll) */}
           <nav
             aria-label={isAr ? 'أبواب التطبيق' : 'App Doors'}
