@@ -53,7 +53,7 @@ describe('historicalKlineImporter', () => {
   it('reports gaps without silently fabricating candles', () => {
     const result = importBinanceSpotKlineCsv({
       ...metadata,
-      csvText: [row(1735689300000, 1735689599999), row(1735689900000, 1735690199999)].join('\n'),
+      csvText: [row(1735688400000, 1735688699999), row(1735689000000, 1735689299999)].join('\n'),
     });
     expect(result.quality.gapCount).toBe(1);
     expect(result.quality.warnings).toHaveLength(1);
