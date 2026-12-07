@@ -4,6 +4,7 @@ import {
   resampleClosed5mTo15m,
   runTrendPullbackBacktest,
   runTrendPullbackPortfolioBacktest,
+  summarizeTrendPullbackPortfolioTrades,
   selectTopLiquidPairsForTrendPullback,
 } from '../src/engine/strategies/trendPullbackScalper.ts';
 import {
@@ -526,6 +527,18 @@ describe('Trend Pullback Scalper — Isolated Strategy & Guards', () => {
     expect(resampled.length).toBe(1);
     expect(resampled[0].c).toBe(102.5);
 
+    // Three rows are not sufficient if one interval is missing or duplicated.
+    expect(resampleClosed5mTo15m([bars5m[0], bars5m[2], bars5m[3]])).toHaveLength(0);
+    expect(resampleClosed5mTo15m([bars5m[0], bars5m[0], bars5m[1]])).toHaveLength(0);
+
+    const portfolioTrades = [
+      { symbol: 'AAAUSDT', split: 'out_of_sample', entryTime: 1, exitTime: 10, entryPrice: 100, exitPrice: 110, stopLoss: 95, targetPrice: 110, barsHeld: 2, exitReason: 'tp', netReturnPct: 10 },
+      { symbol: 'BBBUSDT', split: 'out_of_sample', entryTime: 1, exitTime: 10, entryPrice: 100, exitPrice: 90, stopLoss: 95, targetPrice: 110, barsHeld: 2, exitReason: 'sl', netReturnPct: -10 },
+    ] as const;
+    const weighted = summarizeTrendPullbackPortfolioTrades([...portfolioTrades], ['AAAUSDT', 'BBBUSDT']);
+    expect(weighted.netProfitPct).toBe(0);
+    expect(weighted.maxDrawdownPct).toBe(0);
+
     const synthetic = make15mUptrendCandles(700, 100).map((c, idx) => ({
       ...c,
       openTime: now + idx * 300_000,
@@ -542,6 +555,10 @@ describe('Trend Pullback Scalper — Isolated Strategy & Guards', () => {
       minOosTrades: 100,
     });
     expect(portReport.passedActivation).toBe(false);
+    expect(portReport.portfolioAccounting.method).toBe('equal_weight_per_symbol');
+    expect(portReport.portfolioAccounting.symbolAllocationPct).toBe(100);
+    expect(portReport.portfolioAccounting.markToMarketIncluded).toBe(false);
+    expect(portReport.splitEmbargoBars).toBeGreaterThanOrEqual(0);
     expect(portReport.activationCriteria.minOosTrades).toBe(100);
     expect(portReport.activationCriteria.minOosProfitFactor).toBe(1.3);
     expect(portReport.activationCriteria.maxOosDrawdownPct).toBe(10);
