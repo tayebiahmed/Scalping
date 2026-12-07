@@ -160,7 +160,10 @@ describe('P0 causal safeguards for research backtests', () => {
     const fromExtendedInput = runBacktest(extendedHistory, config);
     const fromWindowOnly = runBacktest(sameTrailingWindow, config);
 
-    expect(fromExtendedInput).toEqual(fromWindowOnly);
+    const { generatedAt: _extendedGeneratedAt, ...extendedResult } = fromExtendedInput;
+    const { generatedAt: _windowGeneratedAt, ...windowResult } = fromWindowOnly;
+
+    expect(extendedResult).toEqual(windowResult);
     expect(fromExtendedInput.totalBars).toBe(140);
   });
 
