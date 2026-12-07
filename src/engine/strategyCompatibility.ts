@@ -1,0 +1,247 @@
+/**
+ * Offline pairwise strategy compatibility analysis.
+ *
+ * This module consumes historical, already-evaluated observations only.
+ * It does not generate signals, recommend trades, or execute orders.
+ */
+
+export type CompatibilitySignalState = 'active' | 'inactive' | 'invalid';
+
+export type CompatibilityDecision =
+  | 'BLOCKED'
+  | 'INCONCLUSIVE'
+  | 'ANALYZABLE';
+
+export interface StrategyCompatibilityObservation {
+  observationId: string;
+  symbol: string;
+  decisionAt: number;
+  foldId?: string;
+  regimeId?: string;
+  signals: Record<string, CompatibilitySignalState | undefined>;
+  /** Same frozen forward horizon and cost convention for both strategies. */
+  netOutcomePct: number;
+}
+
+export interface CompatibilityCohortStats {
+  count: number;
+  wins: number;
+  losses: number;
+  flats: number;
+  hitRatePct: number | null;
+  hitRateWilson95Pct: { lower: number; upper: number } | null;
+  meanNetOutcomePct: number | null;
+  medianNetOutcomePct: number | null;
+}
+
+export interface StrategyCompatibilityReport {
+  strategyA: string;
+  strategyB: string;
+  decision: CompatibilityDecision;
+  eligibleObservations: number;
+  excludedObservations: number;
+  coverageAPct: number | null;
+  coverageBPct: number | null;
+  bothActiveCount: number;
+  jaccardOverlapPct: number | null;
+  phiCoefficient: number | null;
+  cohorts: {
+    bothActive: CompatibilityCohortStats;
+    aOnly: CompatibilityCohortStats;
+    bOnly: CompatibilityCohortStats;
+    neitherActive: CompatibilityCohortStats;
+  };
+  underpoweredCohorts: Array<'bothActive' | 'aOnly' | 'bOnly' | 'neitherActive'>;
+  minimumCohortSize: number;
+  notes: string[];
+}
+
+const EMPTY_STATS: CompatibilityCohortStats = {
+  count: 0,
+  wins: 0,
+  losses: 0,
+  flats: 0,
+  hitRatePct: null,
+  hitRateWilson95Pct: null,
+  meanNetOutcomePct: null,
+  medianNetOutcomePct: null,
+};
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+function wilsonInterval(wins: number, count: number): { lower: number; upper: number } | null {
+  if (count <= 0) return null;
+  const z = 1.959963984540054;
+  const p = wins / count;
+  const z2 = z * z;
+  const denominator = 1 + z2 / count;
+  const center = (p + z2 / (2 * count)) / denominator;
+  const margin =
+    (z * Math.sqrt((p * (1 - p)) / count + z2 / (4 * count * count))) /
+    denominator;
+  return {
+    lower: Number((Math.max(0, center - margin) * 100).toFixed(4)),
+    upper: Number((Math.min(1, center + margin) * 100).toFixed(4)),
+  };
+}
+
+function summarize(values: number[]): CompatibilityCohortStats {
+  if (values.length === 0) return { ...EMPTY_STATS };
+  const wins = values.filter((value) => value > 0).length;
+  const losses = values.filter((value) => value < 0).length;
+  const flats = values.length - wins - losses;
+  return {
+    count: values.length,
+    wins,
+    losses,
+    flats,
+    hitRatePct: Number(((wins / values.length) * 100).toFixed(4)),
+    hitRateWilson95Pct: wilsonInterval(wins, values.length),
+    meanNetOutcomePct: Number(
+      (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(6)
+    ),
+    medianNetOutcomePct: Number((median(values) ?? 0).toFixed(6)),
+  };
+}
+
+/**
+ * Compares two signal streams against the same frozen forward-return horizon.
+ * Invalid/missing signal states and non-finite outcomes are excluded, never
+ * silently converted to inactive. Duplicate observation IDs are rejected.
+ */
+export function analyzeStrategyCompatibility(
+  observations: StrategyCompatibilityObservation[],
+  strategyA: string,
+  strategyB: string,
+  minimumCohortSize: number
+): StrategyCompatibilityReport {
+  if (!strategyA.trim() || !strategyB.trim() || strategyA === strategyB) {
+    throw new Error('Two distinct non-empty strategy IDs are required');
+  }
+  if (!Number.isInteger(minimumCohortSize) || minimumCohortSize < 1) {
+    throw new Error('minimumCohortSize must be a positive integer');
+  }
+
+  const seen = new Set<string>();
+  const eligible: Array<{
+    a: boolean;
+    b: boolean;
+    outcome: number;
+  }> = [];
+  let excludedObservations = 0;
+
+  for (const observation of observations) {
+    if (!observation.observationId || seen.has(observation.observationId)) {
+      throw new Error('Observation IDs must be non-empty and unique');
+    }
+    seen.add(observation.observationId);
+
+    const stateA = observation.signals?.[strategyA];
+    const stateB = observation.signals?.[strategyB];
+    const validIdentity =
+      typeof observation.symbol === 'string' &&
+      observation.symbol.trim().length > 0 &&
+      Number.isFinite(observation.decisionAt);
+    const validStates =
+      (stateA === 'active' || stateA === 'inactive') &&
+      (stateB === 'active' || stateB === 'inactive');
+    if (!validIdentity || !validStates || !Number.isFinite(observation.netOutcomePct)) {
+      excludedObservations++;
+      continue;
+    }
+
+    eligible.push({
+      a: stateA === 'active',
+      b: stateB === 'active',
+      outcome: observation.netOutcomePct,
+    });
+  }
+
+  const both: number[] = [];
+  const aOnly: number[] = [];
+  const bOnly: number[] = [];
+  const neither: number[] = [];
+  let aActiveCount = 0;
+  let bActiveCount = 0;
+
+  for (const row of eligible) {
+    if (row.a) aActiveCount++;
+    if (row.b) bActiveCount++;
+    if (row.a && row.b) both.push(row.outcome);
+    else if (row.a) aOnly.push(row.outcome);
+    else if (row.b) bOnly.push(row.outcome);
+    else neither.push(row.outcome);
+  }
+
+  const denominator = aActiveCount + bActiveCount - both.length;
+  const jaccardOverlapPct =
+    denominator > 0 ? Number(((both.length / denominator) * 100).toFixed(4)) : null;
+
+  const n11 = both.length;
+  const n10 = aOnly.length;
+  const n01 = bOnly.length;
+  const n00 = neither.length;
+  const phiDenominator = Math.sqrt(
+    (n11 + n10) * (n01 + n00) * (n11 + n01) * (n10 + n00)
+  );
+  const phiCoefficient =
+    phiDenominator > 0
+      ? Number(((n11 * n00 - n10 * n01) / phiDenominator).toFixed(6))
+      : null;
+
+  const cohorts = {
+    bothActive: summarize(both),
+    aOnly: summarize(aOnly),
+    bOnly: summarize(bOnly),
+    neitherActive: summarize(neither),
+  };
+  const underpoweredCohorts = (
+    Object.entries(cohorts) as Array<
+      [keyof typeof cohorts, CompatibilityCohortStats]
+    >
+  )
+    .filter(([, stats]) => stats.count < minimumCohortSize)
+    .map(([key]) => key);
+
+  const decision: CompatibilityDecision =
+    eligible.length === 0
+      ? 'BLOCKED'
+      : underpoweredCohorts.length > 0
+        ? 'INCONCLUSIVE'
+        : 'ANALYZABLE';
+
+  return {
+    strategyA,
+    strategyB,
+    decision,
+    eligibleObservations: eligible.length,
+    excludedObservations,
+    coverageAPct:
+      eligible.length > 0
+        ? Number(((aActiveCount / eligible.length) * 100).toFixed(4))
+        : null,
+    coverageBPct:
+      eligible.length > 0
+        ? Number(((bActiveCount / eligible.length) * 100).toFixed(4))
+        : null,
+    bothActiveCount: both.length,
+    jaccardOverlapPct,
+    phiCoefficient,
+    cohorts,
+    underpoweredCohorts,
+    minimumCohortSize,
+    notes: [
+      'All cohorts use the same frozen forward-return horizon and cost convention.',
+      'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
+      'This analyzer does not calculate native strategy exits, portfolio returns, or causal attribution.',
+      'ANALYZABLE means cohort counts meet the caller-supplied minimum; it is not a performance pass.',
+    ],
+  };
+}
