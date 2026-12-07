@@ -59,7 +59,7 @@ export function createHistoricalKlineDatasetRouter(store: PlatformStore = platfo
         interval: acquired.interval, symbol: acquired.symbol, archivePath: acquired.archivePath,
         retrievedAt: acquired.retrievedAt, parserVersion: 'binance-spot-kline-importer-v1',
       });
-      let persisted;
+      let persisted: Awaited<ReturnType<typeof persistHistoricalKlineDataset>>;
       try {
         persisted = await persistHistoricalKlineDataset(imported, {
           provider: acquired.provider, archiveUrl: acquired.archiveUrl, checksumUrl: acquired.checksumUrl,
