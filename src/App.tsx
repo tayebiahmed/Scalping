@@ -139,6 +139,9 @@ const ProSystemPage = React.lazy(() =>
 const ProOpportunityPage = React.lazy(() =>
   import('./pro/components/ProOpportunityPage.tsx').then((module) => ({ default: module.ProOpportunityPage }))
 );
+const ProMarketEnginesPage = React.lazy(() =>
+  import('./pro/components/ProMarketEnginesPage.tsx').then((module) => ({ default: module.ProMarketEnginesPage }))
+);
 import {
   formatCompactUsd,
   formatDateTime,
@@ -1934,6 +1937,41 @@ export default function App() {
           alertsCount={alerts.length}
           signalHistoryCount={signalHistory.length}
           trackedSignals={outcomes}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (currentUser.role === 'admin' && pathname === '/pro/engines' && settings) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل محركات السوق...' : 'Loading market engines...'}</div>}>
+        <ProMarketEnginesPage
+          lang={lang}
+          results={results}
+          settings={settings}
+          btcRegime={btcRegime}
+          watchlist={watchlist}
+          scanning={progress.running}
+          onUpdateSettings={handleUpdateSettings}
+          onRunScan={handleRunScan}
+          onUpdateScalpTimeframe={handleUpdateScalpTimeframe}
+          onToggleWatchlist={handleToggleWatchlist}
+          onOpenChart={(symbol, tf) => {
+            setSelectedSymbol(symbol);
+            if (tf) setChartTimeframe(tf);
+            navigatePath('/pro/intelligence');
+          }}
+          onInspectSignal={(symbol) => {
+            setSelectedSymbol(symbol);
+            navigatePath('/pro/intelligence');
+          }}
+          onOpenAnalyst={(symbol, tf) => {
+            setSelectedSymbol(symbol);
+            if (tf) setChartTimeframe(tf);
+            navigatePath('/pro/intelligence');
+          }}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
         />
       </React.Suspense>
     );
