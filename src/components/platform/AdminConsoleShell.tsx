@@ -233,7 +233,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
           <button
             type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE4EF] bg-[#FFFFFF] text-xs text-slate-600 hover:text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-slate-300 hover:text-white whitespace-nowrap shrink-0"
           >
             <Globe className="w-3.5 h-3.5 text-[#3B82F6]" />
             <span>{isAr ? 'EN' : 'AR'}</span>
@@ -295,7 +295,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                       className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-emerald-400/10 text-emerald-200 border border-emerald-400/25'
-                          : 'text-slate-500 hover:text-white hover:bg-[#F1F5F9]'
+                          : 'text-slate-400 hover:text-white hover:bg-white/[0.06]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 truncate">
@@ -351,7 +351,7 @@ export const AdminConsoleShell: React.FC<AdminConsoleShellProps> = ({
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
                     active
                       ? 'bg-emerald-400/10 text-emerald-200 border-emerald-400/30'
-                      : 'bg-[#FFFFFF] text-slate-600 border-[#DCE4EF] hover:text-white'
+                      : 'bg-white/[0.04] text-slate-300 border-white/10 hover:text-white'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
