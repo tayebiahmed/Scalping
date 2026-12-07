@@ -36,7 +36,7 @@ Derived values:
 | Breakout | Close above micro-resistance **or** Bollinger upper band | 20 |
 | Fast trend ignition | `EMA9 > EMA21`, `EMA9 slope % > 0.03`, close > VWAP | 15 |
 | MACD/RSI acceleration | MACD histogram > 0, histogram > previous histogram * 1.05, RSI 52–78 | 10 |
-| Tight prior base | `convergingStructure` **or** previous candle high <= micro-resistance | 10 |
+| Prior base / non-expansion context | `convergingStructure` **or** previous candle high <= the maximum high of the 15 candles before it (the previous candle is excluded from that comparison) | 10 |
 | **Maximum raw score** | | **100** |
 
 The evaluator sums points for met conditions, then applies deductions:
@@ -100,21 +100,29 @@ Volume surge, candle expansion, breakout, MACD acceleration, and EMA/VWAP alignm
 
 RSI and upper-wick conditions reduce the score, but an impulse greater than 2.8 ATR only adds a warning. Test whether this asymmetry is intentional and whether the warning should affect classification or remain informational. Do not change the production rule before a separate review and test.
 
-### 6.4 Candle closure is not enforced inside the evaluator
+### 6.4 Prior-base comparison defect — corrected in PR #93
+
+The original expression compared the previous candle high against `microResistance`, whose source slice included that same previous candle. For ordinary finite OHLC data, a value cannot exceed a maximum that includes itself, so the second branch was effectively always true. That awarded the 10-point base condition even when the previous candle had just expanded above the earlier range.
+
+PR #93 changes only the comparison reference: it compares the previous candle high with the maximum high of the 15 candles before it, excluding the previous candle. The independent `convergingStructure` branch remains unchanged. A regression test now verifies that a prior-bar high expansion does not automatically receive the base points.
+
+This fixes a deterministic scoring defect; it does not establish that the revised base criterion predicts future returns. The label/interpretation is deliberately conservative: it is a non-expansion/base-context proxy, not a fully measured volatility-compression model.
+
+### 6.5 Candle closure is not enforced inside the evaluator
 
 The function reads `candles[candles.length - 1]` directly. It does not call a closed-candle filter itself. The scanner call site passes the timeframe candle array directly; this review did not yet prove that the provider always strips the currently forming candle. Audit the upstream candle-fetch/cache path and add a deterministic test for a forming final candle before treating the signal as closed-candle confirmed.
 
 The historical backtest evaluates a historical slice and enters at the next candle open, which is a useful anti-look-ahead design feature. Confirm the exact slice boundary and indicator construction before relying on its results.
 
-### 6.5 Empty/short input handling
+### 6.6 Empty/short input handling
 
 The evaluator dereferences the last candle without an explicit minimum-length guard. Confirm that all call sites guarantee a non-empty candle array, and add a defensive test or guard if that guarantee is not explicit.
 
-### 6.6 MACD histogram comparison
+### 6.7 MACD histogram comparison
 
 The condition `histogram > previousHistogram * 1.05` is scale- and sign-sensitive. It can behave unintuitively when the previous histogram is negative or near zero. Compare it against alternatives such as positive histogram plus positive absolute delta, or normalized delta, using historical tests only. Do not silently replace the current rule.
 
-### 6.7 Breakout reference definition
+### 6.8 Breakout reference definition
 
 Micro-resistance is the highest high in the preceding 15 candles (the slice excludes the last candle). Confirm the candle ordering and that the final candle is the intended evaluation bar. Compare this local breakout with the independent resistance indicator and test sensitivity to the lookback length.
 
