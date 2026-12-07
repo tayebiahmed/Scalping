@@ -89,11 +89,11 @@ describe('offline strategy compatibility analyzer', () => {
 
   it('reports pairwise cohorts separately by chronological fold and market regime', () => {
     const rows = [
-      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend' },
-      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend' },
-      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range' },
-      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range' },
-      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend' },
+      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend', regimeObservedAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
     ];
     const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
 
@@ -142,6 +142,10 @@ describe('offline strategy compatibility analyzer', () => {
       ...row('opportunity-2', 'inactive', 'active', 2),
       symbol: first.symbol,
       decisionAt: first.decisionAt,
+      featureCutoffAt: first.featureCutoffAt,
+      outcomeStartAt: first.outcomeStartAt,
+      outcomeEndAt: first.outcomeEndAt,
+      outcomeHorizonMs: first.outcomeHorizonMs,
     };
     expect(() => analyzeStrategyCompatibility([first, duplicate], 'A', 'B', 1)).toThrow('Decision opportunities must be unique');
   });
