@@ -33,10 +33,11 @@ Each row is one decision opportunity and must contain:
 | `strategyId`, `strategyVersion`, `sourceCommit` | Exact evaluator identity and code version |
 | `signalState` | Explicit active/inactive/invalid; missing is not false |
 | `score`, `evidenceGroups` | Raw score and contributing evidence families |
-| `dataHash`, `universeSnapshotId` | Immutable data and point-in-time universe references |
+| `dataHash` | Immutable source dataset content hash |
+| `universeSnapshotId` | Point-in-time universe membership reference |
 | `outcomeStartAt`, `outcomeEndAt`, `outcomeHorizonMs` | Future evaluation window and exact shared horizon, never a feature source |
 | `costModelId` | Frozen fee/spread/slippage convention used for every row |
-| `datasetId`, `dataHash` | Immutable source dataset identity and content hash |
+| `datasetId` | Immutable source dataset identity |
 | `netOutcomePct`, `maePct`, `mfePct` | Outcome after frozen costs and declared excursion convention |
 | `foldId`, `regimeId` | Chronological fold and causal regime label |
 
