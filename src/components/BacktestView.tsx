@@ -9,6 +9,7 @@ import {
 import { Play } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { runClientBacktest, safeFetchJson } from '../engine/binanceClient.ts';
+import { ALL_TIMEFRAMES } from '../engine/types.ts';
 import type {
   BacktestStrategyId,
   BacktestSummary,
@@ -22,6 +23,27 @@ interface BacktestViewProps {
   availableSymbols: string[];
   lang: Language;
 }
+
+const TIMEFRAME_DURATION_MS: Record<Timeframe, number> = {
+  '1m': 60_000,
+  '3m': 180_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '2h': 7_200_000,
+  '4h': 14_400_000,
+  '6h': 21_600_000,
+  '12h': 43_200_000,
+  '1d': 86_400_000,
+};
+
+const DEFAULT_CONFIRM_TIMEFRAME: Partial<Record<Timeframe, Timeframe>> = {
+  '5m': '15m',
+  '15m': '1h',
+  '1h': '4h',
+  '4h': '12h',
+};
 
 const STRATEGIES: Array<{
   id: BacktestStrategyId;
@@ -47,6 +69,13 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   const [strategy, setStrategy] =
     useState<BacktestStrategyId>('preExplosion');
   const [timeframe, setTimeframe] = useState<Timeframe>('1h');
+  const [confirmTimeframe, setConfirmTimeframe] = useState<Timeframe>('4h');
+  const confirmTimeframeOptions = ALL_TIMEFRAMES.filter(
+    (tf) => TIMEFRAME_DURATION_MS[tf] > TIMEFRAME_DURATION_MS[timeframe]
+  );
+  const effectiveConfirmTimeframe = confirmTimeframeOptions.includes(confirmTimeframe)
+    ? confirmTimeframe
+    : confirmTimeframeOptions[0] ?? timeframe;
   const [lookbackBars, setLookbackBars] = useState(500);
   const [holdingBars, setHoldingBars] = useState(8);
   const [feePct, setFeePct] = useState(0.1);
@@ -69,10 +98,15 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   const runTest = async () => {
     setLoading(true);
     setError(null);
+    const comparisonKey = `${strategy}:${timeframe}${strategy === 'earlyDetection' && confirmTimeframeOptions.length > 0 ? `:${effectiveConfirmTimeframe}` : ''}`;
     const payload = {
       symbol,
       strategy,
       timeframe,
+      confirmTimeframe:
+        strategy === 'earlyDetection' && confirmTimeframeOptions.length > 0
+          ? effectiveConfirmTimeframe
+          : undefined,
       lookbackBars,
       holdingBars,
       feePct,
@@ -102,9 +136,9 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
         setSummary(res.data.summary);
         setCandles(res.data.candles || []);
         setComparison((prev) => {
-          const filtered = prev.filter((p) => p.strategy !== `${strategy}:${timeframe}`);
+          const filtered = prev.filter((p) => p.strategy !== comparisonKey);
           return [
-            { strategy: `${strategy}:${timeframe}`, summary: res.data!.summary },
+            { strategy: comparisonKey, summary: res.data!.summary },
             ...filtered,
           ].slice(0, 8);
         });
@@ -117,9 +151,9 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
       setSummary(clientRes.summary);
       setCandles(clientRes.candles);
       setComparison((prev) => {
-        const filtered = prev.filter((p) => p.strategy !== `${strategy}:${timeframe}`);
+        const filtered = prev.filter((p) => p.strategy !== comparisonKey);
         return [
-          { strategy: `${strategy}:${timeframe}`, summary: clientRes.summary },
+          { strategy: comparisonKey, summary: clientRes.summary },
           ...filtered,
         ].slice(0, 8);
       });
@@ -254,7 +288,17 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
             </label>
             <select
               value={timeframe}
-              onChange={(e) => setTimeframe(e.target.value as Timeframe)}
+              onChange={(e) => {
+                const nextTimeframe = e.target.value as Timeframe;
+                setTimeframe(nextTimeframe);
+                setConfirmTimeframe(
+                  DEFAULT_CONFIRM_TIMEFRAME[nextTimeframe] ??
+                    ALL_TIMEFRAMES.find(
+                      (tf) => TIMEFRAME_DURATION_MS[tf] > TIMEFRAME_DURATION_MS[nextTimeframe]
+                    ) ??
+                    nextTimeframe
+                );
+              }}
               className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white"
             >
               {(['5m', '15m', '1h', '4h', '1d'] as Timeframe[]).map((tf) => (
@@ -264,6 +308,24 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
               ))}
             </select>
           </div>
+
+          {strategy === 'earlyDetection' && (
+            <div>
+              <label className="block text-slate-400 mb-1">
+                {isAr ? 'إطار التأكيد الأعلى' : 'Higher Confirm TF'}
+              </label>
+              <select
+                value={effectiveConfirmTimeframe}
+                disabled={confirmTimeframeOptions.length === 0}
+                onChange={(e) => setConfirmTimeframe(e.target.value as Timeframe)}
+                className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-2 text-white disabled:opacity-50"
+              >
+                {confirmTimeframeOptions.length > 0 ? confirmTimeframeOptions.map((tf) => (
+                  <option key={tf} value={tf}>{tf}</option>
+                )) : <option value={timeframe}>{isAr ? 'لا يوجد إطار أعلى' : 'No higher timeframe'}</option>}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-slate-400 mb-1">

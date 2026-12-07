@@ -1,5 +1,5 @@
 import { buildAnalystReport } from './analyst.ts';
-import { runBacktest } from './backtest.ts';
+import { getBacktestWarmupBars, getTimeframeDurationMs, runBacktest } from './backtest.ts';
 import { applyBtcGuardToPreExplosion, evaluateBtcRegimeGuard } from './btcGuard.ts';
 import { createDefaultSettings } from './defaultSettings.ts';
 import { calcIndicators } from './indicators.ts';
@@ -609,6 +609,33 @@ export async function runClientBacktest(
     throw new Error(`Not enough historical candles on Binance for ${config.symbol}`);
   }
   const expConf = explosionConfig || createDefaultSettings().explosionConfig;
-  const summary = runBacktest(candles, config, expConf);
+  let confirmationCandles: Candle[] | undefined;
+  if (
+    config.strategy === 'earlyDetection' &&
+    config.confirmTimeframe &&
+    config.confirmTimeframe !== config.timeframe
+  ) {
+    const primaryMs = getTimeframeDurationMs(config.timeframe);
+    const confirmMs = getTimeframeDurationMs(config.confirmTimeframe);
+    if (confirmMs <= primaryMs) {
+      throw new Error('Early Detection confirmation timeframe must be higher than the primary timeframe');
+    }
+    const confirmLookback = Math.min(
+      500,
+      Math.max(230, Math.ceil((config.lookbackBars * primaryMs) / confirmMs) + 130)
+    );
+    confirmationCandles = await fetchClosedKlinesClient(
+      config.symbol,
+      config.confirmTimeframe,
+      confirmLookback
+    );
+    if (
+      confirmationCandles.length <
+      getBacktestWarmupBars('earlyDetection', config.confirmTimeframe)
+    ) {
+      throw new Error('Not enough closed higher-timeframe candles for Early Detection confirmation');
+    }
+  }
+  const summary = runBacktest(candles, config, expConf, confirmationCandles);
   return { summary, candles };
 }

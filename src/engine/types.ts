@@ -1016,6 +1016,8 @@ export interface BacktestConfig {
   symbol: string;
   strategy: BacktestStrategyId;
   timeframe: Timeframe;
+  /** Optional higher timeframe used only by the Advanced Early Detection historical confirmation. */
+  confirmTimeframe?: Timeframe;
   lookbackBars: number;
   holdingBars: number;
   feePct: number;
@@ -1144,6 +1146,10 @@ export interface BacktestSummary {
   regimeBreakdown?: BacktestRegimeStats[];
   sensitivityMatrix?: BacktestSensitivityCell[];
   calibration?: ReliabilityCalibrationReport;
+  /** Higher-timeframe context actually used by Early Detection, when requested. */
+  confirmationTimeframeUsed?: Timeframe;
+  /** Primary-bar evaluations for which a causally closed confirmation snapshot was available. */
+  confirmationEvaluations?: number;
   trades: BacktestSignalTrade[];
 }
 

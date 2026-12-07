@@ -4,7 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { buildAnalystReport } from './src/engine/analyst.ts';
-import { runBacktest } from './src/engine/backtest.ts';
+import { getBacktestWarmupBars, getTimeframeDurationMs, runBacktest } from './src/engine/backtest.ts';
 import { calcIndicators } from './src/engine/indicators.ts';
 import {
   computeAdaptiveSpotExitLevels,
@@ -4292,6 +4292,10 @@ app.post('/api/backtest', ...requireScannerReader, async (req, res) => {
   const symbol = String(body?.symbol || 'BTCUSDT').toUpperCase();
   const timeframe = String(body?.timeframe || '1h');
   const strategy = body?.strategy || 'earlyDetection';
+  const requestedConfirmTimeframe =
+    strategy === 'earlyDetection' && body?.confirmTimeframe
+      ? String(body.confirmTimeframe)
+      : undefined;
   const lookbackBars = Math.min(1000, Math.max(120, Number(body?.lookbackBars) || 500));
   const holdingBars = Math.min(48, Math.max(1, Number(body?.holdingBars) || 8));
   const feePct = Math.min(1, Math.max(0, Number(body?.feePct) ?? 0.1));
@@ -4309,20 +4313,49 @@ app.post('/api/backtest', ...requireScannerReader, async (req, res) => {
   const slAtrMult = body?.slAtrMult ? Number(body.slAtrMult) : undefined;
   const tpAtrMult = body?.tpAtrMult ? Number(body.tpAtrMult) : undefined;
 
-  if (!isValidSymbol(symbol) || !isValidTimeframe(timeframe)) {
-    res.status(400).json({ error: 'Invalid symbol or timeframe' });
+  if (
+    !isValidSymbol(symbol) ||
+    !isValidTimeframe(timeframe) ||
+    (requestedConfirmTimeframe !== undefined &&
+      (!isValidTimeframe(requestedConfirmTimeframe) ||
+        getTimeframeDurationMs(requestedConfirmTimeframe) <= getTimeframeDurationMs(timeframe)))
+  ) {
+    res.status(400).json({ error: 'Invalid symbol, timeframe, or higher-timeframe confirmation' });
     return;
   }
 
   try {
-    const candles = await binanceService.getClosedKlines(
-      symbol,
-      timeframe,
-      lookbackBars
-    );
+    const confirmTimeframe = requestedConfirmTimeframe as Timeframe | undefined;
+    const confirmLookback = confirmTimeframe
+      ? Math.min(
+          1000,
+          Math.max(
+            230,
+            Math.ceil(
+              (lookbackBars * getTimeframeDurationMs(timeframe)) /
+                getTimeframeDurationMs(confirmTimeframe)
+            ) + 130
+          )
+        )
+      : 0;
+    const [candles, confirmationCandles] = await Promise.all([
+      binanceService.getClosedKlines(symbol, timeframe, lookbackBars),
+      confirmTimeframe
+        ? binanceService.getClosedKlines(symbol, confirmTimeframe, confirmLookback)
+        : Promise.resolve(undefined),
+    ]);
     if (candles.length < 90) {
       res.status(400).json({
         error: 'Not enough closed historical candles returned for backtest',
+      });
+      return;
+    }
+    if (
+      confirmTimeframe &&
+      (confirmationCandles?.length ?? 0) < getBacktestWarmupBars('earlyDetection', confirmTimeframe)
+    ) {
+      res.status(400).json({
+        error: 'Not enough closed higher-timeframe candles for Early Detection confirmation',
       });
       return;
     }
@@ -4334,6 +4367,7 @@ app.post('/api/backtest', ...requireScannerReader, async (req, res) => {
         symbol,
         strategy,
         timeframe,
+        confirmTimeframe,
         lookbackBars: candles.length,
         holdingBars,
         feePct,
@@ -4345,7 +4379,8 @@ app.post('/api/backtest', ...requireScannerReader, async (req, res) => {
         slAtrMult,
         tpAtrMult,
       },
-      settings.explosionConfig
+      settings.explosionConfig,
+      confirmationCandles
     );
 
     res.json({ ok: true, summary, candles });

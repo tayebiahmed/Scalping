@@ -44,6 +44,22 @@ const TIMEFRAME_MS: Partial<Record<Timeframe, number>> = {
  * Minimum causal history required before a strategy is evaluated.
  * This is indicator readiness, not a claim that the strategy is profitable.
  */
+export function getTimeframeDurationMs(timeframe: Timeframe): number {
+  return TIMEFRAME_MS[timeframe] ?? 0;
+}
+
+/**
+ * Returns only higher-timeframe bars whose close timestamp was available
+ * when the primary decision candle closed. The input is expected to have
+ * already passed the shared closed-candle/data-validity filter.
+ */
+export function getCausallyAvailableConfirmationCandles(
+  candles: Candle[],
+  decisionCloseTime: number
+): Candle[] {
+  return candles.filter((candle) => candle.closeTime <= decisionCloseTime);
+}
+
 export function getBacktestWarmupBars(
   strategy: BacktestConfig['strategy'],
   timeframe: Timeframe
@@ -234,7 +250,8 @@ export function isBacktestPhaseAllowed(
 export function runBacktest(
   candles: Candle[],
   config: BacktestConfig,
-  explosionConfig?: Partial<ExplosionConfig>
+  explosionConfig?: Partial<ExplosionConfig>,
+  confirmationCandles?: Candle[]
 ): BacktestSummary {
   // Backtests must never treat a still-forming candle as historical evidence.
   const closedCandles = filterClosedCandles(candles, config.asOfMs ?? Date.now());
@@ -250,6 +267,26 @@ export function runBacktest(
   const holdingBars = Math.max(1, config.holdingBars);
   const endIdx = candles.length - holdingBars - 1;
   const roundTripCostPct = config.feePct * 2 + config.slippagePct * 2;
+  const confirmationTimeframe = config.confirmTimeframe ?? config.timeframe;
+  const requiresHigherTimeframe =
+    config.strategy === 'earlyDetection' && confirmationTimeframe !== config.timeframe;
+  if (requiresHigherTimeframe) {
+    if (getTimeframeDurationMs(confirmationTimeframe) <= getTimeframeDurationMs(config.timeframe)) {
+      throw new Error('Early Detection confirmation timeframe must be higher than the primary timeframe');
+    }
+    if (!confirmationCandles?.length) {
+      throw new Error('Higher-timeframe confirmation candles are required when confirmTimeframe is selected');
+    }
+  }
+  const closedConfirmationCandles = requiresHigherTimeframe
+    ? filterClosedCandles(confirmationCandles ?? [], config.asOfMs ?? Date.now()).sort(
+        (a, b) => a.closeTime - b.closeTime
+      )
+    : [];
+  const confirmationWarmupBars = requiresHigherTimeframe
+    ? getBacktestWarmupBars('earlyDetection', confirmationTimeframe)
+    : 0;
+  let confirmationEvaluations = 0;
 
   const trades: BacktestSignalTrade[] = [];
   const rawReturns: number[] = [];
@@ -302,12 +339,26 @@ export function runBacktest(
       score = res.preExplosionScore;
       classification = res.lifecycle.stage;
     } else if (config.strategy === 'earlyDetection') {
+      let confirmTimeframe = config.timeframe;
+      let confirmInd = ind;
+      if (requiresHigherTimeframe) {
+        const confirmSlice = getCausallyAvailableConfirmationCandles(
+          closedConfirmationCandles,
+          slice[slice.length - 1].closeTime
+        );
+        // Do not silently fall back to same-timeframe confirmation while the
+        // requested higher timeframe is still warming up.
+        if (confirmSlice.length < confirmationWarmupBars) continue;
+        confirmTimeframe = confirmationTimeframe;
+        confirmInd = calcIndicators(confirmSlice);
+        confirmationEvaluations++;
+      }
       const res = evaluateEarlyDetection(
         slice,
         config.timeframe,
         ind,
-        config.timeframe,
-        ind
+        confirmTimeframe,
+        confirmInd
       );
       score = res.score;
       classification = res.classification;
@@ -605,6 +656,8 @@ export function runBacktest(
     regimeBreakdown,
     sensitivityMatrix,
     calibration,
+    confirmationTimeframeUsed: requiresHigherTimeframe ? confirmationTimeframe : undefined,
+    confirmationEvaluations: requiresHigherTimeframe ? confirmationEvaluations : undefined,
     trades,
   };
 }
