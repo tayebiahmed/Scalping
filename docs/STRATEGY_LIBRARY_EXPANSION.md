@@ -41,7 +41,7 @@ The current catalog's implementation status remains unchanged. "Implemented" is 
 
 These remain research-only until independently specified and tested.
 
-## 3. Additional research candidates added (42)
+## 3. Additional research candidates added (43)
 
 ### Trend and momentum
 1. Time-Series Momentum — distinguish persistence of one asset's own returns from the existing generic Momentum evaluator.
@@ -106,6 +106,10 @@ These are context/data research families, not standalone technical entry signals
 
 These six additions are **research records**, not six independent or proven strategies. They are retained to make the scalping/intraday coverage visible in the library while preserving overlap warnings.
 
+43. Momentum Confirmation (pending PR #70) — separate research implementation branch; not present in main and not activated.
+
+This pending branch record is included for inventory completeness, but it is not counted as a verified implementation.
+
 ## 4. Deduplication and classification decisions
 
 - Donchian Breakout, Extended Turtle, and generic Breakout share a breakout family. Keep separate records only where the trigger/exit hypothesis differs and can be tested independently.
@@ -127,7 +131,7 @@ These six additions are **research records**, not six independent or proven stra
 - Supporting components: unchanged.
 - Momentum Confirmation from PR #70 is separate and remains a research-only PR until merged and reviewed.
 
-The count of 63 is a catalog-record count, **not** a count of 63 independent trading strategies. Several records are overlapping variants, filters, model families, or contextual research inputs.
+The count of 64 is a catalog-record count, **not** a count of 64 independent trading strategies. Several records are overlapping variants, filters, model families, or contextual research inputs.
 
 ## 6. Admission criteria before implementation
 
@@ -211,7 +215,7 @@ The strategy-bearing source review confirms the following inventory on the revie
 
 ### Pending branch distinction
 
-PR #70 contains a separate Momentum Confirmation implementation and tests. It is not part of `main` and is not counted among the eight verified entry evaluators until that PR is reviewed and merged. PR #71 is a performance/paper-ledger change, not a new strategy. PR #72 is the research-catalog expansion.
+PR #70 contains a separate Momentum Confirmation implementation and tests. It is represented as a pending research record in this catalog, but it is not part of `main` and is not counted among the eight verified entry evaluators until that PR is reviewed and merged. PR #71 is a performance/paper-ledger change, not a new strategy. PR #72 is the research-catalog expansion.
 
 ### Audit conclusion
 
