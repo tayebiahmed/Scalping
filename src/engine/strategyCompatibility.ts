@@ -380,10 +380,10 @@ export function analyzeStrategyCompatibility(
   }
   const foldWindows = options.foldWindows;
   const hasFoldLabels = observations.some((observation) => observation.foldId !== undefined);
-  if (hasFoldLabels && (!foldWindows || observations.some((observation) => !observation.foldId))) {
+  if (hasFoldLabels && (!foldWindows || foldWindows.length === 0 || observations.some((observation) => !observation.foldId))) {
     throw new Error('Every fold-labeled observation requires a complete chronological fold schedule');
   }
-  if (foldWindows) validateChronologicalFoldWindows(foldWindows);
+  if (foldWindows && foldWindows.length > 0) validateChronologicalFoldWindows(foldWindows);
   const foldById = new Map((foldWindows ?? []).map((fold) => [fold.foldId, fold]));
 
   const seen = new Set<string>();
