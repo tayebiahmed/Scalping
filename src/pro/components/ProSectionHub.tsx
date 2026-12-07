@@ -24,6 +24,7 @@ export const PRO_SECTION_GROUPS = [
       { path: '/pro/intelligence', ar: 'التحليل الفني', en: 'Technical intelligence', descAr: 'الشارت والسيولة والمحلل الفني', descEn: 'Charts, liquidity flow and analyst', icon: Waves },
       { path: '/pro/research', ar: 'مختبر الإشارات', en: 'Signal research', descAr: 'التوافق والتعارض وسجل الإشارات', descEn: 'Confluence, conflicts and event history', icon: FlaskConical },
       { path: '/pro/strategy-intelligence', ar: 'ذكاء الاستراتيجيات', en: 'Strategy intelligence', descAr: 'مراقبة كمية وتقييم مصادر البيانات', descEn: 'Quant monitoring and data-quality review', icon: BrainCircuit },
+      { path: '/pro/quant', ar: 'البحث الكمي', en: 'Quant research', descAr: 'سجل الأداء والفرضيات والاختبارات الكمية', descEn: 'Performance ledger, hypotheses and quantitative tests', icon: ChartNoAxesCombined },
     ],
   },
   {

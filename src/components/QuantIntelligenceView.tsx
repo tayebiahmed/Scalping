@@ -30,6 +30,7 @@ import {
   huntEarlyOpportunities,
 } from '../engine/quantIntelligence.ts';
 import { compareSignalsDescending } from '../engine/scoring.ts';
+import { getQuantVerdictPresentation } from '../engine/quantResearchPresentation.ts';
 import type {
   AdaptiveIntelligenceState,
   BacktestStrategyId,
@@ -64,6 +65,7 @@ interface QuantIntelligenceViewProps {
   onInspectSignal: (symbol: string) => void;
   onRefreshGlobalData: () => Promise<void> | void;
   readOnly?: boolean;
+  researchOnly?: boolean;
 }
 
 interface OverviewApiResponse {
@@ -104,6 +106,7 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
   onInspectSignal,
   onRefreshGlobalData,
   readOnly = false,
+  researchOnly = false,
 }) => {
   const isAr = lang === 'ar';
   const [activeTab, setActiveTab] = useState<QuantTabId>('countdown_strategies');
@@ -476,30 +479,8 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const verdictMeta = (action: QuantFiveQuestionsAnswer['verdictAction']) => {
-    if (action === 'enter_now') {
-      return {
-        text: isAr ? 'جاهز للدخول الفوري' : 'Enter Now (Ready)',
-        cls: 'text-[#10B981]',
-      };
-    }
-    if (action === 'wait_pullback') {
-      return {
-        text: isAr ? 'انتظر تراجعاً طفيفاً' : 'Wait Pullback',
-        cls: 'text-[#F0B90B]',
-      };
-    }
-    if (action === 'avoid') {
-      return {
-        text: isAr ? 'تجنب الدخول حالياً' : 'Hold Off (Risk Alert)',
-        cls: 'text-rose-400',
-      };
-    }
-    return {
-      text: isAr ? 'مراقبة مبكرة قيد التجهيز' : 'Early Coil Developing',
-      cls: 'text-sky-300',
-    };
-  };
+  const verdictMeta = (action: QuantFiveQuestionsAnswer['verdictAction']) =>
+    getQuantVerdictPresentation(action, isAr, researchOnly);
 
   const nearestOpportunity = visibleOpportunities[0] ?? null;
 
@@ -544,6 +525,13 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-6">
+      {researchOnly && (
+        <section className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4 text-xs leading-6 text-cyan-100/80">
+          {isAr
+            ? 'وضع البحث الكمي: تُعرض المقاييس والفرضيات ونتائج الاختبارات لأغراض تعليمية وتحليلية فقط. لا تمثل مخرجات هذه الصفحة توصيات شراء أو بيع.'
+            : 'Quant research mode: metrics, hypotheses and test results are shown for educational analysis only. This page does not provide buy or sell recommendations.'}
+        </section>
+      )}
       {/* Unified Header & Live KPI Strip */}
       <section className="bg-[#0B1220] border border-[#1B2942] rounded-xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
