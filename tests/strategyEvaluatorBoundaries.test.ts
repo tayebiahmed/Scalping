@@ -33,7 +33,7 @@ function makeCandles(count = 120): Candle[] {
 }
 
 function makeSnapshot(
-  overrides: Partial<IndicatorSnapshot> & {
+  overrides: Omit<Partial<IndicatorSnapshot>, 'bollinger' | 'macd'> & {
     bollinger?: Partial<IndicatorSnapshot['bollinger']>;
     macd?: Partial<IndicatorSnapshot['macd']>;
   } = {}
