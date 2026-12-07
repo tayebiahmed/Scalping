@@ -164,7 +164,7 @@ describe('strategy evaluator threshold contracts', () => {
     expect(hasCondition(aboveBoundary, 'prior_high_break')).toBe(true);
   });
 
-  it('Pre-Breakout includes the exact 0.88 Bollinger-width compression boundary', () => {
+  it('Pre-Breakout uses a strict less-than 0.88 Bollinger-width boundary', () => {
     const candles = makeCandles();
     const atBoundary = evaluatePreBreakout(
       candles,
@@ -176,13 +176,13 @@ describe('strategy evaluator threshold contracts', () => {
     const aboveBoundary = evaluatePreBreakout(
       candles,
       makeSnapshot({
-        bollinger: { width: 0.8801, avgWidth: 1, widthPercentile: 50 },
+        bollinger: { width: 0.8799, avgWidth: 1, widthPercentile: 50 },
       }),
       '5m'
     );
 
-    expect(hasCondition(atBoundary, 'bb_compression')).toBe(true);
-    expect(hasCondition(aboveBoundary, 'bb_compression')).toBe(false);
+    expect(hasCondition(atBoundary, 'bb_compression')).toBe(false);
+    expect(hasCondition(aboveBoundary, 'bb_compression')).toBe(true);
   });
 
   it('Advanced Early Detection includes the 30th-percentile compression boundary', () => {
