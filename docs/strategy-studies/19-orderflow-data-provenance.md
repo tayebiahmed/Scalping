@@ -1,19 +1,24 @@
-# Order-flow data provenance review: CVD zero-volume edge case
+# Order-flow data provenance review: CVD zero-volume and missing-field integrity
 
 ## Finding
 
-The CVD helper uses the exchange-provided `takerBuyVol` when it is present and valid. However, the prior validity check required `takerBuyVol > 0`. An explicit value of zero is valid data (no taker-buy volume in that candle), not missing data. It therefore incorrectly fell through to the candle-body approximation and could convert a fully sell-side candle into a synthetic buy/sell split.
+The CVD helper accepts exchange-provided `takerBuyVol` when finite and >=0. Explicit zero is valid exchange data, not a missing value. It must remain zero and must not fall through to the candle-body estimate.
 
-## Fix
+A separate parser issue also existed: both server and browser kline paths used `Number(k[9]) || 0`. That converted a missing or invalid taker-buy field into numeric zero, falsely labeling an estimated/missing observation as exchange-measured.
 
-The condition now accepts finite values `>= 0`; the value is still clamped to the candle's total volume. The candle-body approximation remains the fallback only when the exchange field is absent or invalid.
+## Fixes
+
+- PR #82 accepts finite `takerBuyVol >= 0`, preserving explicit zero.
+- PR #88 adds CVD provenance classification: `exchange_measured`, `ohlcv_estimated`, or `mixed`, plus measured/estimated bar counts and volume-weighted measured coverage.
+- PR #94 centralizes kline parsing for server and browser. Explicit zero remains zero; absent, non-finite or negative taker-buy volume remains undefined so CVD uses the OHLCV fallback and reports estimated provenance.
+- The parser also validates timestamps and OHLCV consistency and applies the conservative final-row policy consistently.
 
 ## Regression coverage
 
-`tests/cvdZeroTakerVolume.test.ts` verifies:
-- Explicit zero taker-buy volume yields 0% taker buys, negative CVD and distribution bias.
-- Missing taker-buy volume continues to use the existing candle-body approximation.
+- `tests/cvdZeroTakerVolume.test.ts`: explicit zero remains measured; missing taker volume uses candle-body estimation.
+- `tests/candleData.test.ts`: exact close-time boundaries, open latest row, all-closed newest-row removal, malformed OHLC rejection, explicit zero versus missing taker volume, and cache reuse.
+- `tests/cvdZeroTakerVolume.test.ts` also verifies measured and mixed coverage summaries.
 
 ## Interpretation limit
 
-CVD built from exchange taker-buy volume is not the same evidence quality as CVD estimated from candle OHLCV. The current output model does not expose a per-window provenance flag. Future work should add a provenance/coverage summary (e.g. exchange-taker volume coverage percentage) so consumers can distinguish measured flow from estimated flow. Do not describe estimated CVD as direct institutional order-flow observation.
+Exchange taker-buy volume is measured kline aggregate data, not a full synchronized trade tape or order-book reconstruction. OHLCV-estimated CVD is a proxy, not direct observation of institutional flow. Provenance labels do not create missing historical microstructure data.
