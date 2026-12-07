@@ -107,3 +107,8 @@ PR #91 corrected the historical validation harness without changing Trend Pullba
 - The report identifies the allocation model and labels drawdown as realized-at-close only; it does not claim intratrade mark-to-market risk.
 
 The old 90-day report is preserved for audit, but its portfolio aggregate return/drawdown are superseded. It must not be cited as a corrected portfolio result. A new report requires the original immutable data, hashes, point-in-time universe and complete run manifest. No new performance conclusion has been produced.
+
+
+## 14. Slippage-aware R:R update — 2026-12-07
+
+PR #93 wires the backtest's configured per-side slippage into Trend Pullback's entry/target/stop reward-risk estimate. The calculation models a worse buy entry and worse sell exit in addition to round-trip fees. Existing callers that do not supply slippage retain the zero-slippage default; the historical backtest explicitly supplies its configured value. Next-open price gaps are still handled by the separate fill simulation and can differ from the signal-close estimate.
