@@ -6,7 +6,38 @@ import { extractBinanceKlineCsvZip } from '../src/engine/historicalKlineZipExtra
 import { listHistoricalKlineDatasets, persistHistoricalKlineDataset, verifyHistoricalKlineDataset } from './historicalKlineDatasetStore.ts';
 import { platformStore, type PlatformStore } from './platformStore.ts';
 
-const VALID_INTERVALS = new Set(['3m', '5m', '15m']);
+export interface HistoricalKlineImportRequest {
+  symbol: string;
+  interval: '3m' | '5m' | '15m';
+  year: number;
+  month: number;
+}
+
+/**
+ * Validate and normalize the public admin import request before any network or
+ * database work. Monthly archives are accepted only after the UTC month ends.
+ */
+export function parseHistoricalKlineImportRequest(
+  body: unknown,
+  now = new Date(),
+): HistoricalKlineImportRequest | null {
+  if (!body || typeof body !== 'object' || !Number.isFinite(now.getTime())) return null;
+  const value = body as { symbol?: unknown; interval?: unknown; year?: unknown; month?: unknown };
+  const symbol = typeof value.symbol === 'string' ? value.symbol.trim().toUpperCase() : '';
+  const interval = typeof value.interval === 'string' ? value.interval.trim() : '';
+  const year = value.year;
+  const month = value.month;
+  if (!/^[A-Z0-9]{3,30}$/.test(symbol) ||
+      !['3m', '5m', '15m'].includes(interval) ||
+      !Number.isInteger(year) || !Number.isInteger(month)) return null;
+  const currentYear = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+  if ((year as number) < 2017 || (year as number) > currentYear ||
+      (month as number) < 1 || (month as number) > 12 ||
+      ((year as number) === currentYear && (month as number) >= currentMonth)) return null;
+  return { symbol, interval: interval as HistoricalKlineImportRequest['interval'], year: year as number, month: month as number };
+}
+
 export function createHistoricalKlineDatasetRouter(store: PlatformStore = platformStore) {
   const router = express.Router();
   const mw = createAuthMiddlewares(store);
@@ -38,16 +69,15 @@ export function createHistoricalKlineDatasetRouter(store: PlatformStore = platfo
     }
   });
   router.post('/import-month', async (req: Request, res: Response) => {
-    const body = req.body as { symbol?: unknown; interval?: unknown; year?: unknown; month?: unknown } | null;
-    const symbol = typeof body?.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
-    const interval = typeof body?.interval === 'string' ? body.interval.trim() : '';
-    const year = body?.year;
-    const month = body?.month;
-    if (!/^[A-Z0-9]{3,30}$/.test(symbol) || !VALID_INTERVALS.has(interval) ||
-        !Number.isInteger(year) || !Number.isInteger(month)) {
-      res.status(400).json({ ok: false, error: 'Provide symbol, interval (3m/5m/15m), year and month' });
+    const request = parseHistoricalKlineImportRequest(req.body);
+    if (!request) {
+      res.status(400).json({
+        ok: false,
+        error: 'Provide a valid symbol, interval (3m/5m/15m), and a completed monthly archive from 2017 onward',
+      });
       return;
     }
+    const { symbol, interval, year, month } = request;
     try {
       const acquired = await acquireBinanceSpotKlineArchive({
         symbol, interval: interval as '3m' | '5m' | '15m', year: year as number, month: month as number,
