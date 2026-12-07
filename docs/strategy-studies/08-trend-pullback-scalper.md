@@ -95,3 +95,15 @@
 3. مراجعة منطق الخروج الكامل، خصوصاً التقاء TP/SL داخل شمعة واحدة، والرسوم المتدرجة.
 4. اختبار حساسية النتائج لتغيير عتبات EMA21 وRSI والحجم وBTC.
 5. مقارنة أداء الأطر/الأزواج وفترات السوق، خارج العينة.
+
+
+## 13. Phase 2 backtest-integrity update — 2026-12-07
+
+PR #91 corrected the historical validation harness without changing Trend Pullback's entry or exit rules:
+- The chronological 70/30 split excludes the 600-bar warmup from the split denominator.
+- A 60-bar embargo excludes pre-split evaluation bars whose maximum possible holding window could cross into OOS.
+- A 15m candle is emitted only from exactly three distinct, contiguous 5m bars aligned to UTC bucket boundaries.
+- Portfolio returns compound each symbol's own equal-weight sub-account (1/N of starting capital), allowing cross-symbol trades to overlap without assigning 100% of capital to every trade.
+- The report identifies the allocation model and labels drawdown as realized-at-close only; it does not claim intratrade mark-to-market risk.
+
+The old 90-day report is preserved for audit, but its portfolio aggregate return/drawdown are superseded. It must not be cited as a corrected portfolio result. A new report requires the original immutable data, hashes, point-in-time universe and complete run manifest. No new performance conclusion has been produced.
