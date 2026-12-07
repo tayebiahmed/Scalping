@@ -34,8 +34,13 @@ export interface StrategyCompatibilityObservation {
   datasetId: string;
   dataHash: string;
   universeSnapshotId: string;
+  universeSnapshotAsOfAt: number;
+  universeMembers: string[];
+  universeMembershipFingerprint: string;
   foldId?: string;
   regimeId?: string;
+  regimeObservedAt?: number;
+  regimeSourceVersion?: string;
   signals: Record<string, CompatibilitySignalState | undefined>;
   /** Same frozen forward horizon and cost convention for both strategies. */
   netOutcomePct: number;
@@ -76,6 +81,8 @@ export interface StrategyCompatibilityReport {
     datasetId: string;
     dataHash: string;
     universeSnapshotId: string;
+    universeSnapshotAsOfAt: number;
+    universeMembershipFingerprint: string;
     strategyLineage: { strategyA: StrategyLineage; strategyB: StrategyLineage };
   } | null;
   decision: CompatibilityDecision;
@@ -277,7 +284,20 @@ export function analyzeStrategyCompatibility(
       typeof observation.dataHash === 'string' &&
       observation.dataHash.trim().length > 0 &&
       typeof observation.universeSnapshotId === 'string' &&
-      observation.universeSnapshotId.trim().length > 0;
+      observation.universeSnapshotId.trim().length > 0 &&
+      Number.isFinite(observation.universeSnapshotAsOfAt) &&
+      observation.universeSnapshotAsOfAt <= observation.decisionAt &&
+      Array.isArray(observation.universeMembers) &&
+      observation.universeMembers.every((member) => typeof member === 'string' && member.trim().length > 0) &&
+      observation.universeMembers.some((member) => member.trim().toUpperCase() === observation.symbol.trim().toUpperCase()) &&
+      typeof observation.universeMembershipFingerprint === 'string' &&
+      observation.universeMembershipFingerprint.trim().length > 0 &&
+      (observation.regimeId === undefined || (
+        typeof observation.regimeId === 'string' && observation.regimeId.trim().length > 0 &&
+        Number.isFinite(observation.regimeObservedAt) &&
+        (observation.regimeObservedAt as number) <= observation.decisionAt &&
+        typeof observation.regimeSourceVersion === 'string' && observation.regimeSourceVersion.trim().length > 0
+      ));
     const validStates =
       (stateA === 'active' || stateA === 'inactive') &&
       (stateB === 'active' || stateB === 'inactive');
@@ -309,6 +329,8 @@ export function analyzeStrategyCompatibility(
       datasetId: observation.datasetId,
       dataHash: observation.dataHash,
       universeSnapshotId: observation.universeSnapshotId,
+      universeSnapshotAsOfAt: observation.universeSnapshotAsOfAt,
+      universeMembershipFingerprint: observation.universeMembershipFingerprint,
     };
     if (!runMetadata) {
       runMetadata = rowMetadata;
@@ -320,6 +342,8 @@ export function analyzeStrategyCompatibility(
       runMetadata.datasetId !== rowMetadata.datasetId ||
       runMetadata.dataHash !== rowMetadata.dataHash ||
       runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId ||
+      runMetadata.universeSnapshotAsOfAt !== rowMetadata.universeSnapshotAsOfAt ||
+      runMetadata.universeMembershipFingerprint !== rowMetadata.universeMembershipFingerprint ||
       JSON.stringify(runMetadata.strategyLineage) !== JSON.stringify(rowMetadata.strategyLineage)
     ) {
       throw new Error(
@@ -413,6 +437,8 @@ export function analyzeStrategyCompatibility(
     byRegime: summarizeGroups(eligible.map((row) => ({ ...row, groupId: row.regimeId }))),
     minimumCohortSize,
     notes: [
+      'Every eligible symbol must belong to a supplied point-in-time universe snapshot whose as-of time is not later than the decision; snapshot membership fingerprint is required and compared consistently but its cryptographic authenticity is not verified here.',
+      'Regime labels are included only when their observation timestamp is not later than the decision and a source version is supplied.',
       'All eligible rows are validated against one venue, timeframe, outcome horizon, cost model, dataset, point-in-time universe and fixed strategy lineage.',
       'Cohort returns are conditional forward-outcome associations, not strategy-native backtest P/L or portfolio returns.',
       'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
