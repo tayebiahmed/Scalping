@@ -40,6 +40,7 @@ export interface StrategyCompatibilityObservation {
   foldId?: string;
   regimeId?: string;
   regimeObservedAt?: number;
+  regimeFeatureCutoffAt?: number;
   regimeSourceVersion?: string;
   signals: Record<string, CompatibilitySignalState | undefined>;
   /** Same frozen forward horizon and cost convention for both strategies. */
@@ -210,6 +211,79 @@ function summarizeGroups(
     .map(([groupId, groupRows]) => summarizeGroup(groupId, groupRows));
 }
 
+
+export interface BootstrapInterval {
+  lower: number;
+  upper: number;
+}
+
+/**
+ * Deterministic symbol-cluster bootstrap for a mean outcome.
+ * Each symbol contributes one cluster mean per resample, preventing symbols
+ * with more rows from dominating. Returns null when fewer than two clusters
+ * exist; it does not correct dependence within a symbol beyond clustering.
+ */
+export function clusterBootstrapMeanInterval(
+  observations: Array<{ clusterId: string; value: number }>,
+  iterations = 2000,
+  seed = 123456789
+): BootstrapInterval | null {
+  if (!Number.isInteger(iterations) || iterations < 100) {
+    throw new Error('Bootstrap iterations must be an integer of at least 100');
+  }
+  if (!Number.isInteger(seed)) throw new Error('Bootstrap seed must be an integer');
+  if (observations.some((row) => !row.clusterId.trim() || !Number.isFinite(row.value))) {
+    throw new Error('Bootstrap observations require non-empty clusters and finite values');
+  }
+  const grouped = new Map<string, number[]>();
+  for (const row of observations) {
+    const values = grouped.get(row.clusterId) ?? [];
+    values.push(row.value);
+    grouped.set(row.clusterId, values);
+  }
+  const clusterMeans = [...grouped.values()].map((values) =>
+    values.reduce((sum, value) => sum + value, 0) / values.length
+  );
+  if (clusterMeans.length < 2) return null;
+
+  let state = seed >>> 0;
+  const random = () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+  const means: number[] = [];
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    let total = 0;
+    for (let sample = 0; sample < clusterMeans.length; sample++) {
+      total += clusterMeans[Math.floor(random() * clusterMeans.length)];
+    }
+    means.push(total / clusterMeans.length);
+  }
+  means.sort((a, b) => a - b);
+  const quantile = (q: number) => means[Math.min(means.length - 1, Math.floor(q * (means.length - 1)))];
+  return {
+    lower: Number(quantile(0.025).toFixed(6)),
+    upper: Number(quantile(0.975).toFixed(6)),
+  };
+}
+
+/** Holm step-down family-wise error correction; preserves input order. */
+export function adjustPValuesHolm(pValues: number[]): number[] {
+  if (pValues.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) {
+    throw new Error('P-values must be finite numbers between zero and one');
+  }
+  const ranked = pValues
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => a.value - b.value);
+  const adjusted = new Array<number>(pValues.length);
+  let runningMaximum = 0;
+  ranked.forEach((entry, rank) => {
+    runningMaximum = Math.max(runningMaximum, (ranked.length - rank) * entry.value);
+    adjusted[entry.index] = Number(Math.min(1, runningMaximum).toFixed(8));
+  });
+  return adjusted;
+}
+
 /**
  * Compares two signal streams against the same frozen forward-return horizon.
  * Invalid/missing signal states and non-finite outcomes are excluded, never
@@ -230,6 +304,7 @@ export function analyzeStrategyCompatibility(
 
   const seen = new Set<string>();
   const seenOpportunities = new Set<string>();
+  const outcomeWindowsByInstrument = new Map<string, Array<{ start: number; end: number }>>();
   let runMetadata: StrategyCompatibilityReport['metadata'] = null;
   let runUniverseMembersKey: string | null = null;
   const eligible: Array<{
@@ -297,6 +372,8 @@ export function analyzeStrategyCompatibility(
         typeof observation.regimeId === 'string' && observation.regimeId.trim().length > 0 &&
         Number.isFinite(observation.regimeObservedAt) &&
         (observation.regimeObservedAt as number) <= observation.decisionAt &&
+        Number.isFinite(observation.regimeFeatureCutoffAt) &&
+        (observation.regimeFeatureCutoffAt as number) <= observation.decisionAt &&
         typeof observation.regimeSourceVersion === 'string' && observation.regimeSourceVersion.trim().length > 0
       ));
     const validStates =
@@ -317,6 +394,18 @@ export function analyzeStrategyCompatibility(
       throw new Error('Decision opportunities must be unique by symbol, venue, timeframe and decision timestamp');
     }
     seenOpportunities.add(opportunityKey);
+
+    const instrumentKey = [
+      observation.symbol.trim().toUpperCase(),
+      observation.venue.trim().toLowerCase(),
+      observation.primaryTimeframe.trim().toLowerCase(),
+    ].join('|');
+    const instrumentWindows = outcomeWindowsByInstrument.get(instrumentKey) ?? [];
+    if (instrumentWindows.some((window) => observation.outcomeStartAt < window.end && observation.outcomeEndAt > window.start)) {
+      throw new Error('Outcome windows must not overlap within the same symbol, venue and timeframe; purge overlapping observations before comparison');
+    }
+    instrumentWindows.push({ start: observation.outcomeStartAt, end: observation.outcomeEndAt });
+    outcomeWindowsByInstrument.set(instrumentKey, instrumentWindows);
 
     const universeMembersKey = observation.universeMembers
       .map((member) => member.trim().toUpperCase())
@@ -445,7 +534,8 @@ export function analyzeStrategyCompatibility(
     minimumCohortSize,
     notes: [
       'Every eligible symbol must belong to a supplied point-in-time universe snapshot whose as-of time is not later than the decision; snapshot membership fingerprint is required and compared consistently but its cryptographic authenticity is not verified here.',
-      'Regime labels are included only when their observation timestamp is not later than the decision and a source version is supplied.',
+      'Regime labels require observation and feature-cutoff timestamps no later than the decision plus a source version; upstream causal computation is not independently re-executed here.',
+      'Overlapping forward outcome windows for the same symbol, venue and timeframe are rejected; callers must apply additional fold-level purge and embargo rules before analysis.',
       'All eligible rows are validated against one venue, timeframe, outcome horizon, cost model, dataset, point-in-time universe and fixed strategy lineage.',
       'Cohort returns are conditional forward-outcome associations, not strategy-native backtest P/L or portfolio returns.',
       'Wilson intervals describe hit-rate uncertainty only; they do not adjust for serial dependence.',
