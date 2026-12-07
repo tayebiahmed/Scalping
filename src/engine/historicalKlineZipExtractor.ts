@@ -64,7 +64,7 @@ export function extractBinanceKlineCsvZip(input: HistoricalZipExtractionInput): 
   if (diskNumber !== 0 || centralDisk !== 0 || entriesOnDisk !== entryCount || entryCount !== 1) {
     throw new Error('Only a single-entry, single-disk ZIP archive is supported');
   }
-  if (entryCount === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) throw new Error('ZIP64 archives are not supported');
+  if (centralSize === 0xffffffff || centralOffset === 0xffffffff) throw new Error('ZIP64 archives are not supported');
   if (centralOffset + centralSize !== eocd) throw new Error('ZIP central directory bounds are invalid');
   if (centralOffset + 46 > eocd || archive.readUInt32LE(centralOffset) !== CENTRAL_SIGNATURE) throw new Error('ZIP central directory entry is malformed');
 
