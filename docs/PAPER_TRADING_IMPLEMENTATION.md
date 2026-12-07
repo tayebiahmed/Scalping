@@ -56,3 +56,42 @@ All routes remain behind the existing Admin + active account + non-demo middlewa
 
 ## Reporting standard
 Backtests and paper results are observations, not guarantees. The UI must show sample size, test period, fees/slippage assumptions, drawdown, and limitations alongside headline performance.
+
+## Automatic paper-selection and lifecycle contract (ScalpingDZ)
+
+### Automatic candidate selection
+- The simulator may continuously rank eligible, fresh market observations from the existing strategy engines; it must not treat a raw score as a probability of profit.
+- Candidate ranking must use a documented, versioned score composed of: data freshness/completeness, independent strategy-family agreement, multi-timeframe consistency, market-regime compatibility, liquidity/spread quality, and out-of-sample strategy evidence.
+- Correlated indicators/strategies must be grouped so duplicate evidence does not inflate agreement.
+- The selector chooses at most the highest-ranked candidate that passes every hard gate. If no candidate passes, it records “no eligible opportunity” and does not open a position.
+- Candidate selection must be deterministic for a given market snapshot and configuration; persist the snapshot, rule version, score components, rejected candidates, and rejection reasons.
+- Only configured supported timeframes (initially 3m, 5m, 15m) are eligible. The timeframe is selected by the selector, not manually guessed from a display label.
+- Entry, stop, and target levels must come from the selected strategy's validated output. Missing, stale, crossed, or structurally invalid levels cause rejection; no synthetic levels are allowed.
+
+### Automatic virtual entry and management
+- When the Admin enables paper auto mode, the scheduler may open a virtual position for the selected candidate only after all eligibility, balance, duplicate, cooldown, market-data freshness, and risk gates pass.
+- Entry price is a simulated fill derived from the observed read-only market price plus configured conservative slippage; record observed price, fill price, timestamp, fees, and source snapshot separately.
+- Position management runs automatically against read-only price updates and applies the configured stop, staged exits, trailing logic, time stop, and invalidation rules. Every transition is append-only and auditable.
+- Exit evaluation must be conservative when intrabar ordering is ambiguous; do not assume the favorable threshold was reached first.
+- The engine must never switch an open position to a different strategy or rewrite its original entry rationale. Any later analysis is stored as a new event.
+- After exit, persist gross/net outcome, fees, slippage, holding time, max favorable/adverse excursion when measurable, exit reason, strategy/version, timeframe, and the full decision lineage.
+- Re-entry on the same symbol/event is blocked by idempotency and cooldown rules unless a separately versioned policy explicitly permits it.
+
+### Hard safety gates
+- This automatic mode is simulation-only. Enforce `executionMode: "paper"` at the API boundary and in persisted state; reject `live_binance` or any other execution mode for this feature.
+- No exchange trading credentials, signed order endpoints, live order routes, or real-money order permissions may be used by the simulator. Market data access remains read-only.
+- Stop/pause, daily virtual loss cap, max concurrent positions, max per-position virtual notional, stale-data guard, and consecutive-loss cooldown are mandatory.
+- A failed data feed, persistence write, risk check, or reconciliation pauses new virtual entries and records the reason. Existing virtual positions continue to be marked only when valid data is available.
+- Auto mode is opt-in, Admin-only, visibly labelled “محاكاة آلية”، and must never be described as live trading.
+
+### Dashboard presentation contract
+- Remove the large candlestick chart from the main dashboard; retain full charting only in the dedicated Market Live workspace.
+- Replace the chart area with compact selectable opportunity tiles: early activity, scalping, momentum, breakout, rebound/recovery, unusual volume, and multi-engine agreement.
+- The automated simulator panel shows mode, scheduler health, selected candidate, selected timeframe, simulated entry/exit status, open virtual positions, daily virtual PnL, risk guard status, and the latest skip/pause reason.
+- A candidate detail drawer shows the evidence and strategy lineage, the observed reference price, simulated fill assumptions, and why the candidate was selected or rejected.
+- Use the established dark graphite/navy surface with emerald neon as the primary accent, and blue, violet, cyan, and gold as secondary accents. Keep text contrast high and avoid large continuously animated elements.
+
+### Activation and verification
+- Documentation or a UI toggle alone does not mean auto mode is active.
+- Activation is complete only after implementation, schema/API validation, persistence/restart tests, deterministic selector tests, simulator lifecycle tests, admin authorization tests, and a full build/test run on the exact commit.
+- The default remains paused until an Admin explicitly enables simulation mode in the application. No deployment or production activation is implied by a code commit or pull request.
