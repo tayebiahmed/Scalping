@@ -13,7 +13,7 @@ function row(
   const decisionAt = 1_700_000_000_000 + [...id].reduce((sum, char, index) => sum + char.charCodeAt(0) * (index + 1), 0);
   return {
     observationId: id,
-    symbol: 'TESTUSDT',
+    symbol: `TEST${id}USDT`,
     venue: 'BINANCE_SPOT',
     strategyLineage: {
       A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
@@ -30,7 +30,7 @@ function row(
     dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
     universeSnapshotAsOfAt: 1_699_999_000_000,
-    universeMembers: ['TESTUSDT'],
+    universeMembers: [`TEST${id}USDT`],
     universeMembershipFingerprint: 'sha256-universe-test',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
@@ -152,7 +152,7 @@ describe('offline strategy compatibility analyzer', () => {
 
   it('rejects mixed venues in one comparison run', () => {
     const first = row('venue-1', 'active', 'inactive', 1);
-    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', universeMembers: ['TESTUSDT', 'OTHERUSDT'], venue: 'OTHER_SPOT' };
+    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', universeMembers: ['TESTvenue-1USDT', 'TESTvenue-2USDT', 'OTHERUSDT'], venue: 'OTHER_SPOT' };
     expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue');
   });
 
@@ -161,7 +161,7 @@ describe('offline strategy compatibility analyzer', () => {
     const second = {
       ...row('lineage-2', 'inactive', 'active', 2),
       symbol: 'OTHERUSDT',
-      universeMembers: ['TESTUSDT', 'OTHERUSDT'],
+      universeMembers: ['TESTlineage-1USDT', 'TESTlineage-2USDT', 'OTHERUSDT'],
       strategyLineage: {
         A: { version: '2.0.0', sourceCommit: 'new-commit', ruleFingerprint: 'changed-rules', evidenceFamily: 'momentum' },
         B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
