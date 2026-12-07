@@ -1,8 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowLeft, ArrowRight, BarChart3, Bell, BookOpen, ChevronDown,
+  Activity, BarChart3, Bell, BookOpen, ChevronDown,
   ExternalLink, Globe, Layers3, LogOut, Radar, Search, ShieldCheck, Sparkles,
-  Target, Wallet,
+  Target,
 } from 'lucide-react';
 import type { BtcRegimeSnapshot, Language, UnifiedScanResult } from '../../engine/types.ts';
 
@@ -46,7 +46,6 @@ function SignalCard({ coin, lang, onInspect }: {
 }) {
   const ar = lang === 'ar';
   const levels = coin.referenceLevels;
-  const tf = coin.scalpingExplosion?.timeframe || coin.ignition?.strategyVotes?.[0]?.id || null;
   const reason = (ar ? coin.appearanceReasonsAr : coin.appearanceReasonsEn)?.[0]
     || (ar ? coin.ignition?.reasonsAr : coin.ignition?.reasonsEn)?.[0]
     || (ar ? 'لا يوجد سبب موثق في بيانات الإشارة' : 'No reason supplied in signal data');
