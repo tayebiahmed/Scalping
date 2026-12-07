@@ -10,7 +10,12 @@ import { platformStore, type PlatformStore } from './platformStore.ts';
 
 export function parseTrustedUniversePublicKeys(raw: string | undefined): Record<string, string> {
   if (!raw?.trim()) throw new Error('Trusted universe manifest public keys are not configured');
-  const parsed: unknown = JSON.parse(raw);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Trusted universe manifest public keys JSON is invalid');
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Trusted universe manifest keys must be a JSON object');
   }
@@ -50,9 +55,19 @@ export function createStrategyCompatibilityRouter(store: PlatformStore = platfor
       return;
     }
 
+    let verifyUniverseManifest: ReturnType<typeof createEd25519UniverseManifestVerifier>;
     try {
       const trustedKeys = parseTrustedUniversePublicKeys(process.env.UNIVERSE_MANIFEST_TRUSTED_PUBLIC_KEYS_JSON);
-      const verifyUniverseManifest = createEd25519UniverseManifestVerifier(trustedKeys);
+      verifyUniverseManifest = createEd25519UniverseManifestVerifier(trustedKeys);
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: 'Trusted universe manifest verification is not configured correctly',
+      });
+      return;
+    }
+
+    try {
       const report = analyzeStrategyCompatibility(
         body.observations as StrategyCompatibilityObservation[],
         body.strategyA,
@@ -67,14 +82,7 @@ export function createStrategyCompatibilityRouter(store: PlatformStore = platfor
       res.json({ ok: true, report });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Compatibility analysis failed';
-      const isConfigurationError =
-        message.includes('Trusted universe manifest') ||
-        message.includes('Ed25519') ||
-        message.includes('public keys');
-      res.status(isConfigurationError ? 503 : 400).json({
-        ok: false,
-        error: isConfigurationError ? 'Trusted universe manifest verification is not configured correctly' : message,
-      });
+      res.status(400).json({ ok: false, error: message });
     }
   });
 
