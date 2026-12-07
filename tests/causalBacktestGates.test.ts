@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getBacktestWarmupBars, isBacktestPhaseAllowed, runBacktest, runPreExplosionPillarAblations } from '../src/engine/backtest.ts';
+import {
+  getBacktestWarmupBars,
+  getCausallyAvailableConfirmationCandles,
+  isBacktestPhaseAllowed,
+  runBacktest,
+  runPreExplosionPillarAblations,
+} from '../src/engine/backtest.ts';
 import { calculateMomentumDivergences } from '../src/engine/indicators.ts';
 import type { Candle, MacdResult } from '../src/engine/types.ts';
 
@@ -56,6 +62,39 @@ function flatMacd(length: number): MacdResult[] {
 }
 
 describe('P0 causal safeguards for research backtests', () => {
+  it('only exposes higher-timeframe candles after their close timestamp', () => {
+    const higher = makeCandles(4, 15 * MINUTE);
+    const decisionCloseTime = higher[1].closeTime;
+    const available = getCausallyAvailableConfirmationCandles(higher, decisionCloseTime);
+    expect(available).toHaveLength(2);
+    expect(available.every((candle) => candle.closeTime <= decisionCloseTime)).toBe(true);
+    expect(available.at(-1)?.closeTime).toBe(decisionCloseTime);
+  });
+
+  it('requires and applies a separately closed higher-timeframe history for Early Detection', () => {
+    const primary = makeCandles(400, 5 * MINUTE);
+    const higher = makeCandles(140, 15 * MINUTE);
+    const config = {
+      symbol: 'BTCUSDT',
+      strategy: 'earlyDetection' as const,
+      timeframe: '5m' as const,
+      confirmTimeframe: '15m' as const,
+      lookbackBars: 400,
+      holdingBars: 4,
+      feePct: 0.1,
+      slippagePct: 0.05,
+      minScore: 100,
+    };
+
+    expect(() => runBacktest(primary, config)).toThrow(
+      'Higher-timeframe confirmation candles are required'
+    );
+
+    const summary = runBacktest(primary, config, undefined, higher);
+    expect(summary.confirmationTimeframeUsed).toBe('15m');
+    expect(summary.confirmationEvaluations).toBeGreaterThan(0);
+  });
+
   it('does not confirm a swing pivot until both right-side bars exist', () => {
     const candles = makeDivergenceCandles(31);
     const rsi = Array.from({ length: candles.length }, () => 50);
