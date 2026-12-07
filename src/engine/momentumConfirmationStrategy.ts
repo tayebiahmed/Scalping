@@ -58,7 +58,7 @@ export interface MomentumConfirmationResult {
 
 const finite = (value: number): boolean => Number.isFinite(value);
 
-function emptyResult(timeframe: Timeframe): MomentumConfirmationResult {
+function emptyResult(timeframe: Timeframe, candleClosed: boolean): MomentumConfirmationResult {
   return {
     strategyId: 'momentumConfirmation',
     timeframe,
@@ -73,7 +73,7 @@ function emptyResult(timeframe: Timeframe): MomentumConfirmationResult {
     reasonsEn: [],
     warningsAr: ['لا تُقيّم الاستراتيجية الشمعة المفتوحة؛ انتظر إغلاقها واكتمال البيانات.'],
     warningsEn: ['The strategy does not evaluate an open candle; wait for a closed candle and complete data.'],
-    candleClosed: false,
+    candleClosed,
     researchOnly: true,
   };
 }
@@ -109,7 +109,7 @@ export function evaluateMomentumConfirmation(
       input.close <= 0 || input.ema21 <= 0 || input.bollingerMid <= 0 ||
       input.bollingerUpper <= 0 || input.bollingerAverageWidth < 0 ||
       input.volumeRatio20 < 0) {
-    return emptyResult(input.timeframe);
+    return emptyResult(input.timeframe, input.candleClosed);
   }
 
   const macdBullish = input.macdLine > input.macdSignal;
