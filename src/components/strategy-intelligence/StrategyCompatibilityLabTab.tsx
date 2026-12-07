@@ -164,6 +164,11 @@ export const StrategyCompatibilityLabTab: React.FC<StrategyCompatibilityLabTabPr
             ? 'يجب أن تستخدم جميع الصفوف أفقاً زمنياً واحداً وطريقة تكاليف واحدة. لا تخلط العوائد من أطر أو مخارج مختلفة.'
             : 'All rows must share one forward horizon and one cost convention. Do not mix returns from different timeframes or exit policies.'}
         </p>
+        <p className={`text-[11px] leading-relaxed ${tc.textMuted}`}>
+          {isAr
+            ? 'يلزم إعداد مفاتيح التحقق العامة الموثوقة على الخادم، وأن تكون بصمة السوق والتوقيع صادرين عن سجل تاريخي موثوق. إذا لم تُعدّ المفاتيح فسيرفض الخادم التحليل.'
+            : 'Trusted public manifest keys must be configured on the server. The universe fingerprint and signature must come from a trusted historical manifest; analysis fails closed when keys are not configured.'}
+        </p>
         <button type="button" onClick={handleAnalyze} disabled={!rawObservations.trim() || isAnalyzing} className="inline-flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
           <Play className="w-3.5 h-3.5" />
           {isAnalyzing ? (isAr ? 'جارٍ التحليل…' : 'Analyzing…') : (isAr ? 'تحليل التوافق' : 'Analyze compatibility')}
