@@ -91,20 +91,41 @@ describe('offline strategy compatibility analyzer', () => {
   });
 
   it('reports pairwise cohorts separately by chronological fold and market regime', () => {
+    const base = 1_700_000_000_000;
+    const moveIntoFold = (id: string, decisionAt: number, foldId: string, a: 'active' | 'inactive', b: 'active' | 'inactive', outcome: number, regimeId: string) => {
+      const source = row(id, a, b, outcome);
+      return {
+        ...source,
+        decisionAt,
+        featureCutoffAt: decisionAt,
+        outcomeStartAt: decisionAt + 1,
+        outcomeEndAt: decisionAt + 300_001,
+        foldId,
+        regimeId,
+        regimeObservedAt: decisionAt - 1,
+        regimeFeatureCutoffAt: decisionAt - 1,
+        regimeSourceVersion: 'regime-v1',
+      };
+    };
     const rows = [
-      { ...row('1', 'active', 'active', 1), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeFeatureCutoffAt: row('1', 'active', 'active', 1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('2', 'active', 'inactive', 2), foldId: 'fold-1', regimeId: 'trend', regimeObservedAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeFeatureCutoffAt: row('2', 'active', 'inactive', 2).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('3', 'inactive', 'active', -1), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeFeatureCutoffAt: row('3', 'inactive', 'active', -1).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('4', 'inactive', 'inactive', 0), foldId: 'fold-2', regimeId: 'range', regimeObservedAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeFeatureCutoffAt: row('4', 'inactive', 'inactive', 0).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
-      { ...row('5', 'active', 'inactive', 3), regimeId: 'trend', regimeObservedAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeFeatureCutoffAt: row('5', 'active', 'inactive', 3).decisionAt - 1, regimeSourceVersion: 'regime-v1' },
+      moveIntoFold('1', base + 1_000, 'fold-1', 'active', 'active', 1, 'trend'),
+      moveIntoFold('2', base + 2_000, 'fold-1', 'active', 'inactive', 2, 'trend'),
+      moveIntoFold('3', base + 501_000, 'fold-2', 'inactive', 'active', -1, 'range'),
+      moveIntoFold('4', base + 502_000, 'fold-2', 'inactive', 'inactive', 0, 'range'),
+      moveIntoFold('5', base + 503_000, 'fold-2', 'active', 'inactive', 3, 'trend'),
     ];
-    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1);
+    const foldWindows = [
+      { foldId: 'fold-1', foldIndex: 0, startAt: base, endAt: base + 400_000, purgeMs: 0, embargoMs: 50_000 },
+      { foldId: 'fold-2', foldIndex: 1, startAt: base + 500_000, endAt: base + 900_000, purgeMs: 50_000, embargoMs: 0 },
+    ];
+    const result = analyzeStrategyCompatibility(rows, 'A', 'B', 1, foldWindows);
 
     expect(result.byFold).toHaveLength(2);
     expect(result.byFold[0].groupId).toBe('fold-1');
     expect(result.byFold[0].cohorts.aOnly.count).toBe(1);
     expect(result.byRegime).toHaveLength(2);
     expect(result.byRegime.find((group) => group.groupId === 'trend')?.eligibleObservations).toBe(3);
+    expect(result.byFold[0].cohorts.aOnly.clusterBootstrapMean95Pct).toBeNull();
   });
 
   it('rejects mixed timeframe, horizon, cost model, dataset or universe contracts', () => {
