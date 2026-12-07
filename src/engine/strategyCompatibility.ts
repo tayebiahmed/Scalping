@@ -369,6 +369,7 @@ export function analyzeStrategyCompatibility(
   const outcomeWindowsByInstrument = new Map<string, Array<{ start: number; end: number }>>();
   let runMetadata: StrategyCompatibilityReport['metadata'] = null;
   let runUniverseMembersKey: string | null = null;
+  let runRegimeSourceVersion: string | null = null;
   const eligible: Array<{
     a: boolean;
     b: boolean;
@@ -428,6 +429,7 @@ export function analyzeStrategyCompatibility(
       observation.universeSnapshotAsOfAt <= observation.decisionAt &&
       Array.isArray(observation.universeMembers) &&
       observation.universeMembers.every((member) => typeof member === 'string' && member.trim().length > 0) &&
+      new Set(observation.universeMembers.map((member) => member.trim().toUpperCase())).size === observation.universeMembers.length &&
       observation.universeMembers.some((member) => member.trim().toUpperCase() === observation.symbol.trim().toUpperCase()) &&
       typeof observation.universeMembershipFingerprint === 'string' &&
       observation.universeMembershipFingerprint.trim().length > 0 &&
@@ -471,6 +473,13 @@ export function analyzeStrategyCompatibility(
     }
     instrumentWindows.push({ start: observation.outcomeStartAt, end: observation.outcomeEndAt });
     outcomeWindowsByInstrument.set(instrumentKey, instrumentWindows);
+
+    if (observation.regimeId !== undefined) {
+      if (runRegimeSourceVersion === null) runRegimeSourceVersion = observation.regimeSourceVersion as string;
+      else if (runRegimeSourceVersion !== observation.regimeSourceVersion) {
+        throw new Error('All regime-labeled observations in one run must share a regime source version');
+      }
+    }
 
     const universeMembersKey = observation.universeMembers
       .map((member) => member.trim().toUpperCase())
