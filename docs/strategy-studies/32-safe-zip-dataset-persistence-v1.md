@@ -1,6 +1,6 @@
 # Safe ZIP Extraction and Immutable Historical Dataset Persistence v1
 
-Status: implementation merged; TypeScript, test suite and production build passed in CI. A controlled public archive import and PostgreSQL persistence check remain pending.
+Status: implementation and read-back verification are implemented on the validation branch. CI and a controlled public archive import against the configured PostgreSQL environment are still required before Phase 3 can be closed.
 
 ## Scope
 Connects the Binance Spot monthly archive acquirer (PR #115) to the checksum-verifying CSV importer (PR #114), then persists the original archive and normalized candles in PostgreSQL. Research-data workflow only. Supports 3m, 5m and 15m, one symbol and one month per request.
@@ -19,13 +19,16 @@ Connects the Binance Spot monthly archive acquirer (PR #115) to the checksum-ver
 - Existing importer validates timestamp conventions, OHLCV, chronological ordering, duplicates and gaps.
 - PostgreSQL stores untouched ZIP bytes, normalized candle JSON, quality report, hashes, parser version, retrieval time and source metadata.
 - Dataset IDs are immutable. Re-import is idempotent only when existing archive and normalized hashes match; mismatched content is rejected.
+- Normalized candle hashes use canonical key ordering so PostgreSQL JSONB serialization does not change the digest.
+- Admin read-back verification re-reads the stored BYTEA archive and JSONB candles, recomputes both SHA-256 hashes, and checks the stored quality row count against the actual candle count.
 - Table creation is idempotent. Persistence fails closed when PostgreSQL is not configured; no silent local-file fallback is used for research evidence.
 
 ## Admin API
 - GET /api/admin/historical-datasets lists recent metadata without raw archive bytes or candles.
+- GET /api/admin/historical-datasets/:datasetId/verify re-reads the stored dataset and reports archive hash, normalized-data hash and candle-count checks.
 - POST /api/admin/historical-datasets/import-month downloads, verifies, extracts, imports and persists one monthly archive.
 - Both routes require an authenticated, active, non-demo administrator.
 - Request body: symbol, interval, year, month.
 
 ## Explicit non-goals
-No exchange account credentials, orders, live trading, Telegram publishing, strategy evaluation, or first-page scanner changes. Importing a dataset does not mean a strategy has been tested or validated. No real archive is claimed as imported until a successful admin API run is recorded.
+No exchange account credentials, orders, live trading, Telegram publishing, strategy evaluation, or first-page scanner changes. Importing a dataset does not mean a strategy has been tested or validated. No real archive is claimed as imported until a successful admin API run and a subsequent successful read-back verification are recorded. The code and CI tests alone do not prove the hosting database has received a real dataset.
