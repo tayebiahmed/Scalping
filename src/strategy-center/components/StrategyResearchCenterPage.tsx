@@ -115,7 +115,7 @@ export const StrategyResearchCenterPage: React.FC<StrategyResearchCenterPageProp
     [records, selectedId],
   );
 
-  const updateFilter = <K extends keyof RegistryFilters>(key: K, value: RegistryFilters[K]) => {
+  const updateFilter = <K extends keyof RegistryFilters,>(key: K, value: RegistryFilters[K]) => {
     setFilters((previous) => ({ ...previous, [key]: value }));
   };
 
