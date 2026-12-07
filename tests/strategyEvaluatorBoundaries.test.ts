@@ -32,7 +32,12 @@ function makeCandles(count = 120): Candle[] {
   });
 }
 
-function makeSnapshot(overrides: Partial<IndicatorSnapshot> = {}): IndicatorSnapshot {
+function makeSnapshot(
+  overrides: Partial<IndicatorSnapshot> & {
+    bollinger?: Partial<IndicatorSnapshot['bollinger']>;
+    macd?: Partial<IndicatorSnapshot['macd']>;
+  } = {}
+): IndicatorSnapshot {
   const base: IndicatorSnapshot = {
     rsi: 60,
     prevRsi: 58,
