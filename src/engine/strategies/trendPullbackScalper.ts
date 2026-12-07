@@ -781,6 +781,16 @@ export function summarizeTrendPullbackPortfolioTrades(
 }
 
 /**
+ * 70/30 chronological split over evaluable bars only. The first 600 bars
+ * are indicator/15m-trend warmup and must not be counted as in-sample data.
+ */
+export function getTrendPullbackWalkForwardSplitIndex(candleCount: number): number {
+  const firstEvaluationIndex = 600;
+  const evaluationBarsCount = Math.max(0, candleCount - 2 - firstEvaluationIndex);
+  return firstEvaluationIndex + Math.floor(evaluationBarsCount * 0.7);
+}
+
+/**
  * Zero-lookahead 70/30 walk-forward backtest on 5m closed candles.
  * - Resamples 5m history to 15m strictly up to current closed bar (no future leakage).
  * - Simulates 0.1% fee per side + 0.05% slippage, mandatory SL, profit ladder,
@@ -835,8 +845,7 @@ export function runTrendPullbackBacktest(
   const firstEvaluationIndex = 600;
   const maxHorizonBars = 60;
   // Split only the evaluable region; the 600-bar warmup must not count as IS.
-  const evaluationBarsCount = Math.max(0, candles5m.length - 2 - firstEvaluationIndex);
-  const splitIdx = firstEvaluationIndex + Math.floor(evaluationBarsCount * 0.7);
+  const splitIdx = getTrendPullbackWalkForwardSplitIndex(candles5m.length);
   const trades: TrendPullbackBacktestTrade[] = [];
   let splitEmbargoBars = 0;
 
