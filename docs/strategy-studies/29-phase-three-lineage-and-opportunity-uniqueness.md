@@ -39,11 +39,11 @@ No scanner, Telegram, exchange connection, or execution behavior is changed.
 
 ## Additional point-in-time gates
 
-Each eligible observation now carries the universe snapshot timestamp, member list, and membership fingerprint. The symbol must be present in the list, the snapshot timestamp must be at or before the decision, and all rows in a run must agree on the snapshot ID, timestamp, fingerprint, and normalized sorted membership list.
+Each eligible observation now carries the universe snapshot timestamp, member list, and membership fingerprint. The symbol must be present in the list, the snapshot timestamp must be at or before the decision, and all rows in a run must agree on the snapshot ID, timestamp, fingerprint, and normalized sorted membership list. Duplicate symbols after case normalization are rejected.
 
 A non-empty fingerprint is not proof of authenticity. This analyzer does not recompute a cryptographic digest or verify a signed immutable manifest; that remains an upstream data-ingestion responsibility and a remaining gate.
 
-If a regime label is supplied, it must include an observation timestamp no later than the decision and a non-empty source version. This guards against explicitly future-dated labels but does not prove that the upstream regime calculation used only causal inputs.
+If a regime label is supplied, it must include observation and feature-cutoff timestamps no later than the decision, a non-empty source version, and a source version consistent across all labeled rows. This guards against explicitly future-dated labels and version drift but does not prove that the upstream regime calculation used only causal inputs.
 
 ## Dependence, multiplicity, and overlap safeguards
 
