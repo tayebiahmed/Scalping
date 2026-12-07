@@ -84,10 +84,16 @@ export async function persistHistoricalKlineDataset(
       imported.archiveSha256, imported.normalizedDataHash, Buffer.from(provenance.archiveBytes),
       JSON.stringify(imported.candles), JSON.stringify(imported.quality), JSON.stringify(metadata)],
   );
-  if (inserted.rowCount === 1) return {
-    datasetId: imported.datasetId, created: true, archiveSha256: imported.archiveSha256,
-    normalizedDataHash: imported.normalizedDataHash, candleCount: imported.quality.rowCount,
-  };
+  if (inserted.rowCount === 1) {
+    const verification = await verifyHistoricalKlineDataset(imported.datasetId);
+    if (!verification?.verified) {
+      throw new Error('Newly persisted historical dataset failed read-back integrity verification');
+    }
+    return {
+      datasetId: imported.datasetId, created: true, archiveSha256: imported.archiveSha256,
+      normalizedDataHash: imported.normalizedDataHash, candleCount: imported.quality.rowCount,
+    };
+  }
 
   const existing = await platformDatabase!.query<{ archive_sha256: string; normalized_data_hash: string; symbol: string; interval: string }>(
     'SELECT archive_sha256, normalized_data_hash, symbol, interval FROM scalpingdz_historical_datasets WHERE dataset_id = $1',
