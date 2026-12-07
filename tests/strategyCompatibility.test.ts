@@ -12,7 +12,7 @@ function row(
 ): StrategyCompatibilityObservation {
   return {
     observationId: id,
-    symbol: 'TESTUSDT',
+    symbol: `TEST${id}USDT`,
     venue: 'BINANCE_SPOT',
     strategyLineage: {
       A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
@@ -134,7 +134,11 @@ describe('offline strategy compatibility analyzer', () => {
   });
   it('rejects duplicate decision opportunities even when observation IDs differ', () => {
     const first = row('opportunity-1', 'active', 'inactive', 1);
-    const duplicate = { ...row('opportunity-2', 'inactive', 'active', 2) };
+    const duplicate = {
+      ...row('opportunity-2', 'inactive', 'active', 2),
+      symbol: first.symbol,
+      decisionAt: first.decisionAt,
+    };
     expect(() => analyzeStrategyCompatibility([first, duplicate], 'A', 'B', 1)).toThrow('Decision opportunities must be unique');
   });
 
