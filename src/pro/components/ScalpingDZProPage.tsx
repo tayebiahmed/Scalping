@@ -5,6 +5,7 @@ import {
   Target,
 } from 'lucide-react';
 import type { BtcRegimeSnapshot, Language, UnifiedScanResult } from '../../engine/types.ts';
+import { ProSectionHub } from './ProSectionHub.tsx';
 
 interface ScalpingDZProPageProps {
   results: UnifiedScanResult[];
@@ -164,23 +165,15 @@ export const ScalpingDZProPage: React.FC<ScalpingDZProPageProps> = ({
           <div><div className="flex items-center gap-2"><h1 className="text-sm font-black sm:text-base">ScalpingDZ <span className="text-cyan-300">Pro</span></h1><span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] text-emerald-300">{ar ? 'قراءة فقط' : 'READ ONLY'}</span></div><p className="text-[10px] text-slate-500">{ar ? 'مركز قيادة مستقل — يقرأ لقطة الماسح الحالية دون تشغيل ماسح إضافي' : 'Independent command center — reads the existing scanner snapshot only'}</p></div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => onNavigate('/pro/operations')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'مركز العمليات' : 'Operations Center'}</button>
-          <button onClick={() => onNavigate('/pro/strategies')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'مكتبة الاستراتيجيات' : 'Strategy Library'}</button>
-          <button onClick={() => onNavigate('/pro/research')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'مختبر الإشارات' : 'Signal Research'}</button>
-          <button onClick={() => onNavigate('/pro/intelligence')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'التحليل الفني' : 'Trade Intelligence'}</button>
-          <button onClick={() => onNavigate('/pro/performance')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'الأداء والتدريب' : 'Performance & Training'}</button>
-          <button onClick={() => onNavigate('/pro/system')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'التنبيهات والنظام' : 'Alerts & System'}</button>
-          <button onClick={() => onNavigate('/pro/opportunities')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'ذكاء الفرص' : 'Opportunity Intel'}</button>
-          <button onClick={() => onNavigate('/pro/engines')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'محركات السوق' : 'Market Engines'}</button>
-          <button onClick={() => onNavigate('/pro/strategy-intelligence')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'ذكاء الاستراتيجيات' : 'Strategy Intelligence'}</button>
-          <button onClick={() => onNavigate('/pro/performance')} className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200">{ar ? 'الأداء والتدريب' : 'Performance & Training'}</button>
-          <button onClick={() => onNavigate('/scanner')} className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-semibold text-slate-200">{ar ? 'فتح الواجهة الكلاسيكية' : 'Open classic UI'}</button>
+          <button onClick={() => onNavigate('/scanner')} className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-semibold text-slate-200">{ar ? 'الواجهة الكلاسيكية' : 'Classic UI'}</button>
           <button onClick={() => setLang(ar ? 'en' : 'ar')} className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] text-slate-200"><Globe className="inline h-3.5 w-3.5" /> {ar ? 'EN' : 'AR'}</button>
           <button onClick={onLogout} aria-label={ar ? 'تسجيل الخروج' : 'Sign out'} className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-300"><LogOut className="h-4 w-4" /></button>
         </div>
       </header>
 
       <main className="mx-auto max-w-[1720px] space-y-5 p-3 sm:p-5 lg:p-7">
+        <ProSectionHub lang={lang} onNavigate={onNavigate} />
+
         <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {[
             { label: ar ? 'النتائج الحالية' : 'Current results', value: results.length, icon: Radar },
@@ -210,15 +203,7 @@ export const ScalpingDZProPage: React.FC<ScalpingDZProPageProps> = ({
           </div>
         </section>
 
-        <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
-          {[
-            { title: ar ? 'تحليل الصفقة' : 'Trade Intelligence', desc: ar ? 'الشارت والسيولة والمحلل — مرحلة لاحقة' : 'Chart, flow and analyst — later phase', icon: Target },
-            { title: ar ? 'النتائج والأداء' : 'Results & Performance', desc: ar ? 'فصل نتائج الإشارات والتجريبي والباكتست' : 'Separate signal, paper and backtest outcomes', icon: BarChart3 },
-            { title: ar ? 'مركز الاستراتيجيات' : 'Strategy Center', desc: ar ? 'الكتالوج ومصادر الكود' : 'Catalog and source evidence', icon: BookOpen },
-            { title: ar ? 'التنبيهات والنظام' : 'Alerts & System', desc: ar ? 'الحالة وروابط الإعدادات في الواجهة الكلاسيكية' : 'Status and classic settings links', icon: Bell },
-            { title: ar ? 'الواجهة الكلاسيكية' : 'Classic controls', desc: ar ? 'كل إجراءات الكتابة تبقى في الصفحة الأولى' : 'All write actions remain in the original UI', icon: ChevronDown },
-          ].map((item) => { const Icon = item.icon; return <div key={item.title} className="rounded-xl border border-[#1B2942] bg-[#0B1220] p-3"><Icon className="h-4 w-4 text-cyan-300" /><h3 className="mt-2 text-xs font-bold text-slate-200">{item.title}</h3><p className="mt-1 text-[10px] leading-5 text-slate-500">{item.desc}</p></div>; })}
-        </section>
+
       </main>
     </div>
   );
