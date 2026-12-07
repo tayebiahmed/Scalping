@@ -162,7 +162,7 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs"
+      className="signal-detail-overlay fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs"
       onClick={onClose}
     >
       <aside
@@ -170,7 +170,7 @@ export const SignalDetailDrawer: React.FC<SignalDetailDrawerProps> = ({
         aria-modal="true"
         aria-label={`${coin.symbol} signal details`}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl h-full bg-[#090F1C] border-s border-[#1E2D47] overflow-y-auto flex flex-col divide-y divide-[#172236]"
+        className="signal-detail-panel w-full max-w-2xl h-full bg-[#090F1C] border-s border-[#1E2D47] overflow-y-auto flex flex-col divide-y divide-[#172236]"
       >
         {/* Top Sticky Inspector Header */}
         <div className="sticky top-0 z-10 bg-[#090F1C]/95 backdrop-blur px-5 py-4 flex items-center justify-between gap-3 border-b border-[#1E2D47]">
