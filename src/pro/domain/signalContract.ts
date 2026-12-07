@@ -1,4 +1,5 @@
-import type { StrategyId, Timeframe } from '../../engine/types.ts';
+import { ALL_TIMEFRAMES, type StrategyId, type Timeframe } from '../../engine/types.ts';
+import { DEFAULT_ENABLED_STRATEGIES } from '../../engine/defaultSettings.ts';
 
 export type ProSignalState =
   | 'detected'
@@ -52,19 +53,19 @@ export function isProSignalEvent(value: unknown): value is ProSignalEvent {
   if (event.schemaVersion !== 1) return false;
   if (!isNonEmptyString(event.eventId) || !isNonEmptyString(event.signalId)) return false;
   if (!isNonEmptyString(event.symbol) || event.symbol !== event.symbol.toUpperCase()) return false;
-  if (!isNonEmptyString(event.timeframe)) return false;
+  if (!event.timeframe || !ALL_TIMEFRAMES.includes(event.timeframe)) return false;
   if (!isNonEmptyString(event.source?.module)) return false;
   if (event.source?.application !== 'scalping-dz') return false;
   if (!isFinitePositive(event.source?.createdAt) || !isFinitePositive(event.observedAt)) return false;
   if (!Array.isArray(event.source?.strategyIds)) return false;
   if (new Set(event.source.strategyIds).size !== event.source.strategyIds.length) return false;
-  if (event.source.strategyIds.some((id) => typeof id !== 'string' || id.length === 0)) return false;
+  const knownStrategyIds = new Set<string>(Object.keys(DEFAULT_ENABLED_STRATEGIES));
+  if (event.source.strategyIds.some((id) => !knownStrategyIds.has(id))) return false;
   if (!['detected', 'updated', 'expired', 'invalidated', 'resolved'].includes(String(event.state))) return false;
   if (event.direction !== undefined && !['long', 'short', 'neutral'].includes(event.direction)) return false;
   if (event.engineScore !== undefined && !Number.isFinite(event.engineScore)) return false;
   if (event.price !== undefined && !isFinitePositive(event.price)) return false;
-  if (event.reasonsAr !== undefined && !isStringArray(event.reasonsAr)) return false;
-  if (event.reasonsEn !== undefined && !isStringArray(event.reasonsEn)) return false;
+  if (!isStringArray(event.reasonsAr) || !isStringArray(event.reasonsEn)) return false;
   if (event.referenceLevels !== undefined) {
     for (const price of Object.values(event.referenceLevels)) {
       if (price !== undefined && !isFinitePositive(price)) return false;
