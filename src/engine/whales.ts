@@ -43,7 +43,7 @@ function estimateCandleBuySellVolumes(c: Candle): {
   if (
     c.takerBuyVol !== undefined &&
     Number.isFinite(c.takerBuyVol) &&
-    c.takerBuyVol > 0
+    c.takerBuyVol >= 0
   ) {
     const buyVol = Math.min(vol, Math.max(0, c.takerBuyVol));
     return { buyVol, sellVol: Math.max(0, vol - buyVol) };
