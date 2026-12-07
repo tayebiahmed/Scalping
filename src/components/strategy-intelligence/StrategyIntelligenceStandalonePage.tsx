@@ -17,6 +17,7 @@ import {
 import type { PlatformUser } from '../../engine/platformTypes.ts';
 import type { Language } from '../../i18n.ts';
 import { StrategyIntelligenceCenterView } from './StrategyIntelligenceCenterView.tsx';
+import { GeminiConnectionPanel } from './GeminiConnectionPanel.tsx';
 
 interface StrategyIntelligenceStandalonePageProps {
   lang: Language;
@@ -150,6 +151,8 @@ export const StrategyIntelligenceStandalonePage: React.FC<
         </div>
 
         {/* Core Strategy Intelligence Center Workspace View */}
+        <GeminiConnectionPanel lang={lang} />
+
         <StrategyIntelligenceCenterView lang={lang} />
       </main>
 
