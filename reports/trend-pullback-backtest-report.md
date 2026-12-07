@@ -1,5 +1,8 @@
 # Trend Pullback Scalper — 3-Month 70/30 Walk-Forward Backtest Report
 
+> **Historical artifact / methodology superseded:** this report was generated before the 2026-12-07 validation-integrity correction. Its split counted the 600-bar warmup in the 70/30 ratio, and its multi-symbol net-return/drawdown aggregation treated cross-symbol trades as sequential full-capital trades. Preserve these values for historical audit only; do not use the reported aggregate net return or drawdown as corrected portfolio metrics. A new run is required after the corrected code is merged, using an immutable dataset and complete run manifest. No replacement result is claimed here.
+
+
 - **Generated At**: 2026-12-06T16:34:18.148Z
 - **Window**: 90 days (~25726 closed 5m candles/symbol)
 - **Universe (Top Liquid USDT Pairs, Spread < 0.05%, Excl. Stables/Leveraged)**: BTCUSDT, ETHUSDT, SOLUSDT, ZECUSDT, XRPUSDT, STRKUSDT, BNBUSDT, NEARUSDT, HYPEUSDT, DOGEUSDT, NVDABUSDT, TRXUSDT, SUIUSDT, UNIUSDT, HBARUSDT, LTCUSDT, LINKUSDT, XPLUSDT, INJUSDT, AVAXUSDT, CRCLBUSDT, AAVEUSDT, MSTRBUSDT, WLDUSDT, PUMPUSDT (25 pairs)
