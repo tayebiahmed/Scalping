@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBacktestWarmupBars, isBacktestPhaseAllowed, runBacktest } from '../src/engine/backtest.ts';
+import { getBacktestWarmupBars, isBacktestPhaseAllowed, runBacktest, runPreExplosionPillarAblations } from '../src/engine/backtest.ts';
 import { calculateMomentumDivergences } from '../src/engine/indicators.ts';
 import type { Candle, MacdResult } from '../src/engine/types.ts';
 
@@ -192,5 +192,31 @@ describe('P0 causal safeguards for research backtests', () => {
     expect(result.inSample?.barsCount).toBe(0);
     expect(result.outOfSample?.barsCount).toBe(0);
     expect(result.walkForwardFolds?.every((fold) => fold.barsCount === 0)).toBe(true);
+  });
+
+  it('runs seven controlled Pre-Explosion leave-one-pillar-out variants on the same window', () => {
+    const candles = makeCandles(130, 60 * MINUTE);
+    const report = runPreExplosionPillarAblations(candles, {
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      lookbackBars: 130,
+      holdingBars: 3,
+      feePct: 0.1,
+      slippagePct: 0.05,
+      minScore: 101,
+    });
+
+    expect(report.variants).toHaveLength(7);
+    expect(report.baseline.totalBars).toBe(130);
+    for (const variant of report.variants) {
+      expect(variant.summary.totalBars).toBe(130);
+      expect(variant.effectiveWeights[variant.omittedPillar]).toBe(0);
+      expect(
+        Object.values(variant.effectiveWeights).reduce((sum, value) => sum + value, 0)
+      ).toBeCloseTo(100, 1);
+      expect(variant.summary.config.feePct).toBe(report.baseline.config.feePct);
+      expect(variant.summary.config.slippagePct).toBe(report.baseline.config.slippagePct);
+    }
+    expect(report.noteEn).toContain('out-of-sample');
   });
 });
