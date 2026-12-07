@@ -1942,6 +1942,20 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === 'admin' && pathname === '/pro/strategy-intelligence') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز ذكاء الاستراتيجيات...' : 'Loading strategy intelligence center...'}</div>}>
+        <StrategyIntelligenceStandalonePage
+          lang={lang}
+          onToggleLang={handleToggleLanguage}
+          currentUser={currentUser}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (currentUser.role === 'admin' && pathname === '/pro/engines' && settings) {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل محركات السوق...' : 'Loading market engines...'}</div>}>
