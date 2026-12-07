@@ -115,3 +115,19 @@ Status: approved project specification. Documentation only; implementation and d
 - The visual prominence of a card reflects evidence completeness, freshness and source agreement, not expected return, urgency, or an instruction to act.
 - Telegram text messages cannot depend on colored text rendering. Use consistent emoji/icon-like markers, labels and section order; when a rendered image card is sent, use the same palette and include textual labels for accessibility.
 - Avoid countdowns or claims such as “pump in X minutes”. Time estimates are omitted unless a validated, calibrated research model and uncertainty range exist; even then they are descriptive research outputs, not promises.
+
+
+## Approved Telegram card layout — reference image adaptation
+- Preserve the supplied ScalpingDZ reference composition: compact brand/date header; asset and observed market snapshot; two-column analysis summary and important context; observational price-history strip; strategy contribution and market-context panels; compact timeframe/data-freshness/risk-quality footer; final educational disclaimer.
+- Header rule: only the narrow top identity strip receives the event-type accent color. The entire body below remains one consistent dark graphite/navy surface. Do not tint the whole card by grade.
+- The top strip displays the event name (for example “نشاط مبكر”, “فرص السكالبينغ”, “زخم”, “اختراق”, “ارتداد”, “حجم غير اعتيادي”, “توافق محركات”) and a separate A/B/C/REJECT evidence badge. Event color and evidence grade remain independent.
+- Under the main asset summary, include three mandatory explanatory blocks in this exact order:
+  1. “الشرح المفصل”: plain Arabic explanation of what was observed, which independent engines contributed, what evidence supports the observation, and what evidence is missing or contradictory.
+  2. “حالة المتابعة”: one descriptive state such as “مراقبة”، “انتظار تأكيد البيانات”، “تعارض بين المحركات”، “حركة متأخرة”، or “أُبطلت الفرضية”. Do not use commands such as “ادخل الآن”، “اشترِ”، “بع”، or time-to-pump predictions.
+  3. “ماذا نراقب تالياً؟”: non-actionable research note naming the next observable confirmation or invalidation condition, without personalized trading advice or an instruction to transact.
+- The price-history strip is strictly observational: discovery value/time, latest observed value/time and historical checkpoints. Do not show suggested entry bands, TP1/TP2/TP3, stop-loss levels, target arrows, profit percentages, or a forecast trajectory in Telegram cards.
+- Strategy contribution panel lists actual contributing strategy names and evidence snippets. Do not display unvalidated “95% strategy accuracy” bars or success probabilities. If historical performance is shown, it must include sample size, evaluation period, fees/slippage assumptions and uncertainty; otherwise omit percentages.
+- Market context panel may show BTC market direction, observed volume change, spread/data freshness and timeframe as descriptive telemetry, with timestamps and source labels.
+- The body remains visually consistent across event types. Use semantic labels and icons in addition to color; maintain Arabic RTL alignment and legible mobile typography.
+- Footer: “هذه معلومات تحليلية/تعليمية للمراقبة فقط، وليست توصية مالية أو ضماناً للنتائج.”
+- This layout is a visual/product contract. It does not claim that the Telegram renderer or production delivery has been changed until the corresponding implementation and tests are completed.
