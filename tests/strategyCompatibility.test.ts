@@ -415,4 +415,12 @@ describe('offline strategy compatibility analyzer', () => {
     expect(seen[0].manifestKeyId).toBe(observation.universeManifestKeyId);
   });
 
+
+  it('allows an empty fold schedule only when no fold labels are present', () => {
+    const result = analyzeStrategyCompatibility([row('no-fold-label', 'active', 'inactive', 1)], 'A', 'B', 1, []);
+    expect(result.eligibleObservations).toBe(1);
+    const labeled = { ...row('empty-fold-schedule', 'active', 'inactive', 1), foldId: 'fold-1' };
+    expect(() => analyzeStrategyCompatibility([labeled], 'A', 'B', 1, [])).toThrow('complete chronological fold schedule');
+  });
+
 });
