@@ -10,26 +10,27 @@ function row(
   b: 'active' | 'inactive' | 'invalid',
   outcome: number
 ): StrategyCompatibilityObservation {
+  const decisionAt = 1_700_000_000_000 + [...id].reduce((sum, char, index) => sum + char.charCodeAt(0) * (index + 1), 0);
   return {
     observationId: id,
-    symbol: `TEST${id}USDT`,
+    symbol: 'TESTUSDT',
     venue: 'BINANCE_SPOT',
     strategyLineage: {
       A: { version: '1.0.0', sourceCommit: 'abc123', ruleFingerprint: 'sha256-rule-a', evidenceFamily: 'momentum' },
       B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
     },
-    decisionAt: 1_700_000_000_000,
-    featureCutoffAt: 1_700_000_000_000,
+    decisionAt,
+    featureCutoffAt: decisionAt,
     primaryTimeframe: '5m',
-    outcomeStartAt: 1_700_000_000_001,
-    outcomeEndAt: 1_700_000_300_001,
+    outcomeStartAt: decisionAt + 1,
+    outcomeEndAt: decisionAt + 300_001,
     outcomeHorizonMs: 300_000,
     costModelId: 'fees-slip-v1',
     datasetId: 'dataset-test-v1',
     dataHash: 'sha256-test-fixture',
     universeSnapshotId: 'universe-test-v1',
-    universeSnapshotAsOfAt: 1_699_999_900_000,
-    universeMembers: [`TEST${id}USDT`],
+    universeSnapshotAsOfAt: decisionAt - 100_000,
+    universeMembers: ['TESTUSDT'],
     universeMembershipFingerprint: 'sha256-universe-test',
     signals: { A: a, B: b },
     netOutcomePct: outcome,
@@ -123,7 +124,7 @@ describe('offline strategy compatibility analyzer', () => {
   it('excludes rows whose feature cutoff is later than the decision timestamp', () => {
     const invalid = {
       ...row('1', 'active', 'inactive', 1),
-      featureCutoffAt: 1_700_000_000_001,
+      featureCutoffAt: row('future-cutoff', 'active', 'inactive', 1).decisionAt + 1,
     };
     const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
     expect(result.decision).toBe('BLOCKED');
@@ -147,7 +148,7 @@ describe('offline strategy compatibility analyzer', () => {
 
   it('rejects mixed venues in one comparison run', () => {
     const first = row('venue-1', 'active', 'inactive', 1);
-    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', venue: 'OTHER_SPOT' };
+    const second = { ...row('venue-2', 'inactive', 'active', 2), symbol: 'OTHERUSDT', universeMembers: ['TESTUSDT', 'OTHERUSDT'], venue: 'OTHER_SPOT' };
     expect(() => analyzeStrategyCompatibility([first, second], 'A', 'B', 1)).toThrow('share venue');
   });
 
@@ -156,6 +157,7 @@ describe('offline strategy compatibility analyzer', () => {
     const second = {
       ...row('lineage-2', 'inactive', 'active', 2),
       symbol: 'OTHERUSDT',
+      universeMembers: ['TESTUSDT', 'OTHERUSDT'],
       strategyLineage: {
         A: { version: '2.0.0', sourceCommit: 'new-commit', ruleFingerprint: 'changed-rules', evidenceFamily: 'momentum' },
         B: { version: '1.0.0', sourceCommit: 'def456', ruleFingerprint: 'sha256-rule-b', evidenceFamily: 'mean-reversion' },
@@ -177,8 +179,8 @@ describe('offline strategy compatibility analyzer', () => {
   it('rejects an outcome window that starts at the decision timestamp', () => {
     const invalid = {
       ...row('strict-forward', 'active', 'inactive', 1),
-      outcomeStartAt: 1_700_000_000_000,
-      outcomeEndAt: 1_700_000_300_000,
+      outcomeStartAt: row('strict-forward', 'active', 'inactive', 1).decisionAt,
+      outcomeEndAt: row('strict-forward', 'active', 'inactive', 1).decisionAt + 300_000,
     };
     const result = analyzeStrategyCompatibility([invalid], 'A', 'B', 1);
     expect(result.decision).toBe('BLOCKED');
