@@ -457,6 +457,30 @@ export const strategyRegistry: readonly StrategyRegistryRecord[] = [
       fld('entry','الدخول','Entry','إعدادات اختيار وليست استراتيجيات دخول مستقلة.','Selection modes, not independent entry strategies.','src/engine/types.ts','PaperAutoStrategyMode',1337),
     ],
   },
+  {
+    id: 'preExplosionMtfRoleMatrix', strategyIds: [],
+    nameAr: 'مصفوفة أدوار الأطر في رادار ما قبل الانفجار', nameEn: 'Pre-Explosion MTF Role Matrix',
+    kind: 'helper_tool', documentationStatus: 'partial', defaultEnabled: null,
+    backtestStatus: 'not_applicable', timeframesAr: 'يشتق إطار التوقيت والزخم والماكرو من الإطار الأساسي.',
+    timeframesEn: 'Derives timing, momentum and macro timeframes from the primary timeframe.',
+    evidence: [ev(P,'evaluateMtfRoleMatrix',65),ev(P,'evaluatePreExplosionEngine',599)],
+    fields: [
+      fld('logic','المنطق','Logic','يحدد أدوار الأطر الزمنية الثلاثة ويقيس انحيازها الصاعد/الهابط والتعارض بينها.','Assigns timing/momentum/macro timeframe roles and measures directional bias and conflicts.',P,'evaluateMtfRoleMatrix',65),
+      fld('entry','الدخول','Entry','فلتر توافق ضمن المحرك المركب؛ لا يولد دخولاً مستقلاً.','Alignment filter inside the composite engine; no independent entry.',P,'evaluateMtfRoleMatrix',65),
+    ],
+  },
+  {
+    id: 'unifiedScoring', strategyIds: [],
+    nameAr: 'التقييم الموحد متعدد المحركات', nameEn: 'Unified Multi-Engine Scoring',
+    kind: 'composite_engine', documentationStatus: 'partial', defaultEnabled: null,
+    backtestStatus: 'not_applicable', timeframesAr: 'يعتمد على أطر المحركات الداخلة في النتيجة.',
+    timeframesEn: 'Inherits the timeframes of the contributing engines.',
+    evidence: [ev('src/engine/scoring.ts','computeUnifiedScore',55),ev('src/engine/scoring.ts','computeSignalReliability',391),ev('server/scannerRunner.ts','computeUnifiedScore',1452)],
+    fields: [
+      fld('logic','المنطق','Logic','يجمع درجات المحركات مع سياق المؤشرات والعقوبات لإنتاج درجة موحدة ودرجة موثوقية؛ ليس استراتيجية دخول مستقلة.','Aggregates engine scores, indicator context and penalties into unified/reliability scores; not an independent entry strategy.','src/engine/scoring.ts','computeUnifiedScore',55),
+      fld('entry','الدخول','Entry','طبقة ترتيب وتقييم متعددة المحركات؛ لا تنشئ دخولاً مستقلاً.','Multi-engine scoring/ranking layer; no independent entry.', 'src/engine/scoring.ts','computeUnifiedScore',55),
+    ],
+  },
 ];
 
 export const researchCandidates: readonly StrategyRegistryRecord[] = [];
