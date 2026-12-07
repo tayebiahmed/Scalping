@@ -58,8 +58,8 @@ If a regime label is supplied, it must include an observation timestamp no later
 When observations carry fold labels, the analyzer now requires the complete fold schedule, validates unique IDs and indices, chronological bounds, and a gap of at least the preceding fold's embargo plus the next fold's purge. Each decision must fall inside its declared fold and its forward outcome must end before that fold closes. The caller must supply the full schedule; a partial schedule cannot prove global chronology.
 
 The new evaluation contract validators enforce distinct discriminated result types:
-- Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return.
-- Portfolio combination results carry distinct component run IDs, allocation/rebalance policy IDs, cost model, and a strictly chronological positive equity curve.
+- Native strategy results carry strategy lineage and per-trade entry/exit timestamps with gross return, fees, slippage, and net return; the validator reconciles net return to gross return less both cost components.
+- Portfolio combination results carry distinct component run IDs, allocation/rebalance policy IDs, cost model, and a strictly chronological positive equity curve; headline net return and maximum drawdown must reconcile to that curve.
 
 These are contract guards, not backtest engines. They intentionally do not calculate or assert profitability.
 
