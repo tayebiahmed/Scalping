@@ -1,0 +1,209 @@
+# Phase 2 — Individual Strategy Source Audit (Pass 1)
+
+> Source audit against main commit `813da1541bedf8b8fd996d6a8bb71ef5b0c3ba31`. Eight implemented entry evaluators and the separate Pre-Explosion composite are reviewed. This is not a performance certification. No strategy rules, scanner settings, paper ledger, or execution behavior are changed.
+
+## 1. Method and evidence labels
+
+Each evaluator is reviewed as an independent hypothesis: exact rules, outputs, market assumptions, dependencies, overlap, tests, data requirements and unresolved questions.
+
+- **SOURCE-VERIFIED:** confirmed in current source.
+- **TEST-COVERED:** repository test exercises code behavior; not proof of market performance.
+- **RESEARCH-BLOCKED:** required causal alignment, data, or experiment controls are not demonstrated.
+- **NOT ESTABLISHED:** no defensible performance conclusion exists.
+
+A score is a rule-point total, not a probability. An evaluator phase is not an order instruction. This phase is historical/paper research only.
+
+## 2. Cross-cutting findings
+
+### 2.1 Closed-candle handling
+
+The scanner obtains candles through `binanceService.getClosedKlines`, which filters future close times and conservatively drops the newest row if all returned rows appear closed. Generic backtests independently call `filterClosedCandles(candles, asOfMs)`. Evaluators trust supplied candles/snapshots; the upstream service and every caller are part of the causal contract. Add service-level tests for exact close-time boundaries, cache behavior and final-row policy.
+
+### 2.2 Generic backtest is not each evaluator's native trade system
+
+`runBacktest` calculates signals using bars through index `i`, enters at the next bar open, then applies the configured generic holding horizon and optional generic stop/target/ATR exits. It does not reproduce a unique native exit policy for the seven point/phase evaluators. Label these results **signal evaluation under a common exit protocol**, not native strategy P&L. Trend Pullback has a separate backtest and must be assessed independently.
+
+### 2.3 Advanced Early Detection MTF mismatch
+
+The generic backtest calls `evaluateEarlyDetection(slice, timeframe, ind, timeframe, ind)`: confirmation timeframe and snapshot are identical to the primary timeframe. This does not test the live scanner's higher-timeframe confirmation. MTF contribution is **RESEARCH-BLOCKED** until the backtest accepts higher-timeframe bars/snapshots with verified close-time availability.
+
+### 2.4 Shared indicator definitions
+
+- `calculateVwapSeries(candles, 24)` is rolling 24-bar VWAP, not session-reset VWAP.
+- Support, resistance and prior-high references in `calcIndicators` use `priorCandles = candles.slice(0, -1)`; the current evaluation bar is excluded from these lookbacks.
+- `volumeRatio20` compares current-bar volume with the average of prior bars.
+- Bollinger width percentile is a trailing rank-like feature, not a calibrated probability.
+- EMA200 is unavailable before 200 bars. Some evaluators are permissive when unavailable; others award no points.
+
+### 2.5 Comparability contract
+
+Comparisons require identical point-in-time universe, dataset hash, symbol/timeframe/range, warmup, entry timing, exit policy, fees, spread, slippage and folds. Record all attempts. Do not substitute current ticker data, live scanner output, or paper-ledger outcomes for historical evidence.
+
+## 3. Individual evaluator studies
+
+### 3.1 Scalping Explosion
+
+**Hypothesis:** bullish impulse/volume expansion/local breakout.
+
+**Exact score (100):** relative volume20 >=1.8x (25); bullish body >=0.85 ATR and upper-wick ratio <=0.38 (20); close above prior-15-bar micro-resistance or upper Bollinger (20); EMA9>EMA21, EMA9 slope >0.03%, close>rolling VWAP (15); positive MACD histogram improving >5% versus previous, RSI 52–78 (10); converging structure or previous high <= micro-resistance (10).
+
+Deductions: RSI>79 (-12); upper-wick ratio>0.45 (-15). Impulse>2.8 ATR and volume<1.2x are warnings only. Phase precedence: exhaustion, exploding-now, ignition-starting, consolidating.
+
+**Strength:** multi-input ignition hypothesis with ATR-normalized candle size and local breakout.
+
+**Risks:** correlated evidence can inflate score; volume+breakout may be late; MACD percentage comparison is sign/near-zero sensitive; extreme impulse is warning-only; no explicit empty-array guard.
+
+**Tests:** scanner test exercises a sharp volume/ATR breakout. Add boundary tests for all thresholds, phase precedence, negative/near-zero prior MACD histogram, insufficient history, and incremental value versus Momentum/Breakout.
+
+**Verdict:** retain as an independent implemented hypothesis; profitability NOT ESTABLISHED.
+
+### 3.2 Advanced Early Detection
+
+**Hypothesis:** volatility compression and volume accumulation evolve into momentum near resistance, contextualized by a higher timeframe.
+
+**Exact score (100):** BB width percentile<=30 (20); volume accumulation or volume20>=1.2x and volume50>=1.15x (20); MACD histogram rising, RSI 46–68, EMA9 slope positive (20); converging structure or near resistance without close above (15); higher-timeframe bullish bias or EMA9>=EMA21 and RSI>=48 (15); clean close above resistance by 0.1% or near resistance without failure (10).
+
+Deductions: MTF conflict -15; failed/low-volume breakout -20; high volatility (BB percentile>=90 or ATR%>=4.5) -15. Classification prioritizes failed breakout, high-volatility risk, confirmed breakout, near breakout, building momentum, early watch.
+
+**Strength:** separates preparation, approach, confirmation and failure.
+
+**Risks:** compression is direction-neutral; MTF alignment is permissive; one score mixes pre- and post-breakout evidence; failure logic relies on a short candle window; volume/momentum inputs overlap.
+
+**Critical blocker:** generic backtest uses the same timeframe for primary and confirmation; it does not validate the higher-timeframe contribution.
+
+**Tests:** scanner tests cover confirmed/failed states. Add true MTF historical alignment, timestamp tests, precedence boundaries and per-phase outcome reporting.
+
+**Verdict:** retain independently; MTF edge NOT ESTABLISHED.
+
+### 3.3 Explosion / Oversold Rebound
+
+**Hypothesis:** oversold state plus lower Bollinger interaction, improving momentum, reversal candle and support may precede a short rebound.
+
+**Exact score (100):** RSI below configured threshold (25); close<=lower Bollinger or low touches it (20); Stoch RSI<15 (10); volume20>=configured threshold (15); MACD improving (10); bull candle/hammer/engulfing (10); near support (10). Generic backtest defaults RSI threshold 20 and relative volume 1.5x unless overridden; do not assume these match every scanner configuration.
+
+Bearish trend, missing reversal candle and volume<average are informational warnings only; they do not deduct points. Phase: rebound watch at >=70 with reversal candle; oversold watch >=50; otherwise weak.
+
+**Risks:** oversold can persist in a strong downtrend; warnings do not reduce score; lower-band touch may be intrabar; scanner/backtest configuration drift is possible.
+
+**Tests:** scanner test covers oversold hammer with volume. Add config-parity tests, touch-vs-close distinction, regime splits and forward-return distribution.
+
+**Verdict:** retain as a distinct mean-reversion hypothesis; performance NOT ESTABLISHED.
+
+### 3.4 Pre-Breakout
+
+**Hypothesis:** compression and bullish positioning may precede a breakout; it is a setup detector, not directional confirmation.
+
+**Exact score (100):** BB width<0.88x average or percentile<=35 (25); upper-half price within 1.6% of upper band and below it (15); price in upper half (5); EMA9/21 gap<=1.2% (15); EMA9>=EMA21x0.998 (5); RSI 45–62 (10); MACD histogram rising (10); volume20>=1.15x or accumulation (10); ATR% 0.12–3.2 (5).
+
+State order: failed breakout; confirmed breakout (close>resistance x1.001, volume>=1.35x, near/above upper band); near breakout; compression with momentum; compression only.
+
+**Risks:** compression has no direction; score mixes setup and confirmation; fixed ATR bounds may not transfer across pairs/timeframes; weak-volume and non-compression are warnings; overlap with Early Detection is high.
+
+**Tests:** add phase-specific outcomes, resistance sensitivity, false-breakdown as well as false-breakout measures, and closed-bar causal tests.
+
+**Verdict:** retain as a pre-breakout setup hypothesis; direction and profitability NOT ESTABLISHED.
+
+### 3.5 Momentum
+
+**Hypothesis:** bullish trend/momentum continuation.
+
+**Exact score (100):** EMA9>EMA21>EMA50 and EMA50>EMA200 when valid (20); RSI 52–74 (15); MACD line>signal and histogram>0 (15); volume20>=1.4x (20); close>rolling VWAP (15); close>prior-50-bar high x0.998 (15).
+
+Warnings: RSI>76, one-bar return>6.5%, or close>upper Bollinger x1.035; ATR%>4.5 adds warning. Warnings do not deduct points. Overextended classification precedes healthy momentum at score>=55; healthy>=70; building>=45.
+
+**Risks:** 0.998 allows a close slightly below prior high; unavailable EMA200 removes the final trend constraint; overextension does not lower score; 6.5% is not volatility-normalized; evaluator has no exit management.
+
+**Tests:** add EMA200-present/absent, prior-high boundary, overextension precedence and volatility-regime tests.
+
+**Verdict:** retain as continuation hypothesis; separate it from breakout and impulse in comparisons.
+
+### 3.6 Scalping
+
+**Hypothesis:** general short-horizon market-alignment score, not a complete entry/exit system.
+
+**Exact score (100):** EMA9>EMA21 (20); close>rolling VWAP (15); RSI 45–68 (15); volume20>=1.3x (20); MACD line>signal (10); valid EMA200 and close>EMA200 (10); ATR% 0.08–1.5 (10). Ready>=70, watch>=45, else inactive. ATR outside range removes its points and adds a warning.
+
+**Risks:** no precise price trigger, stop, target or exit; correlated EMA/MACD/VWAP signals; fixed ATR band; EMA200 availability affects score.
+
+**Tests:** general output is exercised. Still required: incremental value versus a simple EMA/VWAP baseline, boundary tests, and a separately specified paper-only entry/exit contract before treating it as a complete trading system.
+
+**Verdict:** treat as an alignment score/filter pending a complete independent trigger and exit hypothesis; preserve current catalog identity.
+
+### 3.7 Breakout
+
+**Hypothesis:** resistance crossing supported by volume, volatility expansion, momentum and trend.
+
+**Exact score (100):** close>resistance (30); volume20>=1.4x (20); BB width>1.05x average (15); MACD improving and line>signal (15); close>EMA50 and, if valid, EMA50>=0.99x EMA200 (10); close above resistance with no false-break heuristic (10).
+
+False-break warnings: intrabar high above resistance but close<=resistance; close above with volume<1.25x; upper-wick ratio>0.45. Generic backtest requires `breakout_confirmed` by default.
+
+**Risks:** no acceptance margin or retest; warning threshold 1.25x differs from score threshold 1.4x; volume/BB/MACD may measure the same impulse; evaluator relies on caller-supplied lastClose/lastHigh; not formal Donchian 20/55 Turtle logic.
+
+**Tests:** add marginal-vs-buffered close, retest as separately versioned variant, post-break failure horizon and regime breakdown.
+
+**Verdict:** retain as resistance-breakout hypothesis; “confirmed” means coded conditions met, not guaranteed continuation.
+
+### 3.8 Trend Pullback Scalper
+
+**Hypothesis:** 15m bullish trend + 5m low-volume pullback + 5m bullish confirmation.
+
+**Rules:** >=200 closed 15m bars and >=30 closed 5m bars; optional spread<0.05%; EMA50>EMA200 on 15m, positive EMA50 slope and close>rolling VWAP; BTC risk-off/large hourly-drop guard; one of prior two 5m bars touches EMA21 within ±0.15%, RSI 38–52, and volume below its preceding 20-bar average; latest 5m bar closes above previous high, is bullish, volume>=1.4x preceding 20-bar average and upper wick<35%.
+
+**Risk/exit specification:** swing-low anchor with 0.05% buffer; stop distance at least 1.2x ATR and capped at 0.7% for 1% target or 1.0% for 2% target; net R:R>=1.2 after configured fees; 45-minute time stop and optional profit ladder; vetoes include recent loss, ask wall, Anti-Chop, OrderFlowTrap and target feasibility.
+
+**Strength:** most complete native entry/exit path; isolated tests cover trend, pullback, confirmation, vetoes, R:R, resampling and activation gates.
+
+**Audit blockers:**
+1. 70/30 split labels by signal index `i`; a pre-split trade may exit after the split and still count as IS. Purge/embargo boundary-crossing trades.
+2. Portfolio aggregator sorts symbols' trades by exit time and compounds each sequentially. It does not allocate capital across simultaneous positions; aggregate portfolio return/drawdown are not valid portfolio-capital metrics.
+3. Evaluator R:R uses confirmation close and fees but omits backtest slippage; next-open fill may differ.
+4. 15m resampling accepts buckets with >=3 rows; require exactly three unique, contiguous, aligned 5m bars.
+5. Historical BTC/order-book/veto inputs are not all available equivalently; report which guards were supplied.
+6. Checked-in 90-day report lacks immutable dataset hash and complete run manifest.
+
+**Recorded report:** 90 days, 25 pairs. Target 1%: OOS 75 trades, 20% win rate, avg win +0.46%, avg loss -0.546%, expectancy -0.345%, PF 0.21, max DD 22.91%; activation BLOCKED. Target 2%: OOS expectancy -0.337%, PF 0.31, max DD 45.25%; BLOCKED. Applies only to that recorded configuration/window.
+
+**Verdict:** retain separately, but block further validation until split, portfolio accounting, slippage parity, resampling integrity and dataset manifest are corrected.
+
+## 4. Pre-Explosion Radar — separate composite study
+
+Pre-Explosion is one composite engine, not a ninth independent entry evaluator or seven independent strategies. Current weights: Accumulation 20, Squeeze 15, Order Flow 20, Structure 15, Momentum 10, MTF 10, Liquidity 10. The leave-one-pillar-out harness is not empirical evidence until run on immutable, provenance-qualified history. CVD provenance must distinguish exchange-measured, OHLCV-estimated and mixed inputs; a proxy is not measured tape.
+
+## 5. Test coverage and remaining gaps
+
+| Area | Existing evidence | Required next step |
+|---|---|---|
+| Shared indicators | RSI/EMA/MACD/Bollinger/ATR/VWAP test | boundary, warmup, session-VWAP distinction, missing data |
+| Eight evaluators | scanner tests exercise the main evaluators | table-driven exact threshold and phase-precedence tests for each |
+| Closed candles | scanner uses `getClosedKlines`; backtest filters by `asOfMs` | service tests for close-time boundary, cache and final-row policy |
+| Generic backtest | zero-lookahead, next-open entry, conservative SL/TP tie-break, phase gates, lookback/warmup | true MTF support; label common exits as signal protocol |
+| Trend Pullback | isolated evaluator/backtest tests | purge boundary-crossing trades, concurrent capital model, slippage-aware R:R, exact bucket integrity |
+| Reproducibility | manifest specification exists | immutable dataset, raw/normalized hashes, point-in-time universe, per-run manifest |
+| Comparisons | experiment and ablation protocol docs | common protocol, trial registry, overlap/error correlation, uncertainty |
+
+## 6. Phase 2 issue register
+
+- **P0 — Trend Pullback split boundary:** purge trades crossing IS/OOS and add deterministic regression tests.
+- **P0 — Trend Pullback portfolio accounting:** add concurrent exposure/capital allocation or stop calling sequential compounding a portfolio return/drawdown.
+- **P0 — Early Detection MTF backtest:** supply higher-timeframe bars only after their close timestamp; otherwise mark MTF contribution untested.
+- **P1 — Trend Pullback resampling:** require exactly three unique contiguous 5m bars per 15m bucket; test gaps and duplicates.
+- **P1 — Trend Pullback cost parity:** include slippage in R:R eligibility or label pre-fill R:R separately from realized R:R.
+- **P1 — Closed-kline service tests:** lock down final-bar and cache policy.
+- **P1 — Evaluator boundary tests:** score thresholds, phase precedence, warnings and short/invalid input.
+- **P2 — Comparative experiments:** after P0/P1 and data readiness, run each evaluator under common signal and separate native-exit protocols.
+
+## 7. Current phase decision
+
+- Eight individual source reviews: **SOURCE-VERIFIED**.
+- Performance for seven generic evaluators: **NOT ESTABLISHED** under native strategy exits.
+- Trend Pullback tested specification: **BLOCKED** by its own recorded activation gates.
+- Advanced Early Detection MTF contribution: **RESEARCH-BLOCKED** in current generic backtest.
+- Trend Pullback portfolio risk metrics: **RESEARCH-BLOCKED** pending concurrent allocation and split correction.
+- Pre-Explosion ablation: **RESEARCH-BLOCKED** pending immutable, provenance-qualified history.
+- No strategy is combined, promoted, or connected to live execution.
+
+## 8. Reviewed source files
+
+`src/engine/strategies.ts`; `src/engine/strategies/trendPullbackScalper.ts`; `src/engine/indicators.ts`; `src/engine/backtest.ts`; `server/scannerRunner.ts`; `server/binanceService.ts`; `src/engine/strategyCatalog.ts`; `tests/scanner.test.ts`; `tests/trendPullbackScalper.test.ts`; `tests/causalBacktestGates.test.ts`; `tests/backtestAccuracy.test.ts`; `reports/trend-pullback-backtest-report.md`; studies 17 and 23.
+
+This is the first source-audit pass of Phase 2. The issue register is the next implementation queue; the library remains open and each strategy retains its own identity and lineage.

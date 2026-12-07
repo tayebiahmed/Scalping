@@ -63,16 +63,21 @@ Each strategy is reviewed independently before any combination is considered.
 - [Phase 2 controlled experiment queue](./22-phase-two-experiment-queue.md)
 - [Reproducible experiment run manifest](./23-reproducible-experiment-run-manifest.md)
 
+## Phase 1 inventory closure
+
+- [Phase 1 — full inventory closure audit](./24-phase-one-inventory-closure-audit.md)
+- [Canonical source catalog](../../src/engine/strategyCatalog.ts)
+
+## Phase 2 — individual strategy study
+
+- [Phase 2 — individual strategy source audit and issue register](./25-phase-two-individual-strategy-source-audit.md)
+- [Global validation and experiment standard](./17-global-validation-and-experiment-standard.md)
+- [Reproducible experiment run manifest](./23-reproducible-experiment-run-manifest.md)
+
 ## Governance
 
-- The [canonical source catalog](../../src/engine/strategyCatalog.ts) is the machine-readable inventory; this README is the human navigation index.
-- This audit is a dated snapshot. New candidates remain welcome and must be appended with source, type and lineage.
-- Do not combine candidates during individual review or count support components as independent entries.
-
-## Governance
-
-- The strategy library remains open; new strategies, variants, indicators, and research models may be added at any time.
-- Preserve original strategy records and lineage. Do not delete a candidate merely because it overlaps another.
-- Do not combine strategies during individual review.
-- Do not infer independent confirmation from multiple indicators that measure the same underlying price/volume event.
+- The library remains open; add strategies, variants, indicators and research models with source, type and lineage.
+- Preserve original records; do not delete candidates merely because they overlap.
+- Do not combine candidates during individual review.
+- Do not infer independent confirmation from multiple indicators measuring the same underlying price/volume event.
 - Do not change scanner behavior or enable execution as part of research documentation.
