@@ -35,6 +35,7 @@ import {
   HistoricalPerformanceTab,
 } from './PerformanceAndHealthTabs.tsx';
 import { StrategyCatalogTab } from './StrategyCatalogTab.tsx';
+import { StrategyCompatibilityLabTab } from './StrategyCompatibilityLabTab.tsx';
 import { AlertsCenterTab, SignalTimelineTab } from './TimelineAndAlertsTabs.tsx';
 import { getCenterThemeClasses, type CenterTheme } from './themeTokens.ts';
 
@@ -42,6 +43,7 @@ type WorkspaceTabId =
   | 'overview'
   | 'radar'
   | 'catalog'
+  | 'compatibility'
   | 'analysis'
   | 'timeline'
   | 'performance'
@@ -135,6 +137,7 @@ export const StrategyIntelligenceCenterView: React.FC<{
     { id: 'overview', labelAr: 'النظرة العامة', labelEn: 'Overview', icon: LayoutDashboard },
     { id: 'radar', labelAr: 'رادار الفرص المبكرة', labelEn: 'Early Radar', icon: Activity },
     { id: 'catalog', labelAr: 'دليل الاستراتيجيات', labelEn: 'Strategy Catalog', icon: BookOpenCheck },
+    { id: 'compatibility', labelAr: 'مختبر توافق الاستراتيجيات', labelEn: 'Compatibility Lab', icon: Layers },
     { id: 'analysis', labelAr: 'تحليل الفرصة', labelEn: 'Opportunity Analysis', icon: Eye },
     { id: 'timeline', labelAr: 'الخط الزمني والتدقيق', labelEn: 'Signal Timeline', icon: GitCommitHorizontal },
     { id: 'performance', labelAr: 'الأداء التاريخي', labelEn: 'Historical Performance', icon: BarChart3 },
@@ -408,6 +411,10 @@ export const StrategyIntelligenceCenterView: React.FC<{
               theme={theme}
               catalog={snapshot.strategyCatalog}
             />
+          )}
+
+          {activeTab === 'compatibility' && (
+            <StrategyCompatibilityLabTab lang={lang} theme={theme} />
           )}
 
           {activeTab === 'timeline' && (
