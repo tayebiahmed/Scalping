@@ -55,7 +55,7 @@ export interface CompatibilityCohortStats {
   hitRatePct: number | null;
   hitRateWilson95Pct: { lower: number; upper: number } | null;
   independentSymbolClusters: number;
-  clusterBootstrapMean95Pct: { lower: number; upper: number } | null;
+  clusterBootstrapEqualSymbolMean95Pct: { lower: number; upper: number } | null;
   meanNetOutcomePct: number | null;
   medianNetOutcomePct: number | null;
 }
@@ -117,7 +117,7 @@ const EMPTY_STATS: CompatibilityCohortStats = {
   hitRatePct: null,
   hitRateWilson95Pct: null,
   independentSymbolClusters: 0,
-  clusterBootstrapMean95Pct: null,
+  clusterBootstrapEqualSymbolMean95Pct: null,
   meanNetOutcomePct: null,
   medianNetOutcomePct: null,
 };
@@ -160,7 +160,7 @@ function summarize(values: number[], symbols: string[] = []): CompatibilityCohor
     hitRatePct: Number(((wins / values.length) * 100).toFixed(4)),
     hitRateWilson95Pct: wilsonInterval(wins, values.length),
     independentSymbolClusters: new Set(symbols).size,
-    clusterBootstrapMean95Pct: symbols.length === values.length
+    clusterBootstrapEqualSymbolMean95Pct: symbols.length === values.length
       ? clusterBootstrapMeanInterval(values.map((value, index) => ({ clusterId: symbols[index], value })))
       : null,
     meanNetOutcomePct: Number(
