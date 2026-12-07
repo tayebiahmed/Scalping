@@ -298,3 +298,28 @@ The individual source-study pass is complete for the eight implemented entry eva
 - a prioritized remaining-data and experiment queue.
 
 **Important boundary:** Phase 2 closes the individual study and source-verification work. It does not certify profitability, optimize parameters, or replace historical OOS experiments. The repository contains no immutable historical OHLCV archive and complete run artifacts for a valid cross-strategy comparison. Until those exist, performance remains **NOT ESTABLISHED**. The next phase may design composites from the independently studied components, but empirical promotion remains blocked until the data and validation prerequisites are satisfied.
+
+
+## 11. Research-candidate reconciliation — 2026-12-07
+
+A programmatic reconciliation was performed against `src/engine/strategyCatalog.ts`:
+- Canonical research candidates in the catalog: **64**.
+- Batch 1 study records: **32**.
+- Batch 2 study records: **32**.
+- Unique candidate IDs found across the two deep-dive documents: **64**.
+- Catalog candidate IDs missing from the deep-dive documents: **0**.
+
+This verifies inventory/document coverage, not that every candidate has a verified canonical implementation or historical performance result. Many records are research families, filters, statistical models, or data-source ideas rather than standalone entry strategies. The batch studies preserve that distinction and list the additional data and specification work required.
+
+**Momentum Confirmation / PR #70:**
+- PR #70 remains open and unmerged.
+- Its pull-request validation workflow completed successfully.
+- The branch describes the evaluator as research-only and not wired to the production scanner, Telegram alerts, paper portfolio, or order execution.
+- It remains a candidate, not a main-branch implementation, and has no established historical or out-of-sample performance.
+
+**Phase 2 completion boundary:**
+- Eight implemented entry evaluators and the separate Pre-Explosion composite have individual source studies.
+- All 64 research-candidate IDs have individual deep-dive entries and a reconciled catalog mapping.
+- Source verification, candidate classification and test planning are complete.
+- Profitability, OOS robustness, and the value of future combinations remain unestablished until immutable historical datasets and reproducible run manifests are available.
+- No strategy has been combined, promoted, or enabled for live-money execution as part of this phase.
