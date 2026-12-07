@@ -3,7 +3,12 @@ import { GoogleGenAI } from '@google/genai';
 import { createAuthMiddlewares } from './authMiddleware.ts';
 import { platformStore, type PlatformStore } from './platformStore.ts';
 
-const MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+// Gemini 2.5 Flash was retired on 2026-12-01. Migrate both the default
+// and an explicitly configured legacy value to the supported Flash-Lite model.
+const configuredModel = process.env.GEMINI_MODEL?.trim();
+const MODEL = !configuredModel || configuredModel === 'gemini-2.5-flash'
+  ? 'gemini-3.5-flash-lite'
+  : configuredModel;
 const TEST_COOLDOWN_MS = 30_000;
 const lastTestByIp = new Map<string, number>();
 
