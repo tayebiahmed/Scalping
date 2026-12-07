@@ -5,6 +5,7 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  MessageSquareText,
   Pause,
   Play,
   Plus,
