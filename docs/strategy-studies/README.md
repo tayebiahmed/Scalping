@@ -59,6 +59,7 @@ Each strategy is reviewed independently before any combination is considered.
 
 - [Phase 3 — Strategy Compatibility Lab blueprint](./26-phase-three-compatibility-lab-blueprint.md)
 - [Upstream signed historical dataset producer contract](./27-upstream-signed-dataset-producer-contract.md)
+- [Binance Public Data source assessment](./28-binance-public-data-source-assessment.md)
 
 ## Research standards and experiment queue
 
