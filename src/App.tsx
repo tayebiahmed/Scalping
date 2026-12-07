@@ -2117,6 +2117,7 @@ export default function App() {
           trackedSignals={outcomes}
           signalStats={outcomeStats}
           paper={{ openPositions: paperStats.openPositionsCount, closedTrades: paperStats.closedTradesCount, totalPnlUsd: paperStats.totalPnlUsd, winRatePct: paperStats.winRatePct, profitFactor: paperStats.profitFactor }}
+          paperPositions={paperPortfolio.positions.filter((position) => position.executionMode === 'paper')}
           onNavigate={navigatePath}
           onLogout={handleLogout}
         />
