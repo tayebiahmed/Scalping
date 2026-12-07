@@ -506,25 +506,24 @@ function findSwingIndices(
   const end = values.length - 1;
   const pivots: number[] = [];
 
-  for (let i = start; i <= end - 1; i++) {
-    let isPivot = true;
-    for (let offset = 1; offset <= leftRight; offset++) {
+  // A pivot is not knowable until every right-side confirmation bar exists.
+  for (let i = start; i <= end - leftRight; i++) {
+    let isPivot = Number.isFinite(values[i]);
+    for (let offset = 1; offset <= leftRight && isPivot; offset++) {
       const lIdx = i - offset;
-      const rIdx = Math.min(end, i + offset);
-      if (lIdx < 0) {
+      const rIdx = i + offset;
+      if (lIdx < 0 || !Number.isFinite(values[lIdx]) || !Number.isFinite(values[rIdx])) {
         isPivot = false;
         break;
       }
       if (kind === 'low') {
-        if (values[i] > values[lIdx] || (i + offset <= end && values[i] > values[rIdx])) {
+        if (values[i] > values[lIdx] || values[i] > values[rIdx]) {
           isPivot = false;
           break;
         }
-      } else {
-        if (values[i] < values[lIdx] || (i + offset <= end && values[i] < values[rIdx])) {
-          isPivot = false;
-          break;
-        }
+      } else if (values[i] < values[lIdx] || values[i] < values[rIdx]) {
+        isPivot = false;
+        break;
       }
     }
     if (isPivot) pivots.push(i);
@@ -598,9 +597,10 @@ function evaluateOscillatorDivergence(
 export function calculateMomentumDivergences(
   candles: Candle[],
   rsiArrInput?: number[],
-  macdArrInput?: MacdResult[]
+  macdArrInput?: MacdResult[],
+  nowMs = Date.now()
 ): MomentumDivergenceDetail {
-  const closed = filterClosedCandles(candles, Number.MAX_SAFE_INTEGER);
+  const closed = filterClosedCandles(candles, nowMs);
   if (closed.length < 28) {
     return {
       rsiDivergence: 'none',
@@ -617,8 +617,27 @@ export function calculateMomentumDivergences(
   const closes = closed.map((c) => c.c);
   const lows = closed.map((c) => c.l);
   const highs = closed.map((c) => c.h);
-  const rsiArr = rsiArrInput ?? rsiSeries(closes, 14);
-  const macdArr = macdArrInput ?? calculateMacdSeries(closes);
+  // Preserve indicator alignment when the caller supplied arrays for the original
+  // candle list and the last (still-open) candle is removed from the analysis.
+  const closedSet = new Set(closed);
+  const closedIndexes = candles.reduce<number[]>((indexes, candle, index) => {
+    if (closedSet.has(candle)) indexes.push(index);
+    return indexes;
+  }, []);
+  const alignedRsi =
+    rsiArrInput?.length === candles.length
+      ? closedIndexes.map((index) => rsiArrInput[index])
+      : rsiArrInput?.length === closed.length
+        ? rsiArrInput
+        : undefined;
+  const alignedMacd =
+    macdArrInput?.length === candles.length
+      ? closedIndexes.map((index) => macdArrInput[index])
+      : macdArrInput?.length === closed.length
+        ? macdArrInput
+        : undefined;
+  const rsiArr = alignedRsi ?? rsiSeries(closes, 14);
+  const macdArr = alignedMacd ?? calculateMacdSeries(closes);
   const macdHist = macdArr.map((m) => m.histogram);
 
   const rsiDivergence = evaluateOscillatorDivergence(lows, highs, closes, rsiArr);
