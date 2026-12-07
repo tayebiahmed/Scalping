@@ -1940,7 +1940,6 @@ export default function App() {
           onLogout={handleLogout}
           scanner={{ symbols: results.length, lastUpdatedAt: results.reduce((max, item) => Math.max(max, item.updatedAt || 0), 0) || null, btcLabel: btcRegime ? (lang === 'ar' ? btcRegime.labelAr : btcRegime.labelEn) : '—' }}
           signals={{ total: outcomeStats.totalTracked, active: outcomeStats.activeCount, resolved: outcomeStats.resolvedCount, winRatePct: outcomeStats.overallWinRatePct }}
-          paper={{ openPositions: paperStats.openPositionsCount, closedTrades: paperStats.closedTradesCount, totalPnlUsd: paperStats.totalPnlUsd, winRatePct: paperStats.winRatePct, profitFactor: paperStats.profitFactor }}
           automation={{ enabled: Boolean(autoPaperTradingStatus?.enabled), hasError: Boolean(autoPaperTradingStatus?.lastError) }}
           integration={{ configured: Boolean(binanceSpotStatus?.configured), testnet: Boolean(binanceSpotStatus?.testnet), hasError: Boolean(binanceSpotStatus?.error) }}
           alertsCount={alerts.length}
