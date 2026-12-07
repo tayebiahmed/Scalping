@@ -1,6 +1,6 @@
 # Safe ZIP Extraction and Immutable Historical Dataset Persistence v1
 
-Status: implementation added; runtime verification is pending CI and a controlled public archive import.
+Status: implementation merged; TypeScript, test suite and production build passed in CI. A controlled public archive import and PostgreSQL persistence check remain pending.
 
 ## Scope
 Connects the Binance Spot monthly archive acquirer (PR #115) to the checksum-verifying CSV importer (PR #114), then persists the original archive and normalized candles in PostgreSQL. Research-data workflow only. Supports 3m, 5m and 15m, one symbol and one month per request.
