@@ -71,3 +71,27 @@ Status: approved project specification. Documentation only; implementation and d
 - If free quotas are exhausted, the request stops or offers the configured free fallback; no paid provider is called.
 - Daily report and Telegram digest do not generate autonomous provider calls; Telegram sends only after a user-triggered report and explicit opt-in.
 - Tests cover authorization, no-background-call enforcement, idempotency, caching, quota exhaustion, free fallback, bounded retries, schema validation and no-paid-fallback behavior.
+
+
+## Telegram visual presentation contract
+- Telegram messages use one compact, mobile-first Arabic card format with a consistent ScalpingDZ identity, RTL layout, clear section hierarchy and restrained status colors.
+- The header shows the asset symbol, market/venue, timeframe, report timestamp and data freshness. Never label delayed or cached data as live.
+- The summary area shows an evidence grade (A/B/C/REJECT), not a probability of profit. Explain that the grade measures evidence quality/completeness only.
+- The guidance line is descriptive and non-personalized: examples include “مراقبة بحثية”، “الأدلة غير مكتملة”، “تعارض بين المحركات”، “الحركة متأخرة”، and “البيانات قديمة”. Do not use “ادخل”، “اشترِ”، “بع”، “انتظر للدخول”، or time-to-pump claims.
+- Show supporting and contradicting engine evidence separately, including how many independent sources contributed and which sources are missing. Do not count duplicate strategies or correlated signals as independent confirmation.
+- Show the observed current/reference price and its timestamp only as market context. Do not render actionable entry prices, take-profit targets, stop-loss instructions, leverage, or personalized trade plans.
+- If hypothetical levels are displayed in a paper-simulation research view, label every level “افتراضي — للمحاكاة فقط”, keep it out of the default Telegram digest, and never present it as an instruction.
+- The mini chart/price progress strip is observational: it marks discovery time, current observed value and subsequent historical checkpoints. It must not animate toward a target or imply a forecast.
+- Footer states: “محتوى تحليلي/تعليمي للمعلومات فقط، وليس توصية مالية أو ضماناً للنتائج.”
+- Telegram delivery occurs only after a user-triggered report and explicit opt-in. No periodic sends.
+
+## Unified evidence and strategy lineage contract
+- Every strategy observation carries a stable strategy ID, version, rule fingerprint, source commit, venue, symbol, timeframe, decision timestamp, data snapshot reference and evidence payload.
+- The aggregation layer preserves each engine's original output and creates a separate normalized observation; it never overwrites or recalculates the source strategy's native result.
+- Deduplicate identical opportunity events by normalized symbol, venue, timeframe and decision timestamp while preserving all contributing strategy IDs and their lineage.
+- Keep evidence quality separate from lifecycle state. Evidence grades A/B/C/REJECT must not be conflated with states such as detected, confirming, active observation, stale, late move, invalidated or closed.
+- Track agreement and disagreement by independent evidence family; correlated strategies are grouped so repeated variants do not inflate agreement counts.
+- Every event retains a complete append-only lifecycle: discovered, updated, confirmed, weakened, invalidated and outcome-observed, each with source timestamp and snapshot reference.
+- Strategy performance is evaluated only on clearly defined historical/simulation datasets with fees, slippage, sample size, uncertainty intervals and out-of-sample separation. No profit guarantees or automatic parameter tuning based on a single outcome.
+- Gemini reads the normalized snapshot and lineage records but cannot mutate signals, strategy configuration, paper ledgers or execution state.
+- The same normalized event model feeds the opportunity center, signal center, strategy tracker, simulation reports and on-demand Gemini reports.
