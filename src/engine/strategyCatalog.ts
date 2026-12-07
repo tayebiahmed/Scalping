@@ -343,6 +343,12 @@ export const ADDITIONAL_RESEARCH_CANDIDATES = [
   ['news-event-classification', 'News Event Classification', 'تصنيف أحداث الأخبار', 'research_candidate', 'يصنف الأخبار والأحداث؛ يجب قياس وقت النشر والتأخر وأثر الحدث تاريخياً.'],
   ['developer-activity', 'Developer Activity Research', 'أبحاث نشاط المطورين', 'research_candidate', 'عامل أساسي طويل الأفق وليس إشارة سكالبينغ مباشرة.'],
   ['token-supply-analysis', 'Token Supply and Unlock Analysis', 'تحليل العرض وفتح الرموز', 'research_candidate', 'يدرس العرض والتوزيع ومواعيد الفتح؛ عامل سياقي يحتاج مصادر موثقة.'],
+  ['variable-moving-average-rule', 'Variable Moving Average Rules', 'قواعد المتوسط المتحرك المتغير', 'research_candidate', 'عائلة قواعد قصيرة الأجل دُرست على بيانات دقيقة؛ تسجل كمتغير بحثي ضمن المتوسطات ولا تعد مستقلة قبل إثبات اختلاف الفرضية.'],
+  ['filter-rule-scalping', 'Intraday Filter Rules', 'قواعد الفلترة خلال اليوم', 'research_candidate', 'عائلة قواعد فنية قصيرة الأفق؛ تتداخل مع الزخم والاختراق، وتحتاج تعريفاً مستقلاً قبل فصلها.'],
+  ['support-resistance-intraday', 'Intraday Support / Resistance Rules', 'قواعد الدعم والمقاومة اللحظية', 'research_candidate', 'عائلة بحثية للاختراق والارتداد حول مستويات السعر؛ تتداخل مع Breakout وPre-Breakout وMean Reversion.'],
+  ['intraday-momentum', 'Intraday Momentum', 'الزخم خلال اليوم', 'research_candidate', 'فرضية زخم قصيرة الأفق موثقة في أبحاث العملات الرقمية؛ تُعامل كنسخة أفق زمني من Momentum لا كصوت مستقل تلقائياً.'],
+  ['intraday-reversal', 'Intraday Reversal', 'الانعكاس خلال اليوم', 'research_candidate', 'فرضية انعكاس قصيرة الأفق موثقة في أبحاث العملات الرقمية؛ ترتبط بعائلة Mean Reversion ويجب اختبارها منفصلة زمنياً.'],
+  ['intraday-chart-patterns', 'One-Minute Chart Pattern Research', 'أبحاث الأنماط السعرية على إطار الدقيقة', 'research_candidate', 'عائلة أنماط سعرية دُرست على بيانات دقيقة؛ لا تعد استراتيجية مكتملة دون تعريف آلي موحد واختبار خارج العينة.'],
 ] as const;
 
 export const ALL_RESEARCH_CANDIDATES = [
