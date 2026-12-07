@@ -88,6 +88,7 @@ export interface StrategyCompatibilityReport {
     universeSnapshotId: string;
     universeSnapshotAsOfAt: number;
     universeMembershipFingerprint: string;
+    universeManifestKeyId: string;
     strategyLineage: { strategyA: StrategyLineage; strategyB: StrategyLineage };
   } | null;
   decision: CompatibilityDecision;
@@ -543,6 +544,7 @@ export function analyzeStrategyCompatibility(
       universeSnapshotId: observation.universeSnapshotId,
       universeSnapshotAsOfAt: observation.universeSnapshotAsOfAt,
       universeMembershipFingerprint: observation.universeMembershipFingerprint,
+      universeManifestKeyId: observation.universeManifestKeyId,
     };
     if (!runMetadata) {
       runMetadata = rowMetadata;
@@ -557,6 +559,7 @@ export function analyzeStrategyCompatibility(
       runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId ||
       runMetadata.universeSnapshotAsOfAt !== rowMetadata.universeSnapshotAsOfAt ||
       runMetadata.universeMembershipFingerprint !== rowMetadata.universeMembershipFingerprint ||
+      runMetadata.universeManifestKeyId !== rowMetadata.universeManifestKeyId ||
       runUniverseMembersKey !== universeMembersKey ||
       JSON.stringify(runMetadata.strategyLineage) !== JSON.stringify(rowMetadata.strategyLineage)
     ) {
