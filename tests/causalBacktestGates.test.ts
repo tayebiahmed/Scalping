@@ -68,7 +68,7 @@ describe('P0 causal safeguards for research backtests', () => {
     const available = getCausallyAvailableConfirmationCandles(higher, decisionCloseTime);
     expect(available).toHaveLength(2);
     expect(available.every((candle) => candle.closeTime <= decisionCloseTime)).toBe(true);
-    expect(available.at(-1)?.closeTime).toBe(decisionCloseTime);
+    expect(available[available.length - 1]?.closeTime).toBe(decisionCloseTime);
   });
 
   it('requires and applies a separately closed higher-timeframe history for Early Detection', () => {
