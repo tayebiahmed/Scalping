@@ -14,7 +14,7 @@ type GeminiStatus = {
 export const GeminiConnectionPanel: React.FC<{ lang: Language }> = ({ lang }) => {
   const isAr = lang === 'ar';
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [model, setModel] = useState('gemini-2.5-flash');
+  const [model, setModel] = useState('gemini-3.5-flash-lite');
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState('');
   const [connected, setConnected] = useState<boolean | null>(null);
