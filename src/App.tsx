@@ -32,7 +32,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertsAndTelegramView } from './components/AlertsAndTelegramView.tsx';
 import { AnalystModeView } from './components/AnalystModeView.tsx';
 import { BacktestView } from './components/BacktestView.tsx';
@@ -115,7 +115,7 @@ import type {
 import type { TrainingParameterSuggestion } from './engine/trainingTypes.ts';
 import { t } from './i18n.ts';
 
-const ScalpingDZProPage = lazy(() =>
+const ScalpingDZProPage = React.lazy(() =>
   import('./pro/components/ScalpingDZProPage.tsx').then((module) => ({ default: module.ScalpingDZProPage }))
 );
 import {
@@ -1900,7 +1900,7 @@ export default function App() {
 
   if (currentUser.role === 'admin' && pathname === '/pro') {
     return (
-      <Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل ScalpingDZ Pro...' : 'Loading ScalpingDZ Pro...'}</div>}>
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل ScalpingDZ Pro...' : 'Loading ScalpingDZ Pro...'}</div>}>
         <ScalpingDZProPage
           results={results}
           btcRegime={btcRegime}
@@ -1908,7 +1908,7 @@ export default function App() {
           onNavigate={navigatePath}
           onLogout={handleLogout}
         />
-      </Suspense>
+      </React.Suspense>
     );
   }
   const memberSignalMatch = pathname.match(/^\/members\/signals\/([^/]+)/);
