@@ -22,6 +22,8 @@ export interface StrategyLineage {
 export interface StrategyCompatibilityObservation {
   observationId: string;
   symbol: string;
+  venue: string;
+  strategyLineage: Record<string, StrategyLineage | undefined>;
   decisionAt: number;
   featureCutoffAt: number;
   primaryTimeframe: string;
@@ -67,12 +69,14 @@ export interface StrategyCompatibilityReport {
   strategyA: string;
   strategyB: string;
   metadata: {
+    venue: string;
     primaryTimeframe: string;
     outcomeHorizonMs: number;
     costModelId: string;
     datasetId: string;
     dataHash: string;
     universeSnapshotId: string;
+    strategyLineage: { strategyA: StrategyLineage; strategyB: StrategyLineage };
   } | null;
   decision: CompatibilityDecision;
   eligibleObservations: number;
@@ -218,6 +222,7 @@ export function analyzeStrategyCompatibility(
   }
 
   const seen = new Set<string>();
+  const seenOpportunities = new Set<string>();
   let runMetadata: StrategyCompatibilityReport['metadata'] = null;
   const eligible: Array<{
     a: boolean;
@@ -236,9 +241,21 @@ export function analyzeStrategyCompatibility(
 
     const stateA = observation.signals?.[strategyA];
     const stateB = observation.signals?.[strategyB];
+    const lineageA = observation.strategyLineage?.[strategyA];
+    const lineageB = observation.strategyLineage?.[strategyB];
+    const validLineage = (lineage: StrategyLineage | undefined): lineage is StrategyLineage =>
+      !!lineage &&
+      typeof lineage.version === 'string' && lineage.version.trim().length > 0 &&
+      typeof lineage.sourceCommit === 'string' && lineage.sourceCommit.trim().length > 0 &&
+      typeof lineage.ruleFingerprint === 'string' && lineage.ruleFingerprint.trim().length > 0 &&
+      typeof lineage.evidenceFamily === 'string' && lineage.evidenceFamily.trim().length > 0;
     const validIdentity =
       typeof observation.symbol === 'string' &&
       observation.symbol.trim().length > 0 &&
+      typeof observation.venue === 'string' &&
+      observation.venue.trim().length > 0 &&
+      validLineage(lineageA) &&
+      validLineage(lineageB) &&
       Number.isFinite(observation.decisionAt) &&
       Number.isFinite(observation.featureCutoffAt) &&
       observation.featureCutoffAt <= observation.decisionAt &&
@@ -269,8 +286,24 @@ export function analyzeStrategyCompatibility(
       continue;
     }
 
+    const opportunityKey = [
+      observation.symbol.trim().toUpperCase(),
+      observation.venue.trim().toLowerCase(),
+      observation.primaryTimeframe.trim().toLowerCase(),
+      observation.decisionAt,
+    ].join('|');
+    if (seenOpportunities.has(opportunityKey)) {
+      throw new Error('Decision opportunities must be unique by symbol, venue, timeframe and decision timestamp');
+    }
+    seenOpportunities.add(opportunityKey);
+
     const rowMetadata = {
+      venue: observation.venue.trim().toLowerCase(),
       primaryTimeframe: observation.primaryTimeframe,
+      strategyLineage: {
+        strategyA: lineageA,
+        strategyB: lineageB,
+      },
       outcomeHorizonMs: observation.outcomeHorizonMs,
       costModelId: observation.costModelId,
       datasetId: observation.datasetId,
@@ -286,7 +319,8 @@ export function analyzeStrategyCompatibility(
       runMetadata.costModelId !== rowMetadata.costModelId ||
       runMetadata.datasetId !== rowMetadata.datasetId ||
       runMetadata.dataHash !== rowMetadata.dataHash ||
-      runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId
+      runMetadata.universeSnapshotId !== rowMetadata.universeSnapshotId ||
+      JSON.stringify(runMetadata.strategyLineage) !== JSON.stringify(rowMetadata.strategyLineage)
     ) {
       throw new Error(
         'All eligible observations must share venue, timeframe, horizon, cost model, dataset, universe and strategy lineage'
