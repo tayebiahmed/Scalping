@@ -62,6 +62,13 @@ function SignalCard({ coin, lang, onInspect }: {
   const reason = insight.reason;
   const stageLabel = insight.stage;
   const change = Number.isFinite(coin.priceChangePercent) ? coin.priceChangePercent : null;
+  const cardGuidance = coin.ignition?.stage === 'pre_ignition'
+    ? (ar ? 'النشاط في مرحلة مبكرة؛ راقب ثبات الحجم وتأكيد الشمعة المغلقة.' : 'Early activity: monitor volume stability and wait for a closed-candle confirmation.')
+    : coin.ignition?.stage === 'ignition_entry'
+      ? (ar ? 'توافق المحركات أعلى في هذه اللقطة؛ راجع السياق والمخاطر ولا تعتبر الدرجة ضماناً.' : 'Engines are more aligned in this snapshot; review context and risk—this score is not a guarantee.')
+      : coin.ignition?.stage === 'late_chasing'
+        ? (ar ? 'الحركة في مرحلة متقدمة؛ تجنب مطاردة السعر وراقب التهدئة أو تراجع الزخم.' : 'The move is advanced; avoid chasing and monitor for consolidation or fading momentum.')
+        : (ar ? 'المعطيات الحالية غير كافية لتصنيف أوضح؛ انتظر تحديثاً موثوقاً.' : 'Current evidence is insufficient for a clearer classification; wait for a reliable update.');
   return <article className="pro-signal-card group rounded-2xl border border-[#20314A] bg-[#0B1422] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/30">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -91,6 +98,10 @@ function SignalCard({ coin, lang, onInspect }: {
       <button type="button" onClick={() => onInspect(coin.symbol)} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/[0.14]">
         {ar ? 'تفاصيل الرصد' : 'View analysis'} <ArrowUpRight className="h-3.5 w-3.5" />
       </button>
+    </div>
+    <div className="mt-3 flex items-start gap-3 rounded-xl border border-emerald-300/15 bg-[linear-gradient(110deg,rgba(16,185,129,.09),rgba(56,189,248,.035))] px-3 py-3">
+      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-300/20 bg-emerald-300/[0.08] text-emerald-200"><ShieldCheck className="h-4 w-4" /></span>
+      <div className="min-w-0"><div className="text-[9px] font-black tracking-wide text-emerald-200">{ar ? 'قراءة المحلل' : 'ANALYST NOTE'}</div><p className="mt-1 text-[10px] leading-5 text-slate-300">{cardGuidance}</p></div>
     </div>
     <p className="mt-2 text-[9px] leading-4 text-slate-600">{ar ? 'بيانات رصد وتحليل فقط؛ الدرجة وتوافق الاستراتيجيات لا يضمنان نتيجة مستقبلية.' : 'Monitoring and research data only; scores and strategy confluence do not guarantee future outcomes.'}</p>
   </article>;
