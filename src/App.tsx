@@ -43,6 +43,7 @@ import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OpportunityIntelligenceView } from './components/OpportunityIntelligenceView.tsx';
+import { ProSummaryPanel } from './components/ProSummaryPanel.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
 import {
   PaperPortfolioView,
@@ -1946,6 +1947,7 @@ export default function App() {
           onLogout={handleLogout}
           scanner={{ symbols: results.length, lastUpdatedAt: results.reduce((max, item) => Math.max(max, item.updatedAt || 0), 0) || null, btcLabel: btcRegime ? (lang === 'ar' ? btcRegime.labelAr : btcRegime.labelEn) : '—' }}
           signals={{ total: outcomeStats.totalTracked, active: outcomeStats.activeCount, resolved: outcomeStats.resolvedCount, winRatePct: outcomeStats.overallWinRatePct }}
+          paper={{ openPositions: paperStats.openPositionsCount, closedTrades: paperStats.closedTradesCount, totalPnlUsd: paperStats.totalPnlUsd, winRatePct: paperStats.winRatePct, profitFactor: paperStats.profitFactor }}
           automation={{ enabled: Boolean(autoPaperTradingStatus?.enabled), hasError: Boolean(autoPaperTradingStatus?.lastError) }}
           integration={{ configured: Boolean(binanceSpotStatus?.configured), testnet: Boolean(binanceSpotStatus?.testnet), hasError: Boolean(binanceSpotStatus?.error) }}
           alertsCount={alerts.length}
@@ -2746,6 +2748,15 @@ export default function App() {
                   isMemberMode ? undefined : (next) => handleUpdateSettings({ btcGuardEnabled: next })
                 }
               />
+
+              {/* Shared PRO conclusions surfaced in the original workspace */}
+              {!isMemberMode && results.length > 0 && (
+                <ProSummaryPanel
+                  results={results}
+                  lang={lang}
+                  onOpenPro={() => navigatePath('/pro')}
+                />
+              )}
 
               {/* Top 3 Imminent Pre-Explosion Spotlight */}
               {top3ImminentCoins.length > 0 && (
