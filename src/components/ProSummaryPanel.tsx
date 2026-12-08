@@ -19,9 +19,6 @@ export const ProSummaryPanel: React.FC<ProSummaryPanelProps> = ({
   const ar = lang === 'ar';
   const top = useMemo(() => rankProResults(results).slice(0, 3), [results]);
 
-  const label = (item: UnifiedScanResult) =>
-    ar ? item.ignition.stageAr : item.ignition.stageEn;
-
   return <section className="pro-summary-panel overflow-hidden rounded-2xl border border-emerald-300/20 bg-[linear-gradient(120deg,#0D1E2B_0%,#0A1422_58%,#101A2A_100%)] shadow-xl shadow-black/20">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200/10 px-4 py-4 sm:px-5">
       <div className="flex items-center gap-3">
@@ -47,7 +44,8 @@ export const ProSummaryPanel: React.FC<ProSummaryPanelProps> = ({
           </div>
           <p className="mt-3 line-clamp-2 min-h-9 text-[10px] leading-5 text-slate-300">{insight.reason}</p>
           {insight.warning && <p className="mt-2 flex items-start gap-1.5 text-[9px] leading-4 text-amber-200/80"><ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />{insight.warning}</p>}
-          <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2 text-[9px] text-slate-500"><span>{ar ? 'السعر المرصود' : 'Observed price'}</span><span className="font-mono text-slate-300"${price(insight.price)}</span></div>
+          <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2 text-[9px] text-slate-500"><span>{ar ? 'السعر المرصود' : 'Observed price'}</span><span className="font-mono text-slate-300">${price(insight.price)}</span></div>
+          <div className="mt-2 text-[8px] text-slate-600">{ar ? 'الإطار الزمني: ' : 'Timeframe: '}{insight.timeframe}</div>
         </article>;
       })}
     </div>}
