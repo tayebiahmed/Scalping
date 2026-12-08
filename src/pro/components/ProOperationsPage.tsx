@@ -59,7 +59,7 @@ export const ProOperationsPage: React.FC<Props> = (props) => {
       probe('/api/telegram/bot-info'),
       probe('https://api.binance.com/api/v3/ping'),
       probe('https://testnet.binance.vision/api/v3/ping'),
-      probe('/api/admin/gemini/status'),
+      probe('/api/admin/gemini/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }),
     ]);
     const result = (r: { ok: boolean; data: any }, configuredCheck = false): Probe => ({
       state: r.ok ? (configuredCheck && !r.data?.configured ? 'missing' : 'connected') : (r.data?.tokenConfigured === false || r.data?.configured === false ? 'missing' : 'failed'),
@@ -70,7 +70,7 @@ export const ProOperationsPage: React.FC<Props> = (props) => {
       telegram: result(telegram),
       live: result(live),
       testnet: result(testnet),
-      gemini: result(gemini, true),
+      gemini: result(gemini),
     });
     setChecking(false);
   }, []);
@@ -111,7 +111,7 @@ export const ProOperationsPage: React.FC<Props> = (props) => {
             {connectionCard('Telegram Bot', copy('فحص Bot API من الخادم دون كشف التوكن.', 'Server-side Bot API discovery without exposing the token.'), probes.telegram, 'SERVER')}
             {connectionCard('Binance Spot', copy('فحص نقطة السوق العامة فقط؛ لا يقرأ الحساب ولا يرسل أوامر.', 'Public market endpoint only; no account access or orders.'), probes.live, 'PUBLIC API')}
             {connectionCard('Binance Testnet', copy('فحص نقطة Testnet العامة فقط.', 'Public Testnet endpoint only.'), probes.testnet, 'TESTNET')}
-            {connectionCard('Gemini AI', copy('يعرض توفر إعداد الخادم؛ لا يدّعي نجاح اختبار النموذج.', 'Shows server configuration; does not claim a model test.'), probes.gemini, 'SERVER CONFIG')}
+            {connectionCard('Gemini AI', copy('اختبار فعلي لطلب قصير إلى Gemini من الخادم.', 'Live short request to Gemini from the server.'), probes.gemini, 'LIVE TEST')}
           </div>
         </section>
         <section className="space-y-3">
