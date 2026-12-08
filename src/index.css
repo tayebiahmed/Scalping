@@ -431,3 +431,34 @@ html[dir="ltr"] .admin-console-sidebar button:hover { transform: translateX(2px)
     transition: none;
   }
 }
+
+
+/* ScalpingDZ PRO — redesigned command and research workspace */
+.scalping-pro-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 82% -10%, rgba(16,185,129,.09), transparent 34%),
+    radial-gradient(ellipse at 4% 38%, rgba(56,189,248,.045), transparent 30%),
+    linear-gradient(180deg,#080f1b 0%,#060a13 62%,#080d17 100%);
+}
+.scalping-pro-header { border-color: rgba(100,125,150,.2); box-shadow: 0 12px 34px rgba(0,0,0,.24); }
+.pro-hero { box-shadow: 0 20px 60px rgba(0,0,0,.18), inset 0 1px rgba(255,255,255,.035); }
+.pro-navigation-group { box-shadow: 0 12px 30px rgba(0,0,0,.13), inset 0 1px rgba(255,255,255,.018); }
+.pro-navigation-item { min-height: 66px; }
+.pro-metric-card { box-shadow: 0 10px 26px rgba(0,0,0,.13), inset 0 1px rgba(255,255,255,.018); }
+.pro-signal-card { box-shadow: 0 12px 28px rgba(0,0,0,.14), inset 0 1px rgba(255,255,255,.018); }
+.pro-signal-card:hover { box-shadow: 0 18px 36px rgba(0,0,0,.22), 0 0 24px rgba(16,185,129,.045); }
+.scalping-pro-page button:focus-visible,
+.scalping-pro-page input:focus-visible,
+.scalping-pro-page select:focus-visible {
+  outline: 2px solid rgba(110,231,183,.78);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .pro-navigation-item { min-height: 58px; }
+  .pro-hero { border-radius: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pro-navigation-item, .pro-metric-card, .pro-signal-card { transition: none !important; }
+  .pro-navigation-item:hover, .pro-signal-card:hover { transform: none !important; }
+}
