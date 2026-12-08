@@ -35,9 +35,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
-    env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/scalpingdz_test
-      SCALPINGDZ_POSTGRES_INTEGRATION: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,5 +48,10 @@ jobs:
         run: npm run lint
       - name: Tests
         run: npm run test -- --passWithNoTests
+      - name: PostgreSQL 17 historical dataset integration
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/scalpingdz_test
+          SCALPINGDZ_POSTGRES_INTEGRATION: '1'
+        run: npx vitest run server/historicalKlineDatasetStore.postgres.test.ts
       - name: Production build
         run: npm run build
