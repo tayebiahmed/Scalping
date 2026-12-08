@@ -378,3 +378,56 @@ html[dir="ltr"] .admin-console-sidebar button:hover { transform: translateX(2px)
   .admin-console-main { animation: none; }
   .admin-console-sidebar button:hover { transform: none; }
 }
+
+
+/* ScalpingDZ home workspace refinement */
+.scalping-shell {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(16, 185, 129, 0.075), transparent 34%),
+    radial-gradient(ellipse at 88% 8%, rgba(59, 130, 246, 0.055), transparent 30%),
+    #060a13;
+}
+.scalping-topbar {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  border-bottom-color: rgba(71, 96, 132, 0.32);
+}
+.scalping-main {
+  isolation: isolate;
+}
+.scalping-main > nav {
+  scrollbar-width: thin;
+  scrollbar-color: #29415e transparent;
+}
+.scalping-main article,
+.scalping-main section > .rounded-xl,
+.scalping-main section > .rounded-2xl {
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+.scalping-main article:hover {
+  border-color: rgba(52, 211, 153, 0.28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+.scalping-main button {
+  -webkit-tap-highlight-color: transparent;
+}
+.scalping-main button:focus-visible,
+.scalping-topbar button:focus-visible,
+.scalping-topbar a:focus-visible {
+  outline: 2px solid rgba(52, 211, 153, 0.85);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .scalping-main {
+    padding-inline: 0.75rem;
+  }
+  .scalping-topbar {
+    min-height: 3.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scalping-main article,
+  .scalping-main section > .rounded-xl,
+  .scalping-main section > .rounded-2xl {
+    transition: none;
+  }
+}
