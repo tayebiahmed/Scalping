@@ -801,7 +801,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
       );
       await handleUpdateFormat(
         {
-          deliveryMode: 'photo_then_full_text',
+          deliveryMode: 'photo_and_caption',
           messageLanguage: 'ar',
           cardTheme: 'emerald_pro',
           includeEntryExitMatrix: true,
