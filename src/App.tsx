@@ -192,7 +192,7 @@ const ADMIN_CONSOLE_ROUTE_BY_PAGE: Record<AdminConsolePageId, string> = {
   adminDemo: '/admin/demo',
   adminAudit: '/admin/audit',
   adminData: '/admin/data',
-  adminPlatSettings: '/admin/settings',
+  adminSettings: '/admin/settings',
 };
 
 function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
@@ -212,7 +212,7 @@ function adminConsolePageFromPath(pathname: string): AdminConsolePageId | null {
   if (pathname === '/admin/demo') return 'adminDemo';
   if (pathname === '/admin/audit') return 'adminAudit';
   if (pathname === '/admin/data') return 'adminData';
-  if (pathname === '/admin/settings') return 'adminPlatSettings';
+  if (pathname === '/admin/settings') return 'adminSettings';
   return null;
 }
 
@@ -239,6 +239,7 @@ export default function App() {
   const [authSession, setAuthSession] = useState<AuthSessionState | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [page, setPage] = useState<PageId>('dashboard');
+  const [adminSettingsSection, setAdminSettingsSection] = useState<'ai' | 'telegram' | 'scanner' | 'platform'>('ai');
   const [adminConsolePage, setAdminConsolePage] = useState<AdminConsolePageId>(() => {
     const initialPath = typeof window !== 'undefined' ? window.location.pathname : '/';
     return adminConsolePageFromPath(initialPath) || 'adminUsers';
@@ -539,6 +540,11 @@ export default function App() {
 
   const selectScannerPage = useCallback((nextPage: PageId) => {
     if (isMemberMode && nextPage === 'paperPortfolio') return;
+    if (!isMemberMode && (nextPage === 'settings' || nextPage === 'alerts')) {
+      setAdminSettingsSection(nextPage === 'alerts' ? 'telegram' : 'scanner');
+      navigatePath('/admin/settings');
+      return;
+    }
     if (nextPage === 'strategyIntel') {
       navigatePath('/admin/strategy-intelligence');
       return;
@@ -2248,6 +2254,29 @@ export default function App() {
         }}
         onTriggerScan={handleRunScan}
         onRefreshBinanceStatus={fetchBinanceSpotStatus}
+        settings={settings}
+        diagnostics={diagnostics}
+        alerts={alerts}
+        signalHistory={signalHistory}
+        availableSymbols={availableSymbols}
+        soundEnabled={soundEnabled}
+        pendingTrainingProposal={pendingTrainingProposal}
+        onClearPendingTrainingProposal={() => setPendingTrainingProposal(null)}
+        onUpdateSettings={handleUpdateSettings}
+        onResetSettings={handleResetSettings}
+        onToggleScheduler={handleToggleScheduler}
+        onRefreshDiagnostics={fetchAllData}
+        onRefreshAlerts={fetchAllData}
+        onClearAlerts={handleClearAlerts}
+        onToggleSound={(enabled) => {
+          setSoundEnabled(enabled);
+          try {
+            localStorage.setItem('scanner_inapp_sound', String(enabled));
+          } catch {
+            // ignore storage errors
+          }
+        }}
+        initialSettingsSection={adminSettingsSection}
       />
     );
   }
