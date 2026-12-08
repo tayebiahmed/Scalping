@@ -18,8 +18,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import { DEFAULT_PRE_EXPLOSION_WEIGHTS } from '../engine/defaultSettings.ts';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_PRE_EXPLOSION_WEIGHTS,
+  normalizeScannerSettings,
+} from '../engine/defaultSettings.ts';
 import {
   ALL_TIMEFRAMES,
   type ConnectionDiagnostics,
@@ -69,7 +72,7 @@ interface SettingsAndHealthViewProps {
 }
 
 export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
-  settings,
+  settings: rawSettings,
   diagnostics,
   binanceSpotStatus,
   paperConfig,
@@ -92,6 +95,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   soundEnabled = true,
   onToggleSound = () => {},
 }) => {
+  const settings = useMemo(() => normalizeScannerSettings(rawSettings), [rawSettings]);
   const isAr = lang === 'ar';
   const [newExcluded, setNewExcluded] = useState('');
   const [saving, setSaving] = useState(false);

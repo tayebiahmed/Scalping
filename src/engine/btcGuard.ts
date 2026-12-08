@@ -7,20 +7,52 @@ import type {
   PreExplosionEngineResult,
 } from './types.ts';
 
+function inferCandleTrend(candles?: Candle[]): {
+  trend: 'bullish' | 'bearish' | 'neutral';
+  changePct: number;
+} {
+  if (!candles || candles.length < 10) {
+    return { trend: 'neutral', changePct: 0 };
+  }
+  const ind = calcIndicators(candles);
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const changePct = prev && prev.c > 0 ? Number((((last.c - prev.c) / prev.c) * 100).toFixed(2)) : 0;
+  if (last.c >= ind.ema9 && ind.ema9 >= ind.ema21 && ind.rsi >= 48) {
+    return { trend: 'bullish', changePct };
+  }
+  if (last.c < ind.ema9 && ind.ema9 < ind.ema21 && ind.rsi <= 50) {
+    return { trend: 'bearish', changePct };
+  }
+  if (changePct <= -0.35 || ind.rsi <= 44) {
+    return { trend: 'bearish', changePct };
+  }
+  if (changePct >= 0.35 && ind.rsi >= 55) {
+    return { trend: 'bullish', changePct };
+  }
+  return { trend: 'neutral', changePct };
+}
+
 /**
- * Evaluates global market safety via BTCUSDT 1H structure, short-term 1h/4h drops,
+ * Evaluates global market safety via BTCUSDT 1H structure, short-term 5m/15m/1h/4h drops,
  * EMA21/EMA50 trend bias, RSI, and ATR volatility.
  */
 export function evaluateBtcRegimeGuard(
   btcCandles1h: Candle[],
   btcTicker?: BinanceTicker24h | null,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  extraCandles?: { candles5m?: Candle[]; candles15m?: Candle[] }
 ): BtcRegimeSnapshot {
+  const mtf5 = inferCandleTrend(extraCandles?.candles5m);
+  const mtf15 = inferCandleTrend(extraCandles?.candles15m);
+
   if (btcCandles1h.length < 30) {
     const spot = btcTicker?.lastPrice ?? 0;
     const ch24 = btcTicker?.priceChangePercent ?? 0;
     const regime: BtcRegimeState =
       ch24 <= -4.0 ? 'risk_off' : ch24 <= -1.8 ? 'caution' : 'risk_on';
+    const trend1h: 'bullish' | 'bearish' | 'neutral' =
+      ch24 >= 0.8 ? 'bullish' : ch24 <= -0.8 ? 'bearish' : 'neutral';
     return {
       regime,
       labelAr:
@@ -48,6 +80,11 @@ export function evaluateBtcRegimeGuard(
       altcoinScoreAdjustment: regime === 'risk_off' ? -14 : regime === 'caution' ? -6 : 0,
       blockNewAltcoinAlerts: regime === 'risk_off',
       updatedAt: nowMs,
+      change5mPct: mtf5.changePct,
+      change15mPct: mtf15.changePct,
+      trend5m: mtf5.trend,
+      trend15m: mtf15.trend,
+      trend1h,
     };
   }
 
@@ -73,6 +110,12 @@ export function evaluateBtcRegimeGuard(
 
   const aboveEma21 = btcPrice >= ind.ema21;
   const aboveEma50 = btcPrice >= ind.ema50;
+  const trend1h: 'bullish' | 'bearish' | 'neutral' =
+    aboveEma21 && aboveEma50 && ind.rsi >= 50
+      ? 'bullish'
+      : !aboveEma21 && !aboveEma50 && ind.rsi <= 46
+        ? 'bearish'
+        : 'neutral';
 
   let regime: BtcRegimeState = 'risk_on';
   let altcoinScoreAdjustment = 0;
@@ -130,6 +173,11 @@ export function evaluateBtcRegimeGuard(
     altcoinScoreAdjustment,
     blockNewAltcoinAlerts,
     updatedAt: nowMs,
+    change5mPct: mtf5.changePct,
+    change15mPct: mtf15.changePct,
+    trend5m: mtf5.trend,
+    trend15m: mtf15.trend,
+    trend1h,
   };
 }
 

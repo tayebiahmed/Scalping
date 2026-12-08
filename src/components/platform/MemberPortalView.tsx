@@ -26,7 +26,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import { platformApi } from '../../engine/platformClient.ts';
+import { getMemorySessionToken, platformApi } from '../../engine/platformClient.ts';
 import type {
   MemberMarketDTO,
   MemberPageConfig,
@@ -553,7 +553,11 @@ export const MemberPortalView: React.FC<MemberPortalViewProps> = ({
   const esRef = useRef<EventSource | null>(null);
   useEffect(() => {
     if (isPreview) return;
-    const es = new EventSource('/api/member/stream', { withCredentials: true });
+    const memToken = getMemorySessionToken();
+    const streamUrl = memToken
+      ? `/api/member/stream?token=${encodeURIComponent(memToken)}`
+      : '/api/member/stream';
+    const es = new EventSource(streamUrl, { withCredentials: true });
     esRef.current = es;
     es.onopen = () => setStreamConnected(true);
     es.onerror = () => setStreamConnected(false);

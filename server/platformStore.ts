@@ -5,6 +5,10 @@ import {
   platformDatabase,
   platformDatabaseConfigError,
 } from './platformDatabase.ts';
+import {
+  ensureProDatabaseSchema,
+  syncProStateToDatabase,
+} from './proDatabase.ts';
 import { closePaperPositionManually, computePaperPortfolioStats, createInitialPaperPortfolio, isPaperPositionOpen, openPaperPosition, DEFAULT_PAPER_CONFIG, type OpenPaperTradeInput } from '../src/engine/paperTrading.ts';
 import type { TelegramAlertPayload } from './telegramService.ts';
 import type {
@@ -32,6 +36,7 @@ import type {
   StoredPlatformUser,
   StrategyIntelligenceRow,
   StrategyRecommendation,
+  UnifiedStrategyLifecycleStatus,
 } from '../src/engine/platformTypes.ts';
 import type { PaperPortfolioConfig, PaperPortfolioState, PaperPositionStatus, PaperTradePosition, Timeframe, UnifiedScanResult } from '../src/engine/types.ts';
 
@@ -318,26 +323,41 @@ function createDefaultGroups(now: number): MemberGroup[] {
 }
 
 function createDefaultStrategies(now: number): PlatformStrategy[] {
-  const list: Array<[string, string, string, string, string]> = [
-    ['scalpingExplosion', 'سكالبينغ قيد الانفجار', 'Scalping Explosion', 'كشف انفجار السيولة والحجم اللحظي على الأطر القصيرة', 'Short-term impulse and liquidity surge detector'],
-    ['earlyDetection', 'الكشف المبكر المتقدم', 'Early Breakout Detection', 'رصد التجميع وتراكم الطلب قبل الاختراق المؤكد', 'Pre-breakout accumulation & momentum transition'],
-    ['preBreakout', 'ما قبل الاختراق (Pre-Breakout)', 'Pre-Breakout Radar', 'تضييق النطاق السعري وتهيؤ الاختراق', 'Volatility compression coiled below resistance'],
-    ['breakout', 'الاختراق المؤكد', 'Breakout Confirmation', 'اختراق مستوى المقاومة مع إغلاق شمعة وحجم داعم', 'Confirmed candle breakout above key resistance'],
-    ['momentum', 'استراتيجية الزخم', 'Momentum Trend', 'تسارع الزخم مع توافق المتوسطات والماكد', 'Sustained trend acceleration & MACD expansion'],
-    ['scalping', 'السكالبينغ السريع', 'Quick Scalping', 'فرص سريعة بسبريد منخفض وسيولة لحظية عالية', 'Fast intraday scalp setups with tight spreads'],
-    ['explosion', 'الارتداد والتشبع', 'Oversold Rebound', 'رصد حالات التشبع البيعي والارتداد عند الدعم', 'Mean-reversion rebound setups at key supports'],
-    ['mtf', 'توافق الأطر الزمنية', 'Multi-Timeframe Alignment', 'توافق الأطر الصغيرة والمتوسطة والكبيرة', 'Cross-timeframe directional trend confluence'],
+  const list: Array<[string, string, string, string, string, UnifiedStrategyLifecycleStatus, string, Record<string, unknown>]> = [
+    ['scalpingExplosion', 'سكالبينغ قيد الانفجار', 'Scalping Explosion', 'كشف انفجار السيولة والحجم اللحظي على الأطر القصيرة', 'Short-term impulse and liquidity surge detector', 'ACTIVE', '1.2.0', { minPublishScore: 68, minScore: 65 }],
+    ['earlyDetection', 'الكشف المبكر المتقدم', 'Early Breakout Detection', 'رصد التجميع وتراكم الطلب قبل الاختراق المؤكد', 'Pre-breakout accumulation & momentum transition', 'ACTIVE', '1.3.0', { minPublishScore: 68, minScore: 60 }],
+    ['preBreakout', 'ما قبل الاختراق (Pre-Breakout)', 'Pre-Breakout Radar', 'تضييق النطاق السعري وتهيؤ الاختراق', 'Volatility compression coiled below resistance', 'ACTIVE', '1.1.0', { minPublishScore: 68, minScore: 60 }],
+    ['breakout', 'الاختراق المؤكد', 'Breakout Confirmation', 'اختراق مستوى المقاومة مع إغلاق شمعة وحجم داعم', 'Confirmed candle breakout above key resistance', 'ACTIVE', '1.1.0', { minPublishScore: 68, minScore: 62 }],
+    ['momentum', 'استراتيجية الزخم', 'Momentum Trend', 'تسارع الزخم مع توافق المتوسطات والماكد', 'Sustained trend acceleration & MACD expansion', 'ACTIVE', '1.0.0', { minPublishScore: 68, minScore: 60 }],
+    ['scalping', 'السكالبينغ السريع', 'Quick Scalping', 'فرص سريعة بسبريد منخفض وسيولة لحظية عالية', 'Fast intraday scalp setups with tight spreads', 'ACTIVE', '1.1.0', { minPublishScore: 68, minScore: 60 }],
+    ['explosion', 'الارتداد والتشبع', 'Oversold Rebound', 'رصد حالات التشبع البيعي والارتداد عند الدعم', 'Mean-reversion rebound setups at key supports', 'ACTIVE', '1.0.0', { minPublishScore: 68, minScore: 58 }],
+    ['mtf', 'توافق الأطر الزمنية', 'Multi-Timeframe Alignment', 'توافق الأطر الصغيرة والمتوسطة والكبيرة', 'Cross-timeframe directional trend confluence', 'ACTIVE', '1.0.0', { minPublishScore: 65, minScore: 58 }],
+    ['preExplosion', 'محرك ما قبل الانفجار المركب', 'Pre-Explosion 7-Pillar Engine', 'دمج التراكم وتدفق السيولة والـ MTF على شموع مغلقة', 'Weighted 7-pillar pre-explosion composite engine', 'ACTIVE', '2.0.0', { minPublishScore: 68, minScore: 65 }],
+    ['momentumConfirmation', 'تأكيد الزخم المتكامل', 'Momentum Confirmation Engine', 'تأكيد الزخم على شموع مغلقة عبر RSI وبولينجر والحجم وEMA21', 'Closed-candle momentum confirmation engine', 'TESTING', '1.0.0', { minPublishScore: 68, minScore: 60 }],
+    ['trendPullbackScalper', 'سكالبينغ الارتداد مع الاتجاه', 'Trend Pullback Scalper', 'ارتداد منظم على 5m داخل اتجاه صاعد مؤكد على 15m (متوقفة افتراضياً)', '5m pullback scalper inside confirmed 15m uptrend (paused by default)', 'PAUSED', '1.0.0', { minPublishScore: 68, minScore: 65 }],
+    ['pumpCandidate', 'مصنف مرشح الانطلاق', 'Pump Candidate Classifier', 'رصد التهيؤ القريب من الاختراق مع فلتر التضخم المسبق', 'Pre-pump coil & buyer aggression classifier', 'ACTIVE', '1.0.0', { minPublishScore: 68, minScore: 60 }],
   ];
-  return list.map(([key, nameAr, nameEn, descriptionAr, descriptionEn]) => ({
+  return list.map(([key, nameAr, nameEn, descriptionAr, descriptionEn, status, version, cfg]) => ({
     id: `strat-${key}`,
     strategyKey: key,
     nameAr,
     nameEn,
     descriptionAr,
     descriptionEn,
-    isEnabled: true,
-    version: '1.0.0',
-    config: { minPublishScore: 68 },
+    isEnabled: status === 'ACTIVE' || status === 'TESTING',
+    status,
+    version,
+    versionHistory: [
+      {
+        version,
+        updatedAt: now,
+        updatedBy: 'system',
+        note: 'Canonical default baseline',
+        status,
+        configSnapshot: cfg,
+      },
+    ],
+    config: cfg,
     createdAt: now,
     updatedAt: now,
   }));
@@ -1303,7 +1323,33 @@ export class PlatformStore {
       memberGroups: Array.isArray(parsed.memberGroups) && parsed.memberGroups.length > 0 ? parsed.memberGroups : defaults.memberGroups,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions.filter((s) => s.expiresAt > now) : [],
       markets: Array.isArray(parsed.markets) ? parsed.markets : defaults.markets,
-      strategies: Array.isArray(parsed.strategies) && parsed.strategies.length > 0 ? parsed.strategies : defaults.strategies,
+      strategies: (() => {
+        const incoming = Array.isArray(parsed.strategies) ? parsed.strategies : [];
+        const byKey = new Map<string, PlatformStrategy>();
+        for (const s of incoming) {
+          if (s && s.strategyKey) {
+            const fallbackStatus: UnifiedStrategyLifecycleStatus =
+              s.status || (s.isEnabled ? 'ACTIVE' : 'DISABLED');
+            byKey.set(s.strategyKey, {
+              ...s,
+              status: fallbackStatus,
+              versionHistory: Array.isArray(s.versionHistory) && s.versionHistory.length > 0
+                ? s.versionHistory
+                : [
+                    {
+                      version: s.version || '1.0.0',
+                      updatedAt: s.updatedAt || now,
+                      updatedBy: 'system',
+                      note: 'Restored baseline version',
+                      status: fallbackStatus,
+                      configSnapshot: s.config || {},
+                    },
+                  ],
+            });
+          }
+        }
+        return defaults.strategies.map((def) => byKey.get(def.strategyKey) || def);
+      })(),
       signals: (() => {
         const raw = Array.isArray(parsed.signals) ? parsed.signals : defaults.signals;
         const hasReal = raw.some((s) => !s.isDemo);
@@ -1403,10 +1449,12 @@ export class PlatformStore {
         );
       }
 
+      await ensureProDatabaseSchema(platformDatabase);
       this.databaseEnabled = true;
       console.log('[platform-store] PostgreSQL database connected and initialized successfully.');
       this.ensureEnvAdminSeeded();
       await this.flushPersistence();
+      await syncProStateToDatabase(platformDatabase, this.state);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(
@@ -3183,32 +3231,67 @@ export class PlatformStore {
 
   updateStrategy(
     idOrKey: string,
-    patch: { isEnabled?: boolean; config?: Record<string, unknown>; version?: string },
+    patch: {
+      isEnabled?: boolean;
+      status?: UnifiedStrategyLifecycleStatus;
+      config?: Record<string, unknown>;
+      version?: string;
+      note?: string;
+    },
     actor: { id: string; username: string; ipHash: string }
   ): PlatformStrategy | null {
     const strat = this.state.strategies.find(
       (s) => s.id === idOrKey || s.strategyKey === idOrKey
     );
     if (!strat) return null;
-    if (typeof patch.isEnabled === 'boolean') strat.isEnabled = patch.isEnabled;
+    if (patch.status) {
+      strat.status = patch.status;
+      strat.isEnabled = patch.status === 'ACTIVE' || patch.status === 'TESTING';
+    } else if (typeof patch.isEnabled === 'boolean') {
+      strat.isEnabled = patch.isEnabled;
+      strat.status = patch.isEnabled ? 'ACTIVE' : 'DISABLED';
+    }
     if (patch.config && typeof patch.config === 'object') {
       strat.config = { ...strat.config, ...patch.config };
     }
     if (typeof patch.version === 'string' && patch.version.trim()) {
       strat.version = patch.version.trim().slice(0, 24);
     }
-    strat.updatedAt = Date.now();
+    const now = Date.now();
+    strat.updatedAt = now;
+    const history = Array.isArray(strat.versionHistory) ? [...strat.versionHistory] : [];
+    const note =
+      typeof patch.note === 'string' && patch.note.trim()
+        ? patch.note.trim().slice(0, 200)
+        : `Updated to ${strat.status || (strat.isEnabled ? 'ACTIVE' : 'DISABLED')}`;
+    history.unshift({
+      version: strat.version,
+      updatedAt: now,
+      updatedBy: actor.username,
+      note,
+      status: strat.status || (strat.isEnabled ? 'ACTIVE' : 'DISABLED'),
+      configSnapshot: { ...strat.config },
+    });
+    strat.versionHistory = history.slice(0, 25);
+
     this.addAuditLog({
       actorUserId: actor.id,
       actorUsername: actor.username,
       action: 'strategy.update',
       targetType: 'strategy',
       targetId: strat.id,
-      summary: `Updated strategy ${strat.strategyKey} (enabled=${strat.isEnabled})`,
-      details: { strategyKey: strat.strategyKey, isEnabled: strat.isEnabled },
+      summary: `Updated strategy ${strat.strategyKey} (status=${strat.status}, v=${strat.version})`,
+      details: {
+        strategyKey: strat.strategyKey,
+        status: strat.status,
+        isEnabled: strat.isEnabled,
+        version: strat.version,
+        note,
+      },
       ipHash: actor.ipHash,
     });
     this.persist();
+    void syncProStateToDatabase(platformDatabase, this.state);
     return structuredClone(strat);
   }
 

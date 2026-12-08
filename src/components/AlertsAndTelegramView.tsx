@@ -37,6 +37,7 @@ import type {
   TelegramMessageFormatSettings,
   TelegramMessageLanguage,
   TelegramRecipient,
+  TelegramTemplateStyle,
   TelegramTpDisplayMode,
 } from '../engine/types.ts';
 import { formatDateTime, formatPrice } from '../utils/format.ts';
@@ -1598,6 +1599,32 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                   <option value="obsidian_gold">Obsidian Gold</option>
                   <option value="emerald_pro">Emerald Pro</option>
                   <option value="terminal_slate">Terminal Slate</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-slate-400 mb-1">
+                  {isAr ? 'نمط قالب الإشعار (نظام الطبقات الثلاث)' : 'Signal Template Style (3-Layer System)'}
+                </label>
+                <select
+                  value={savedFormat.templateStyle || 'detailed'}
+                  onChange={(e) =>
+                    handleUpdateFormat({
+                      templateStyle: e.target.value as TelegramTemplateStyle,
+                    })
+                  }
+                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg px-3 py-2 text-white"
+                >
+                  <option value="detailed">
+                    {isAr
+                      ? 'مفصّل (3 طبقات كاملة: السعر + المؤشرات + التوافق + النصيحة)'
+                      : 'Detailed (Full 3-Layer: Snapshot + Indicators + Advice)'}
+                  </option>
+                  <option value="compact">
+                    {isAr
+                      ? 'مختصر (3 طبقات سريعة: السعر + المستويات الافتراضية + النصيحة)'
+                      : 'Compact (Fast 3-Layer: Snapshot + Simulated Levels + Advice)'}
+                  </option>
                 </select>
               </div>
             </div>

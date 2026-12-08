@@ -5,6 +5,7 @@ import { applyBtcGuardToPreExplosion, evaluateBtcRegimeGuard } from './btcGuard.
 import { createDefaultSettings } from './defaultSettings.ts';
 import { calcIndicators } from './indicators.ts';
 import { evaluatePreExplosionEngine } from './preExplosion.ts';
+import { evaluateMomentumConfirmation } from './momentumConfirmationStrategy.ts';
 import { compareSignalsDescending, computeSignalReliability, computeUnifiedScore } from './scoring.ts';
 import {
   buildTimeframeBiasRow,
@@ -373,8 +374,8 @@ export async function runClientScan(
   onProgress?.(0, total);
 
   const results: UnifiedScanResult[] = [];
-  const primaryTf = settings.timeframes.earlyDetection;
-  const confirmTf = settings.timeframes.earlyConfirm;
+  const primaryTf = settings?.timeframes?.earlyDetection || '1h';
+  const confirmTf = settings?.timeframes?.earlyConfirm || '4h';
 
   // Run in chunks of 4 concurrent pairs
   const chunkSize = 4;
@@ -406,16 +407,16 @@ export async function runClientScan(
           );
 
           const expInd = calcIndicators(primaryCandles, {
-            bbPeriod: settings.explosionConfig.bbPeriod,
-            bbStdDev: settings.explosionConfig.bbStdDev,
-            stochPeriod: settings.explosionConfig.stochPeriod,
+            bbPeriod: settings?.explosionConfig?.bbPeriod ?? 20,
+            bbStdDev: settings?.explosionConfig?.bbStdDev ?? 2,
+            stochPeriod: settings?.explosionConfig?.stochPeriod ?? 14,
           });
           const explosion = evaluateExplosion(expInd, settings.explosionConfig);
-          const preBreakout = evaluatePreBreakout(primaryCandles, primaryInd, settings.timeframes.preBreakout);
-          const momentum = evaluateMomentum(primaryCandles, primaryInd, settings.timeframes.momentum);
+          const preBreakout = evaluatePreBreakout(primaryCandles, primaryInd, settings?.timeframes?.preBreakout || '4h');
+          const momentum = evaluateMomentum(primaryCandles, primaryInd, settings?.timeframes?.momentum || '1h');
           const scalping = evaluateScalping(scalpInd, '5m');
           const scalpingExplosion = evaluateScalpingExplosion(scalpCandles, scalpInd, '5m');
-          const breakout = evaluateBreakout(primaryCandles, primaryInd, settings.timeframes.breakout);
+          const breakout = evaluateBreakout(primaryCandles, primaryInd, settings?.timeframes?.breakout || '1h');
 
           const extraRows: TimeframeBiasRow[] = [
             buildTimeframeBiasRow('5m', scalpInd),
@@ -515,6 +516,27 @@ export async function runClientScan(
 
           const binanceUrl = `https://www.binance.com/en/trade/${ticker.baseAsset}_USDT?type=spot`;
 
+          const mcLastCandle = primaryCandles[primaryCandles.length - 1];
+          const momentumConfirmation = evaluateMomentumConfirmation({
+            timeframe: primaryTf,
+            candleClosed: Boolean(mcLastCandle && mcLastCandle.closeTime <= Date.now()),
+            rsi: primaryInd.rsi,
+            previousRsi: primaryInd.prevRsi,
+            bollingerMid: primaryInd.bollinger.mid,
+            bollingerUpper: primaryInd.bollinger.upper,
+            bollingerWidth: primaryInd.bollinger.width,
+            bollingerAverageWidth: primaryInd.bollinger.avgWidth,
+            macdLine: primaryInd.macd.line,
+            macdSignal: primaryInd.macd.signal,
+            macdHistogram: primaryInd.macd.histogram,
+            previousMacdHistogram: primaryInd.macd.prevHistogram,
+            volumeRatio20: primaryInd.volumeRatio20,
+            close: primaryInd.lastClose,
+            ema21: primaryInd.ema21,
+            ema21SlopePct: primaryInd.ema21SlopePct,
+            bullishCandle: primaryInd.bullCandle,
+          });
+
           results.push({
             symbol: ticker.symbol,
             baseAsset: ticker.baseAsset,
@@ -542,6 +564,7 @@ export async function runClientScan(
             ...unified,
             ...reliability,
             unusualVolume,
+            momentumConfirmation,
           });
         } catch {
           // ignore single symbol error
@@ -553,11 +576,18 @@ export async function runClientScan(
     );
   }
 
-  // Evaluate global BTC Regime Guard on 1H candles when running client-side fallback
+  // Evaluate global BTC Regime Guard on 5m, 15m & 1H candles when running client-side fallback
   try {
     const btcTicker = usdtTickers.find((u) => u.symbol === 'BTCUSDT') || null;
-    const btcCandles1h = await fetchClosedKlinesClient('BTCUSDT', '1h', 120);
-    lastClientBtcRegime = evaluateBtcRegimeGuard(btcCandles1h, btcTicker);
+    const [btcCandles1h, btcCandles15m, btcCandles5m] = await Promise.all([
+      fetchClosedKlinesClient('BTCUSDT', '1h', 120),
+      fetchClosedKlinesClient('BTCUSDT', '15m', 60).catch(() => []),
+      fetchClosedKlinesClient('BTCUSDT', '5m', 60).catch(() => []),
+    ]);
+    lastClientBtcRegime = evaluateBtcRegimeGuard(btcCandles1h, btcTicker, Date.now(), {
+      candles5m: btcCandles5m,
+      candles15m: btcCandles15m,
+    });
     if (settings.btcGuardEnabled !== false && lastClientBtcRegime) {
       for (const item of results) {
         if (item.preExplosion) {

@@ -1,3 +1,5 @@
+import type { MomentumConfirmationResult } from './momentumConfirmationStrategy.ts';
+
 export const ALL_TIMEFRAMES = [
   '1m',
   '3m',
@@ -617,6 +619,7 @@ export interface UnifiedScanResult {
     riskRewardRatio: number;
     score: number;
   };
+  momentumConfirmation?: MomentumConfirmationResult;
 }
 
 export interface ExplosionConfig {
@@ -626,6 +629,40 @@ export interface ExplosionConfig {
   bbStdDev: number;
   stochPeriod: number;
   relVolThreshold: number;
+}
+
+export type ProOperationsAlertCategory =
+  | 'high_priority_opportunity'
+  | 'early_activity'
+  | 'momentum_building'
+  | 'breakout_pending'
+  | 'strategy_conflict'
+  | 'signal_invalidated'
+  | 'telegram_success'
+  | 'telegram_failure'
+  | 'system_warning';
+
+export interface ProOperationsVisualConfig {
+  enabledAlertCategories: Record<ProOperationsAlertCategory, boolean>;
+  minAlertPriority: 'low' | 'medium' | 'high' | 'critical';
+  soundEnabled: boolean;
+  popupsEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: number; // 0-23 UTC/local hour
+  quietHoursEnd: number;   // 0-23 UTC/local hour
+  popupDurationMs: number;
+  cardDensity: 'comfortable' | 'compact';
+  layoutDensity: 'balanced' | 'dense';
+  showLiveTicker: boolean;
+  motionPreference: 'full' | 'reduced';
+  visibleCardMetrics: {
+    volume: boolean;
+    spread: boolean;
+    btcContext: boolean;
+    strategyVotes: boolean;
+    levelsLadder: boolean;
+    educationalNote: boolean;
+  };
 }
 
 export interface ScannerSettings {
@@ -641,6 +678,7 @@ export interface ScannerSettings {
   btcGuardEnabled?: boolean;
   enableUnusualVolumeTelegram?: boolean;
   preExplosionWeights?: PreExplosionWeights;
+  proOperationsConfig?: ProOperationsVisualConfig;
   enabledStrategies: Record<StrategyId, boolean>;
   timeframes: {
     earlyDetection: Timeframe;
@@ -671,6 +709,8 @@ export type TelegramCardTheme =
 
 export type TelegramTpDisplayMode = 'all_3' | 'tp1_tp2' | 'tp1_only';
 
+export type TelegramTemplateStyle = 'compact' | 'detailed';
+
 export interface TelegramRecipient {
   id: string;
   chatId: string;
@@ -683,6 +723,7 @@ export interface TelegramMessageFormatSettings {
   deliveryMode: TelegramDeliveryMode;
   messageLanguage: TelegramMessageLanguage;
   cardTheme: TelegramCardTheme;
+  templateStyle?: TelegramTemplateStyle;
   includeEntryExitMatrix: boolean;
   includeWatchZone?: boolean;
   includeRiskRewardRatio?: boolean;
@@ -1207,6 +1248,11 @@ export interface BtcRegimeSnapshot {
   altcoinScoreAdjustment: number;
   blockNewAltcoinAlerts: boolean;
   updatedAt: number;
+  change5mPct?: number;
+  change15mPct?: number;
+  trend5m?: 'bullish' | 'bearish' | 'neutral';
+  trend15m?: 'bullish' | 'bearish' | 'neutral';
+  trend1h?: 'bullish' | 'bearish' | 'neutral';
 }
 
 export type PaperPositionStatus =

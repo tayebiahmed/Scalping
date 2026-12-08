@@ -43,7 +43,6 @@ import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OpportunityIntelligenceView } from './components/OpportunityIntelligenceView.tsx';
-import { ProSummaryPanel } from './components/ProSummaryPanel.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
 import {
   PaperPortfolioView,
@@ -82,14 +81,39 @@ import {
   platformApi,
   type AuthSessionState,
 } from './engine/platformClient.ts';
-import type { PlatformUser } from './engine/platformTypes.ts';
-import { createDefaultSettings } from './engine/defaultSettings.ts';
+import type {
+  PlatformStrategy,
+  PlatformUser,
+  UnifiedStrategyLifecycleStatus,
+} from './engine/platformTypes.ts';
+import { ProSummaryPanel } from './components/ProSummaryPanel.tsx';
+import { ProFloatingAlertStack } from './pro/components/ProFloatingAlertStack.tsx';
+import { ProNotificationCenterDrawer } from './pro/components/ProNotificationCenterDrawer.tsx';
+import { ProVisualConfigDrawer } from './pro/components/ProVisualConfigDrawer.tsx';
+import type { GeminiExplainResult } from './pro/components/ProTradeIntelligencePage.tsx';
+import {
+  createDefaultSettings,
+  DEFAULT_PRO_OPERATIONS_CONFIG,
+  normalizeScannerSettings,
+} from './engine/defaultSettings.ts';
+import {
+  buildProInsightsSnapshot,
+  type ProInsightsSnapshot,
+} from './engine/proInsights.ts';
+import {
+  detectProNotificationEvents,
+  isWithinQuietHours,
+  mergeNotificationHistory,
+  shouldDeliverPopupNotification,
+  type ProNotificationEvent,
+} from './engine/proNotifications.ts';
 import { computeTrackedOutcomeStats } from './engine/outcomes.ts';
 import {
   closePaperPositionManually,
   computePaperPortfolioStats,
   createInitialPaperPortfolio,
   isPaperPositionOpen,
+  normalizePaperPortfolioState,
   openPaperPosition,
 } from './engine/paperTrading.ts';
 import { evaluateAnalysisAdvice } from './engine/scalpingAuto.ts';
@@ -151,6 +175,9 @@ const ProMemberAdminPage = React.lazy(() =>
 );
 const ProContentPage = React.lazy(() =>
   import('./pro/components/ProContentPage.tsx').then((module) => ({ default: module.ProContentPage }))
+);
+const ProPaperTradingPage = React.lazy(() =>
+  import('./pro/components/ProPaperTradingPage.tsx').then((module) => ({ default: module.ProPaperTradingPage }))
 );
 import {
   formatCompactUsd,
@@ -250,31 +277,18 @@ export default function App() {
     useState<TrainingParameterSuggestion | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settings, setSettings] = useState<ScannerSettings>(() => {
-    const defaults = createDefaultSettings();
     try {
       const cached = localStorage.getItem('binance_scanner_settings');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed && typeof parsed === 'object') {
-          return {
-            ...defaults,
-            ...parsed,
-            btcGuardEnabled: parsed.btcGuardEnabled ?? defaults.btcGuardEnabled,
-            enableUnusualVolumeTelegram:
-              typeof parsed.enableUnusualVolumeTelegram === 'boolean'
-                ? parsed.enableUnusualVolumeTelegram
-                : defaults.enableUnusualVolumeTelegram,
-            telegram: {
-              ...defaults.telegram,
-              ...(parsed.telegram || {}),
-            },
-          };
+          return normalizeScannerSettings(parsed);
         }
       }
     } catch {
       // ignore
     }
-    return defaults;
+    return createDefaultSettings();
   });
   const [results, setResults] = useState<UnifiedScanResult[]>(() => {
     try {
@@ -323,7 +337,7 @@ export default function App() {
             cached.portfolio &&
             Array.isArray(cached.portfolio.positions) &&
             cached.portfolio.config
-          ) return cached.portfolio;
+          ) return normalizePaperPortfolioState(cached.portfolio);
         }
       }
     } catch {
@@ -351,6 +365,8 @@ export default function App() {
   );
   const [autoPaperTradingStatus, setAutoPaperTradingStatus] = useState<PaperAutoTradingStatus | null>(null);
   const [binanceSpotStatus, setBinanceSpotStatus] = useState<BinanceSpotStatus | null>(null);
+  const [platformStrategies, setPlatformStrategies] = useState<PlatformStrategy[]>([]);
+  const [geminiExplain, setGeminiExplain] = useState<GeminiExplainResult | null>(null);
   const [progress, setProgress] = useState<ProgressSnapshot>({
     running: false,
     scanned: 0,
@@ -395,7 +411,33 @@ export default function App() {
   });
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [proNotifications, setProNotifications] = useState<ProNotificationEvent[]>(() => {
+    try {
+      const raw = localStorage.getItem('scalpingdz_pro_notifications_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.slice(0, 80);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const [floatingPopups, setFloatingPopups] = useState<ProNotificationEvent[]>([]);
+  const [notificationsMuted, setNotificationsMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('scalpingdz_pro_muted_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
+  const [visualConfigOpen, setVisualConfigOpen] = useState(false);
   const seenAlertIdsRef = useRef<Set<string> | null>(null);
+  const prevProSnapshotRef = useRef<ProInsightsSnapshot | null>(null);
+  const prevDiagnosticsRef = useRef<ConnectionDiagnostics | null>(null);
+  const proNotificationSignaturesRef = useRef<Record<string, number>>({});
+  const lastBeepAtRef = useRef(0);
   // Ignore late polling responses so an older snapshot cannot overwrite newer paper trades.
   const fetchRequestIdRef = useRef(0);
   const liveTicksRef = useRef<Map<string, LiveStreamTickUpdate>>(new Map());
@@ -672,6 +714,34 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
 
+  const playAlertChime = useCallback(() => {
+    const now = Date.now();
+    if (now - lastBeepAtRef.current < 2500) return;
+    lastBeepAtRef.current = now;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(740, ctx.currentTime);
+        osc.frequency.setValueAtTime(988, ctx.currentTime + 0.09);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.26);
+      }
+    } catch {
+      // Browser autoplay policy may block audio before interaction
+    }
+  }, []);
+
   const processIncomingAlerts = useCallback(
     (incoming: AlertLogEntry[]) => {
       setAlerts(incoming);
@@ -690,28 +760,7 @@ export default function App() {
           setUnreadAlerts((n) => n + fresh.length);
         }
         if (soundEnabled) {
-          try {
-            const AudioCtx =
-              window.AudioContext ||
-              (window as unknown as { webkitAudioContext: typeof AudioContext })
-                .webkitAudioContext;
-            if (AudioCtx) {
-              const ctx = new AudioCtx();
-              const osc = ctx.createOscillator();
-              const gain = ctx.createGain();
-              osc.type = 'sine';
-              osc.frequency.setValueAtTime(740, ctx.currentTime);
-              osc.frequency.setValueAtTime(988, ctx.currentTime + 0.09);
-              gain.gain.setValueAtTime(0.06, ctx.currentTime);
-              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-              osc.connect(gain);
-              gain.connect(ctx.destination);
-              osc.start();
-              osc.stop(ctx.currentTime + 0.26);
-            }
-          } catch {
-            // Browser autoplay policy may block audio before interaction
-          }
+          playAlertChime();
         }
         if (
           typeof window !== 'undefined' &&
@@ -729,14 +778,91 @@ export default function App() {
         }
       }
     },
-    [page, soundEnabled]
+    [page, soundEnabled, playAlertChime]
   );
+
+  // Persist PRO Operations Room notifications locally across reloads
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'scalpingdz_pro_notifications_v1',
+        JSON.stringify(proNotifications.slice(0, 80))
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [proNotifications]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('scalpingdz_pro_muted_v1', String(notificationsMuted));
+    } catch {
+      // ignore
+    }
+  }, [notificationsMuted]);
+
+  const liveProSnapshot = useMemo(
+    () => buildProInsightsSnapshot(results, btcRegime, { platformStrategies, settings }),
+    [results, btcRegime, platformStrategies, settings]
+  );
+
+  const proVisualConfig = settings?.proOperationsConfig || DEFAULT_PRO_OPERATIONS_CONFIG;
+
+  // Event-driven notification detector (real snapshot transitions, Telegram alerts, connection diagnostics)
+  useEffect(() => {
+    if (!canReadScanner) return;
+    const seenIds = seenAlertIdsRef.current ?? new Set<string>();
+    const detection = detectProNotificationEvents({
+      prevSnapshot: prevProSnapshotRef.current,
+      nextSnapshot: liveProSnapshot,
+      incomingAlerts: alerts,
+      seenAlertIds: seenIds,
+      prevDiagnostics: prevDiagnosticsRef.current,
+      nextDiagnostics: diagnostics,
+      seenSignatures: proNotificationSignaturesRef.current,
+      config: proVisualConfig,
+    });
+
+    prevProSnapshotRef.current = liveProSnapshot;
+    prevDiagnosticsRef.current = diagnostics;
+    proNotificationSignaturesRef.current = detection.nextSeenSignatures;
+    if (seenAlertIdsRef.current === null) {
+      seenAlertIdsRef.current = new Set(alerts.map((a) => a.id));
+    } else {
+      for (const id of detection.newlySeenAlertIds) {
+        seenAlertIdsRef.current.add(id);
+      }
+    }
+
+    if (detection.events.length > 0) {
+      setProNotifications((prev) => mergeNotificationHistory(prev, detection.events, 80));
+      const popupsToQueue = detection.events.filter((ev) =>
+        shouldDeliverPopupNotification(ev, proVisualConfig, notificationsMuted)
+      );
+      if (popupsToQueue.length > 0) {
+        setFloatingPopups((prev) => [...popupsToQueue, ...prev].slice(0, 3));
+        if (
+          proVisualConfig.soundEnabled &&
+          !notificationsMuted &&
+          popupsToQueue.some((ev) => ev.priority === 'critical' || ev.priority === 'high')
+        ) {
+          playAlertChime();
+        }
+        const duration = Math.max(3000, proVisualConfig.popupDurationMs || 7500);
+        for (const ev of popupsToQueue) {
+          window.setTimeout(() => {
+            setFloatingPopups((curr) => curr.filter((x) => x.id !== ev.id));
+          }, duration);
+        }
+      }
+    }
+  }, [canReadScanner, liveProSnapshot, alerts, diagnostics, proVisualConfig, notificationsMuted, playAlertChime]);
 
   const fetchAllData = useCallback(async () => {
     const requestId = ++fetchRequestIdRef.current;
     const allowPrivateTrading = isAdminActive && !isMemberMode;
     try {
-      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes, binanceSpotRes] =
+      const [settingsRes, scanRes, diagRes, alertsRes, outcomesRes, paperRes, binanceSpotRes, proStratsRes] =
         await Promise.all([
           safeFetchJson<{ settings: ScannerSettings }>('/api/settings', undefined, 4000),
           safeFetchJson<{
@@ -772,18 +898,22 @@ export default function App() {
                 status?: BinanceSpotStatus;
               }>('/api/binance-spot/status', undefined, 4000)
             : Promise.resolve(null),
+          allowPrivateTrading
+            ? platformApi.getProStrategies().catch(() => null)
+            : Promise.resolve(null),
         ]);
 
       // Polls can overlap; only the newest complete snapshot may update the UI.
       if (requestId !== fetchRequestIdRef.current) return;
 
       if (settingsRes.ok && settingsRes.data?.settings) {
-        setSettings(settingsRes.data.settings);
+        const normalizedSettings = normalizeScannerSettings(settingsRes.data.settings);
+        setSettings(normalizedSettings);
         if (!isMemberMode) {
           try {
             localStorage.setItem(
               'binance_scanner_settings',
-              JSON.stringify(settingsRes.data.settings)
+              JSON.stringify(normalizedSettings)
             );
           } catch {
             // ignore
@@ -854,18 +984,18 @@ export default function App() {
       }
 
       if (allowPrivateTrading && paperRes && paperRes.ok && paperRes.data?.portfolio) {
-        const incoming = paperRes.data.portfolio as PaperPortfolioState;
-        const previous = paperPortfolioRef.current;
+        const incoming = normalizePaperPortfolioState(paperRes.data.portfolio);
+        const previous = normalizePaperPortfolioState(paperPortfolioRef.current);
         // Merge by stable position ID. Polling may return a partial/stale snapshot;
         // never let it erase trades already seen by this browser session.
         const positionsById = new Map(previous.positions.map((position) => [position.id, position]));
         for (const position of incoming.positions) positionsById.set(position.id, position);
-        const merged: PaperPortfolioState = {
+        const merged: PaperPortfolioState = normalizePaperPortfolioState({
           ...incoming,
           positions: [...positionsById.values()]
             .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt))
             .slice(0, 150),
-        };
+        });
         paperPortfolioRef.current = merged;
         setPaperPortfolio(merged);
         setPaperStats(computePaperPortfolioStats(merged));
@@ -877,10 +1007,54 @@ export default function App() {
       if (allowPrivateTrading && binanceSpotRes && binanceSpotRes.ok && binanceSpotRes.data?.status) {
         setBinanceSpotStatus(binanceSpotRes.data.status);
       }
+      if (allowPrivateTrading && proStratsRes && proStratsRes.ok && Array.isArray(proStratsRes.data?.strategies)) {
+        setPlatformStrategies(proStratsRes.data.strategies);
+      }
     } catch {
       // Handled by diagnostics display
     }
   }, [selectedSymbol, processIncomingAlerts, isAdminActive, isMemberMode]);
+
+  const handleRetryTelegramEvent = useCallback(
+    async (ev: ProNotificationEvent) => {
+      if (!ev.symbol || ev.symbol === 'SYSTEM' || isMemberMode) return;
+      const res = await safeFetchJson<{ ok: boolean; error?: string }>(
+        '/api/telegram/send-symbol',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: ev.symbol,
+            timeframe: ev.timeframe || '1h',
+          }),
+        },
+        6000
+      );
+      await fetchAllData();
+      if (!res.ok) {
+        setProNotifications((prev) =>
+          mergeNotificationHistory(
+            prev,
+            [
+              {
+                ...ev,
+                id: `tg-retry-fail-${Date.now()}`,
+                signature: `tg:retry:${ev.symbol}:${Date.now()}`,
+                category: 'telegram_failure',
+                priority: 'critical',
+                statusAr: res.error || 'تعذرت إعادة الإرسال إلى Telegram',
+                statusEn: res.error || 'Telegram retry failed',
+                createdAt: Date.now(),
+                read: false,
+              },
+            ],
+            80
+          )
+        );
+      }
+    },
+    [isMemberMode, fetchAllData]
+  );
 
   const fetchBinanceSpotStatus = useCallback(async (forceRefresh = false) => {
     if (!isAdminActive || isMemberMode) return;
@@ -1001,9 +1175,11 @@ export default function App() {
           stats?: PaperPortfolioStats;
         };
         if (data.portfolio) {
-          setPaperPortfolio(data.portfolio);
+          const normalizedPortfolio = normalizePaperPortfolioState(data.portfolio);
+          paperPortfolioRef.current = normalizedPortfolio;
+          setPaperPortfolio(normalizedPortfolio);
           setPaperStats(
-            data.stats || computePaperPortfolioStats(data.portfolio)
+            data.stats || computePaperPortfolioStats(normalizedPortfolio)
           );
         }
       } catch {
@@ -1021,7 +1197,7 @@ export default function App() {
     const openSyms = paperPortfolio.positions
       .filter((p) => isPaperPositionOpen(p.status))
       .map((p) => p.symbol);
-    const pinnedSym = paperPortfolio.config.pinnedScalpSymbol;
+    const pinnedSym = paperPortfolio.config?.pinnedScalpSymbol;
     const topResultSyms = results.slice(0, 6).map((r) => r.symbol);
     return [
       'BTCUSDT',
@@ -1034,7 +1210,7 @@ export default function App() {
     ];
   }, [
     paperPortfolio.positions,
-    paperPortfolio.config.pinnedScalpSymbol,
+    paperPortfolio.config?.pinnedScalpSymbol,
     results,
     selectedSymbol,
     analystSymbol,
@@ -1152,11 +1328,8 @@ export default function App() {
 
   const handleUpdateSettings = async (patch: Partial<ScannerSettings>) => {
     if (isMemberMode || !isAdminActive) return;
-    const current = settings || createDefaultSettings();
-    const updated: ScannerSettings = {
-      ...current,
-      ...patch,
-    };
+    const current = normalizeScannerSettings(settings);
+    const updated = normalizeScannerSettings(patch, current);
     setSettings(updated);
     try {
       localStorage.setItem('binance_scanner_settings', JSON.stringify(updated));
@@ -1175,7 +1348,7 @@ export default function App() {
     );
 
     if (res.ok && res.data?.settings) {
-      setSettings(res.data.settings);
+      setSettings(normalizeScannerSettings(res.data.settings));
     }
     await fetchAllData();
   };
@@ -1196,17 +1369,18 @@ export default function App() {
     );
 
     if (res.ok && res.data?.settings) {
-      setSettings(res.data.settings);
+      const normalized = normalizeScannerSettings(res.data.settings);
+      setSettings(normalized);
       try {
         localStorage.setItem(
           'binance_scanner_settings',
-          JSON.stringify(res.data.settings)
+          JSON.stringify(normalized)
         );
       } catch {
         // ignore
       }
       await fetchAllData();
-      return res.data.settings;
+      return normalized;
     }
 
     const fallback = createDefaultSettings();
@@ -1315,7 +1489,7 @@ export default function App() {
     const pe = coin.preExplosion;
     const payload = {
       symbol: coin.symbol,
-      timeframe: settings?.primaryTimeframe || coin.earlyDetection.timeframe,
+      timeframe: settings?.primaryTimeframe || coin.earlyDetection?.timeframe || '1h',
       stageAtEntry: pe?.lifecycle.stage || coin.gradeEn,
       scoreAtEntry: pe?.preExplosionScore ?? coin.totalScore,
       entryPrice: coin.price,
@@ -1343,16 +1517,20 @@ export default function App() {
     );
 
     if (res.ok && res.data?.portfolio) {
-      setPaperPortfolio(res.data.portfolio);
-      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      const normalized = normalizePaperPortfolioState(res.data.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(normalized));
       return;
     }
 
     // Client fallback for static builds
-    const local = openPaperPosition(paperPortfolio, payload);
+    const local = openPaperPosition(normalizePaperPortfolioState(paperPortfolio), payload);
     if (local.ok) {
-      setPaperPortfolio(local.portfolio);
-      setPaperStats(computePaperPortfolioStats(local.portfolio));
+      const normalized = normalizePaperPortfolioState(local.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(computePaperPortfolioStats(normalized));
     }
   };
 
@@ -1402,9 +1580,10 @@ export default function App() {
     );
 
     if (res.ok && res.data?.portfolio) {
-      paperPortfolioRef.current = res.data.portfolio;
-      setPaperPortfolio(res.data.portfolio);
-      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      const normalized = normalizePaperPortfolioState(res.data.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(normalized));
       await fetchAllData();
       return { ok: true };
     }
@@ -1414,11 +1593,12 @@ export default function App() {
     }
 
     // Client fallback for static builds
-    const local = openPaperPosition(paperPortfolio, payload);
+    const local = openPaperPosition(normalizePaperPortfolioState(paperPortfolio), payload);
     if (local.ok) {
-      paperPortfolioRef.current = local.portfolio;
-      setPaperPortfolio(local.portfolio);
-      setPaperStats(computePaperPortfolioStats(local.portfolio));
+      const normalized = normalizePaperPortfolioState(local.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(computePaperPortfolioStats(normalized));
       return { ok: true };
     }
     return { ok: false, error: local.reason || 'Failed to open virtual trade' };
@@ -1442,19 +1622,21 @@ export default function App() {
       8000
     );
     if (res.ok && res.data?.portfolio) {
-      paperPortfolioRef.current = res.data.portfolio;
-      setPaperPortfolio(res.data.portfolio);
-      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      const normalized = normalizePaperPortfolioState(res.data.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(normalized));
       return { ok: true };
     }
     if (res.data?.error) {
       return { ok: false, error: res.data.error };
     }
-    const local = closePaperPositionManually(paperPortfolio, id);
+    const local = closePaperPositionManually(normalizePaperPortfolioState(paperPortfolio), id);
     if (local.ok) {
-      paperPortfolioRef.current = local.portfolio;
-      setPaperPortfolio(local.portfolio);
-      setPaperStats(computePaperPortfolioStats(local.portfolio));
+      const normalized = normalizePaperPortfolioState(local.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(computePaperPortfolioStats(normalized));
       return { ok: true };
     }
     return { ok: false, error: 'Failed to close position' };
@@ -1479,9 +1661,10 @@ export default function App() {
       5000
     );
     if (res.ok && res.data?.portfolio) {
-      paperPortfolioRef.current = res.data.portfolio;
-      setPaperPortfolio(res.data.portfolio);
-      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      const normalized = normalizePaperPortfolioState(res.data.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(normalized));
       if (res.data.autoPaperTrading) {
         setAutoPaperTradingStatus(res.data.autoPaperTrading);
       }
@@ -1490,7 +1673,11 @@ export default function App() {
     if (res.data?.error) {
       return { ok: false, error: res.data.error };
     }
-    const next = { ...paperPortfolio, config: { ...paperPortfolio.config, ...patch } };
+    const basePortfolio = normalizePaperPortfolioState(paperPortfolio);
+    const next = normalizePaperPortfolioState({
+      ...basePortfolio,
+      config: { ...basePortfolio.config, ...patch },
+    });
     paperPortfolioRef.current = next;
     setPaperPortfolio(next);
     setPaperStats(computePaperPortfolioStats(next));
@@ -1512,16 +1699,66 @@ export default function App() {
       4000
     );
     if (res.ok && res.data?.portfolio) {
-      setPaperPortfolio(res.data.portfolio);
-      setPaperStats(res.data.stats || computePaperPortfolioStats(res.data.portfolio));
+      const normalized = normalizePaperPortfolioState(res.data.portfolio);
+      paperPortfolioRef.current = normalized;
+      setPaperPortfolio(normalized);
+      setPaperStats(res.data.stats || computePaperPortfolioStats(normalized));
       return;
     }
+    const basePortfolio = normalizePaperPortfolioState(paperPortfolio);
     const fresh = createInitialPaperPortfolio({
-      ...paperPortfolio.config,
+      ...basePortfolio.config,
       ...(startingBalanceUsd ? { startingBalanceUsd } : {}),
     });
+    paperPortfolioRef.current = fresh;
     setPaperPortfolio(fresh);
     setPaperStats(computePaperPortfolioStats(fresh));
+  };
+
+  const handleUpdateProStrategy = async (
+    strategyId: string,
+    patch: {
+      isEnabled?: boolean;
+      status?: UnifiedStrategyLifecycleStatus;
+      version?: string;
+      note?: string;
+      config?: Record<string, unknown>;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await platformApi.updateStrategyConfig(strategyId, patch);
+    if (res.ok && res.data?.strategy) {
+      const updated = res.data.strategy;
+      setPlatformStrategies((prev) => {
+        const exists = prev.some((s) => s.strategyKey === updated.strategyKey || s.id === updated.id);
+        return exists
+          ? prev.map((s) => (s.strategyKey === updated.strategyKey || s.id === updated.id ? updated : s))
+          : [...prev, updated];
+      });
+      return { ok: true };
+    }
+    return { ok: false, error: res.error || 'Failed to update strategy' };
+  };
+
+  const handleExplainSymbolWithGemini = async (symbol: string) => {
+    setGeminiExplain({ symbol, loading: true, text: null, error: null });
+    const res = await platformApi.explainSymbolWithGemini(symbol, lang === 'en' ? 'en' : 'ar');
+    if (res.ok && res.data?.explanation) {
+      setGeminiExplain({
+        symbol,
+        loading: false,
+        text: res.data.explanation,
+        error: null,
+        model: res.data.model,
+        generatedAt: res.data.generatedAt,
+      });
+      return;
+    }
+    setGeminiExplain({
+      symbol,
+      loading: false,
+      text: null,
+      error: res.error || res.data?.error || (lang === 'ar' ? 'تعذر الحصول على شرح Gemini (تأكد من إعداد GEMINI_API_KEY)' : 'Gemini explain unavailable (check GEMINI_API_KEY)'),
+    });
   };
 
   // Dashboard Metrics
@@ -1540,8 +1777,8 @@ export default function App() {
       (r) =>
         r.preBreakout.score >= 60 ||
         r.ignition?.stage === 'pre_ignition' ||
-        r.earlyDetection.classification === 'Near Breakout' ||
-        r.earlyDetection.classification === 'Building Momentum'
+        r.earlyDetection?.classification === 'Near Breakout' ||
+        r.earlyDetection?.classification === 'Building Momentum'
     ).length;
     const momentumCount = results.filter((r) => r.momentum.score >= 60).length;
     const mtfCount = results.filter((r) => r.mtf.aligned).length;
@@ -1581,7 +1818,7 @@ export default function App() {
         (r.reliabilityScore ?? 0) >= 65 &&
         r.riskLevel !== 'high' &&
         r.ignition?.stage !== 'late_chasing' &&
-        r.earlyDetection.classification !== 'Failed Breakout'
+        r.earlyDetection?.classification !== 'Failed Breakout'
     ).length;
     return {
       monitored: results.length,
@@ -1744,7 +1981,7 @@ export default function App() {
           (r.reliabilityScore ?? r.totalScore) < 65 ||
           r.riskLevel === 'high' ||
           r.ignition?.stage === 'late_chasing' ||
-          r.earlyDetection.classification === 'Failed Breakout'
+          r.earlyDetection?.classification === 'Failed Breakout'
         ) {
           return false;
         }
@@ -1759,7 +1996,7 @@ export default function App() {
       if (activeStrategyTab === 'breakout') return r.breakout.score >= 45;
       if (activeStrategyTab === 'mtf') return r.mtf.aligned;
       if (activeStrategyTab === 'earlyDetection')
-        return r.earlyDetection.score >= 40;
+        return (r.earlyDetection?.score ?? 0) >= 40;
       return true;
     });
 
@@ -1795,7 +2032,7 @@ export default function App() {
         return b.breakout.score - a.breakout.score;
       if (activeStrategyTab === 'mtf') return b.mtf.score - a.mtf.score;
       if (activeStrategyTab === 'earlyDetection')
-        return b.earlyDetection.score - a.earlyDetection.score;
+        return (b.earlyDetection?.score ?? 0) - (a.earlyDetection?.score ?? 0);
       return b.totalScore - a.totalScore;
     });
   }, [
@@ -2059,6 +2296,26 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === 'admin' && pathname === '/pro/paper') {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل التداول الورقي...' : 'Loading paper trading...'}</div>}>
+        <ProPaperTradingPage
+          lang={lang}
+          results={results}
+          btcRegime={btcRegime}
+          paperPortfolio={paperPortfolio}
+          paperStats={paperStats}
+          binanceSpotStatus={binanceSpotStatus}
+          onUpdateConfig={handleUpdatePaperConfig}
+          onOpenPaperTrade={handleOpenPaperTrade}
+          onClosePosition={handleClosePaperPosition}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (currentUser.role === 'admin' && pathname === '/pro/opportunities') {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مركز الفرص...' : 'Loading opportunity intelligence...'}</div>}>
@@ -2067,12 +2324,20 @@ export default function App() {
           results={results}
           progress={progress}
           btcRegime={btcRegime}
+          settings={settings}
+          platformStrategies={platformStrategies}
           watchlist={watchlist}
           onToggleWatchlist={handleToggleWatchlist}
           onOpenChart={(symbol, tf) => {
             setSelectedSymbol(symbol);
             if (tf) setChartTimeframe(tf);
             navigatePath('/pro/intelligence');
+          }}
+          onPaperSimulate={handleOpenPaperTrade}
+          onExplainCoin={(insight) => {
+            setSelectedSymbol(insight.symbol);
+            navigatePath('/pro/intelligence');
+            void handleExplainSymbolWithGemini(insight.symbol);
           }}
           onNavigate={navigatePath}
           onLogout={handleLogout}
@@ -2123,8 +2388,8 @@ export default function App() {
           availableSymbols={availableSymbols}
           trackedSignals={outcomes}
           signalStats={outcomeStats}
-          paper={{ openPositions: paperStats.openPositionsCount, closedTrades: paperStats.closedTradesCount, totalPnlUsd: paperStats.totalPnlUsd, winRatePct: paperStats.winRatePct, profitFactor: paperStats.profitFactor }}
           paperPositions={paperPortfolio.positions.filter((position) => position.executionMode === 'paper')}
+          platformStrategies={platformStrategies}
           onNavigate={navigatePath}
           onLogout={handleLogout}
         />
@@ -2139,7 +2404,11 @@ export default function App() {
           lang={lang}
           settings={settings}
           results={results}
+          btcRegime={btcRegime}
+          platformStrategies={platformStrategies}
           initialSymbol={selectedSymbol || results[0]?.symbol || 'BTCUSDT'}
+          geminiExplain={geminiExplain}
+          onExplainSymbol={handleExplainSymbolWithGemini}
           onNavigate={navigatePath}
           onLogout={handleLogout}
         />
@@ -2164,22 +2433,120 @@ export default function App() {
   if (currentUser.role === 'admin' && pathname === '/pro/strategies') {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل مكتبة الاستراتيجيات...' : 'Loading strategy library...'}</div>}>
-        <ProStrategyLibraryPage lang={lang} onNavigate={navigatePath} onLogout={handleLogout} />
+        <ProStrategyLibraryPage
+          lang={lang}
+          platformStrategies={platformStrategies}
+          settings={settings}
+          onUpdateStrategy={handleUpdateProStrategy}
+          onNavigate={navigatePath}
+          onLogout={handleLogout}
+        />
       </React.Suspense>
     );
   }
 
   if (currentUser.role === 'admin' && pathname === '/pro') {
+    const unreadProCount = proNotifications.filter((n) => !n.read).length;
     return (
-      <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل ScalpingDZ Pro...' : 'Loading ScalpingDZ Pro...'}</div>}>
-        <ScalpingDZProPage
-          results={results}
-          btcRegime={btcRegime}
+      <>
+        <React.Suspense fallback={<div className="min-h-screen bg-[#060A13] text-slate-300 flex items-center justify-center text-sm">{lang === 'ar' ? 'جاري تحميل ScalpingDZ Pro...' : 'Loading ScalpingDZ Pro...'}</div>}>
+          <ScalpingDZProPage
+            results={results}
+            btcRegime={btcRegime}
+            lang={lang}
+            settings={settings}
+            platformStrategies={platformStrategies}
+            paperStats={paperStats}
+            paperPositions={paperPortfolio.positions}
+            diagnostics={diagnostics}
+            alerts={alerts}
+            signalHistory={signalHistory}
+            alertsCount={alerts.length}
+            notifications={proNotifications}
+            unreadNotificationsCount={unreadProCount}
+            notificationsMuted={notificationsMuted}
+            scanRunning={progress.running}
+            onInspectSymbol={(symbol) => setInspectedSymbol(symbol)}
+            onOpenNotificationCenter={() => setNotificationCenterOpen(true)}
+            onOpenVisualConfig={() => setVisualConfigOpen(true)}
+            onToggleNotificationsMute={() => setNotificationsMuted((v) => !v)}
+            onRetryTelegram={handleRetryTelegramEvent}
+            onTriggerScan={handleRunScan}
+            onToggleLang={handleToggleLanguage}
+            onNavigate={navigatePath}
+            onLogout={handleLogout}
+          />
+        </React.Suspense>
+
+        <ProFloatingAlertStack
+          items={floatingPopups}
           lang={lang}
-          onNavigate={navigatePath}
-          onLogout={handleLogout}
+          muted={notificationsMuted}
+          onDismiss={(id) => setFloatingPopups((prev) => prev.filter((x) => x.id !== id))}
+          onInspectSymbol={(sym) => setInspectedSymbol(sym)}
+          onToggleMute={() => setNotificationsMuted((v) => !v)}
+          onRetryTelegram={handleRetryTelegramEvent}
         />
-      </React.Suspense>
+
+        <ProNotificationCenterDrawer
+          open={notificationCenterOpen}
+          notifications={proNotifications}
+          lang={lang}
+          muted={notificationsMuted}
+          quietHoursActive={isWithinQuietHours(proVisualConfig)}
+          config={proVisualConfig}
+          onClose={() => setNotificationCenterOpen(false)}
+          onMarkAllRead={() =>
+            setProNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+          }
+          onClearHistory={() => setProNotifications([])}
+          onToggleMute={() => setNotificationsMuted((v) => !v)}
+          onInspectSymbol={(sym) => setInspectedSymbol(sym)}
+          onRetryTelegram={handleRetryTelegramEvent}
+          onOpenSettings={() => setVisualConfigOpen(true)}
+        />
+
+        <ProVisualConfigDrawer
+          open={visualConfigOpen}
+          settings={settings}
+          lang={lang}
+          onClose={() => setVisualConfigOpen(false)}
+          onUpdateSettings={handleUpdateSettings}
+          onToggleLanguage={handleToggleLanguage}
+        />
+
+        <SignalDetailDrawer
+          coin={results.find((r) => r.symbol === inspectedSymbol) || null}
+          lang={lang}
+          isWatchlisted={inspectedSymbol ? watchlist.includes(inspectedSymbol) : false}
+          btcRegime={btcRegime}
+          platformStrategies={platformStrategies}
+          settings={settings}
+          paperPositions={paperPortfolio.positions}
+          geminiExplain={geminiExplain}
+          onClose={() => setInspectedSymbol(null)}
+          onToggleWatchlist={handleToggleWatchlist}
+          onOpenChart={(sym) => {
+            handleOpenChart(sym);
+            navigatePath('/scanner');
+          }}
+          onOpenAnalyst={(sym) => {
+            setAnalystSymbol(sym);
+            setPage('analyst');
+            navigatePath('/scanner');
+          }}
+          onOpenQuantIntel={(sym) => {
+            setSelectedSymbol(sym);
+            navigatePath('/pro/quant');
+          }}
+          onOpenPaperSim={handleOpenPaperTrade}
+          onExplainAi={handleExplainSymbolWithGemini}
+          onOpenProIntelligence={(sym) => {
+            setSelectedSymbol(sym);
+            navigatePath('/pro/intelligence');
+          }}
+        />
+      </>
     );
   }
   const memberSignalMatch = pathname.match(/^\/members\/signals\/([^/]+)/);
@@ -2749,14 +3116,19 @@ export default function App() {
                 }
               />
 
-              {/* Shared PRO conclusions surfaced in the original workspace */}
-              {!isMemberMode && results.length > 0 && (
-                <ProSummaryPanel
-                  results={results}
-                  lang={lang}
-                  onOpenPro={() => navigatePath('/pro')}
-                />
-              )}
+              {/* Unified PRO Summary Panel (Shared Live Snapshot with /pro) */}
+              <ProSummaryPanel
+                results={results}
+                btcRegime={btcRegime}
+                lang={lang}
+                platformStrategies={platformStrategies}
+                settings={settings}
+                isMemberMode={isMemberMode}
+                openPaperSymbols={openPaperSymbols}
+                onInspectSymbol={(symbol) => setInspectedSymbol(symbol)}
+                onOpenPro={() => navigatePath('/pro')}
+                onOpenPaperTrade={isMemberMode ? undefined : handleOpenPaperTrade}
+              />
 
               {/* Top 3 Imminent Pre-Explosion Spotlight */}
               {top3ImminentCoins.length > 0 && (
@@ -3174,7 +3546,7 @@ export default function App() {
                     {topReliableSetups[0] && (() => {
                       const top0 = topReliableSetups[0];
                       const topRel = top0.reliabilityScore ?? top0.totalScore;
-                      const topTf = top0.scalpingExplosion?.timeframe || top0.earlyDetection.timeframe;
+                      const topTf = top0.scalpingExplosion?.timeframe || top0.earlyDetection?.timeframe || '1h';
                       const topRem = getCandleRemainingInfo(topTf, nowMs, lang);
                       const topElapsed = getSignalElapsedInfo(top0.updatedAt, nowMs, lang);
                       const topAdvice = evaluateAnalysisAdvice(
@@ -3254,7 +3626,7 @@ export default function App() {
                           {topReliableSetups.map((r, idx) => {
                             const rel = r.reliabilityScore ?? r.totalScore;
                             const glowTier = getSetupGlowTier(r);
-                            const rowTf = r.scalpingExplosion?.timeframe || r.earlyDetection.timeframe;
+                            const rowTf = r.scalpingExplosion?.timeframe || r.earlyDetection?.timeframe || '1h';
                             const elapsed = getSignalElapsedInfo(r.updatedAt, nowMs, lang);
                             const candleRem = getCandleRemainingInfo(rowTf, nowMs, lang);
                             const isTopCurrent = idx === 0;
@@ -4378,11 +4750,27 @@ export default function App() {
         </div>
       )}
 
+      {/* Unified Event-Driven Floating Alerts (when active in Classic view) */}
+      <ProFloatingAlertStack
+        items={floatingPopups}
+        lang={lang}
+        muted={notificationsMuted}
+        onDismiss={(id) => setFloatingPopups((prev) => prev.filter((x) => x.id !== id))}
+        onInspectSymbol={(sym) => setInspectedSymbol(sym)}
+        onToggleMute={() => setNotificationsMuted((v) => !v)}
+        onRetryTelegram={isMemberMode ? undefined : handleRetryTelegramEvent}
+      />
+
       {/* Signal Detail Inspector Drawer */}
       <SignalDetailDrawer
         coin={results.find((r) => r.symbol === inspectedSymbol) || null}
         lang={lang}
         isWatchlisted={inspectedSymbol ? watchlist.includes(inspectedSymbol) : false}
+        btcRegime={btcRegime}
+        platformStrategies={platformStrategies}
+        settings={settings}
+        paperPositions={paperPortfolio.positions}
+        geminiExplain={geminiExplain}
         onClose={() => setInspectedSymbol(null)}
         onToggleWatchlist={handleToggleWatchlist}
         onOpenChart={(sym) => handleOpenChart(sym)}
@@ -4394,6 +4782,16 @@ export default function App() {
           setQuantSymbol(sym);
           setPage('quantIntel');
         }}
+        onOpenPaperSim={isMemberMode ? undefined : handleOpenPaperTrade}
+        onExplainAi={isMemberMode ? undefined : handleExplainSymbolWithGemini}
+        onOpenProIntelligence={
+          currentUser.role === 'admin'
+            ? (sym) => {
+                setSelectedSymbol(sym);
+                navigatePath('/pro/intelligence');
+              }
+            : undefined
+        }
       />
 
       {/* Global Quick-Jump Symbol Palette (Ctrl+K) */}

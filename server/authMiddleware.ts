@@ -158,7 +158,10 @@ export function createAuthMiddlewares(store: PlatformStore = platformStore) {
     const cookies = parseCookies(req.headers.cookie);
     const isSseStream =
       req.method === 'GET' &&
-      (req.path === '/stream' || req.path === '/api/stream') &&
+      (req.path === '/stream' ||
+        req.path === '/api/stream' ||
+        req.path === '/member/stream' ||
+        req.path === '/api/member/stream') &&
       typeof req.query?.token === 'string';
     const streamToken = isSseStream ? String(req.query.token).trim() : '';
     const token = bearerToken || cookies[SESSION_COOKIE_NAME] || streamToken;

@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { safeFetchJson } from '../engine/binanceClient.ts';
-import { isPaperPositionOpen } from '../engine/paperTrading.ts';
+import { isPaperPositionOpen, normalizePaperPortfolioState } from '../engine/paperTrading.ts';
 import {
   evaluateAutoBotInspectionList,
   evaluateQueuedAutoOpportunities,
@@ -318,7 +318,7 @@ const LivePriceReadout: React.FC<{
 };
 
 export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
-  portfolio,
+  portfolio: rawPortfolio,
   stats,
   autoTradingStatus,
   binanceSpotStatus,
@@ -334,6 +334,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   onRefreshBinanceStatus,
   onGoToRadar,
 }) => {
+  const portfolio = useMemo(() => normalizePaperPortfolioState(rawPortfolio), [rawPortfolio]);
   const isAr = lang === 'ar';
 
   // Config drafts (edited inside the spacious popup settings modal)

@@ -44,6 +44,11 @@ import {
   evaluateScalpingExplosion,
 } from '../src/engine/strategies.ts';
 import { evaluateTrendPullback } from '../src/engine/strategies/trendPullbackScalper.ts';
+import { evaluateMomentumConfirmation } from '../src/engine/momentumConfirmationStrategy.ts';
+import {
+  evaluateCoinProInsights,
+  mergeUnifiedStrategyRegistry,
+} from '../src/engine/proInsights.ts';
 import type {
   BinanceTicker24h,
   BtcRegimeSnapshot,
@@ -857,6 +862,17 @@ export class ScannerRunner {
       const tradeMeta = scanMatch
         ? buildTelegramOpportunityMeta(scanMatch, pos.timeframe)
         : undefined;
+      const proTradeInsight = scanMatch
+        ? evaluateCoinProInsights(
+            scanMatch,
+            this.btcRegime,
+            mergeUnifiedStrategyRegistry(platformStore.listStrategies(), settings),
+            Date.now()
+          )
+        : null;
+      const proBtcLine = proTradeInsight
+        ? `${proTradeInsight.btcContext.regime} | 5m:${proTradeInsight.btcContext.change5mPct >= 0 ? '+' : ''}${proTradeInsight.btcContext.change5mPct.toFixed(2)}% 15m:${proTradeInsight.btcContext.change15mPct >= 0 ? '+' : ''}${proTradeInsight.btcContext.change15mPct.toFixed(2)}% 1h:${proTradeInsight.btcContext.change1hPct >= 0 ? '+' : ''}${proTradeInsight.btcContext.change1hPct.toFixed(2)}%`
+        : undefined;
 
       if (settings.telegram.enabled) {
         const entry = await telegramService.dispatchAlert(
@@ -922,6 +938,13 @@ export class ScannerRunner {
               scanMatch?.binanceUrl ||
               `https://www.binance.com/en/trade/${pos.baseAsset}_USDT?type=spot`,
             ...(tradeMeta || {}),
+            proGrade: proTradeInsight?.grade,
+            proAlignedCount: proTradeInsight?.alignedStrategies.length,
+            proConflictingCount: proTradeInsight?.conflictingStrategies.length,
+            proBtcContextText: proBtcLine,
+            proWarnings: proTradeInsight?.warningsAr.length
+              ? proTradeInsight.warningsAr
+              : proTradeInsight?.rejectionReasonsAr,
             importanceTier: tradeMeta?.importanceTier ?? 'elite',
             adviceAr:
               hasLimitTp
@@ -1572,6 +1595,30 @@ export class ScannerRunner {
             }
           }
 
+          const mcTf: Timeframe = indMap.has('15m') ? '15m' : primaryTf;
+          const mcCandles = candleMap.get(mcTf) || primaryCandles;
+          const mcInd = indMap.get(mcTf) || primaryInd;
+          const mcLastCandle = mcCandles[mcCandles.length - 1];
+          const momentumConfirmation = evaluateMomentumConfirmation({
+            timeframe: mcTf,
+            candleClosed: Boolean(mcLastCandle && mcLastCandle.closeTime <= Date.now()),
+            rsi: mcInd.rsi,
+            previousRsi: mcInd.prevRsi,
+            bollingerMid: mcInd.bollinger.mid,
+            bollingerUpper: mcInd.bollinger.upper,
+            bollingerWidth: mcInd.bollinger.width,
+            bollingerAverageWidth: mcInd.bollinger.avgWidth,
+            macdLine: mcInd.macd.line,
+            macdSignal: mcInd.macd.signal,
+            macdHistogram: mcInd.macd.histogram,
+            previousMacdHistogram: mcInd.macd.prevHistogram,
+            volumeRatio20: mcInd.volumeRatio20,
+            close: mcInd.lastClose,
+            ema21: mcInd.ema21,
+            ema21SlopePct: mcInd.ema21SlopePct,
+            bullishCandle: mcInd.bullCandle,
+          });
+
           collected.push({
             symbol: ticker.symbol,
             baseAsset: ticker.baseAsset,
@@ -1602,6 +1649,7 @@ export class ScannerRunner {
             ...reliability,
             unusualVolume,
             trendPullbackScalper,
+            momentumConfirmation,
           });
           nextCandlesCache.set(ticker.symbol, {
             scalp: scalpCandles.slice(-45),
@@ -1650,7 +1698,7 @@ export class ScannerRunner {
           }
         });
 
-        // Evaluate global BTC Regime Guard using live 1H BTCUSDT candles + ticker
+        // Evaluate global BTC Regime Guard using live 5m, 15m & 1H BTCUSDT candles + ticker
         try {
           const btcTicker =
             universe.find((u) => u.symbol === 'BTCUSDT') ||
@@ -1658,12 +1706,15 @@ export class ScannerRunner {
               .getLiveTickersSnapshot()
               .find((u) => u.symbol === 'BTCUSDT') ||
             null;
-          const btc1hCandles = await binanceService.getClosedKlines(
-            'BTCUSDT',
-            '1h',
-            120
-          );
-          this.btcRegime = evaluateBtcRegimeGuard(btc1hCandles, btcTicker);
+          const [btc1hCandles, btc15mCandles, btc5mCandles] = await Promise.all([
+            binanceService.getClosedKlines('BTCUSDT', '1h', 120),
+            binanceService.getClosedKlines('BTCUSDT', '15m', 60).catch(() => []),
+            binanceService.getClosedKlines('BTCUSDT', '5m', 60).catch(() => []),
+          ]);
+          this.btcRegime = evaluateBtcRegimeGuard(btc1hCandles, btcTicker, Date.now(), {
+            candles5m: btc5mCandles,
+            candles15m: btc15mCandles,
+          });
         } catch {
           // Keep previous btcRegime if transient fetch fails
         }
@@ -1933,6 +1984,10 @@ export class ScannerRunner {
         continue;
       }
 
+      const proRegistry = mergeUnifiedStrategyRegistry(platformStore.listStrategies(), settings);
+      const proInsight = evaluateCoinProInsights(r, this.btcRegime, proRegistry, Date.now());
+      const proBtcLine = `${proInsight.btcContext.regime} | 5m:${proInsight.btcContext.change5mPct >= 0 ? '+' : ''}${proInsight.btcContext.change5mPct.toFixed(2)}% 15m:${proInsight.btcContext.change15mPct >= 0 ? '+' : ''}${proInsight.btcContext.change15mPct.toFixed(2)}% 1h:${proInsight.btcContext.change1hPct >= 0 ? '+' : ''}${proInsight.btcContext.change1hPct.toFixed(2)}%`;
+
       const baseOppMeta = buildTelegramOpportunityMeta(
         r,
         r.scalpingExplosion?.timeframe || r.earlyDetection.timeframe,
@@ -1963,6 +2018,14 @@ export class ScannerRunner {
         strategySummary,
         strategyVotes: r.ignition.strategyVotes,
         candles: symbolCandles?.scalp || symbolCandles?.primary,
+        proGrade: proInsight.grade,
+        proAlignedCount: proInsight.alignedStrategies.length,
+        proConflictingCount: proInsight.conflictingStrategies.length,
+        proBtcContextText: proBtcLine,
+        proWarnings:
+          settings.language === 'en'
+            ? (proInsight.warningsEn.length ? proInsight.warningsEn : proInsight.rejectionReasonsEn)
+            : (proInsight.warningsAr.length ? proInsight.warningsAr : proInsight.rejectionReasonsAr),
         ...baseOppMeta,
       };
 

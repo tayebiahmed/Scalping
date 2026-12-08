@@ -98,7 +98,7 @@ export const ExplodingScalpsView: React.FC<ExplodingScalpsViewProps> = ({
   readOnly = false,
 }) => {
   const isAr = lang === 'ar';
-  const currentTf = settings.timeframes.scalping;
+  const currentTf = settings?.timeframes?.scalping || '5m';
   const [phaseFilter, setPhaseFilter] = useState<RadarFilterId>('all_scanned');
   const [minVolSurge, setMinVolSurge] = useState<number>(0);
   const [minScore, setMinScore] = useState<number>(0);

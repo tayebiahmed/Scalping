@@ -1,5 +1,6 @@
 import type {
   PreExplosionWeights,
+  ProOperationsVisualConfig,
   ScannerSettings,
   StrategyId,
   TelegramMessageFormatSettings,
@@ -13,6 +14,39 @@ export const DEFAULT_PRE_EXPLOSION_WEIGHTS: PreExplosionWeights = {
   momentum: 10,
   mtf: 10,
   liquidity: 10,
+};
+
+export const DEFAULT_PRO_OPERATIONS_CONFIG: ProOperationsVisualConfig = {
+  enabledAlertCategories: {
+    high_priority_opportunity: true,
+    early_activity: true,
+    momentum_building: true,
+    breakout_pending: true,
+    strategy_conflict: true,
+    signal_invalidated: true,
+    telegram_success: true,
+    telegram_failure: true,
+    system_warning: true,
+  },
+  minAlertPriority: 'low',
+  soundEnabled: true,
+  popupsEnabled: true,
+  quietHoursEnabled: false,
+  quietHoursStart: 23,
+  quietHoursEnd: 7,
+  popupDurationMs: 7500,
+  cardDensity: 'comfortable',
+  layoutDensity: 'balanced',
+  showLiveTicker: true,
+  motionPreference: 'full',
+  visibleCardMetrics: {
+    volume: true,
+    spread: true,
+    btcContext: true,
+    strategyVotes: true,
+    levelsLadder: true,
+    educationalNote: true,
+  },
 };
 
 export const DEFAULT_EXCLUDED_ASSETS = [
@@ -65,6 +99,7 @@ export const DEFAULT_TELEGRAM_FORMAT: TelegramMessageFormatSettings = {
   deliveryMode: 'photo_and_caption',
   messageLanguage: 'ar',
   cardTheme: 'obsidian_gold',
+  templateStyle: 'detailed',
   includeEntryExitMatrix: true,
   includeWatchZone: true,
   includeRiskRewardRatio: true,
@@ -92,6 +127,11 @@ export function createDefaultSettings(): ScannerSettings {
     btcGuardEnabled: true,
     enableUnusualVolumeTelegram: true,
     preExplosionWeights: { ...DEFAULT_PRE_EXPLOSION_WEIGHTS },
+    proOperationsConfig: {
+      ...DEFAULT_PRO_OPERATIONS_CONFIG,
+      enabledAlertCategories: { ...DEFAULT_PRO_OPERATIONS_CONFIG.enabledAlertCategories },
+      visibleCardMetrics: { ...DEFAULT_PRO_OPERATIONS_CONFIG.visibleCardMetrics },
+    },
     enabledStrategies: { ...DEFAULT_ENABLED_STRATEGIES },
     timeframes: {
       earlyDetection: '1h',
@@ -130,3 +170,83 @@ export function createDefaultSettings(): ScannerSettings {
     },
   };
 }
+
+export function normalizeScannerSettings(
+  raw?: Partial<ScannerSettings> | null,
+  base: ScannerSettings = createDefaultSettings()
+): ScannerSettings {
+  if (!raw || typeof raw !== 'object') {
+    return base;
+  }
+  const rawTg = raw.telegram;
+  const rawPro = raw.proOperationsConfig;
+  return {
+    ...base,
+    ...raw,
+    excludedAssets: Array.isArray(raw.excludedAssets)
+      ? raw.excludedAssets
+      : [...base.excludedAssets],
+    btcGuardEnabled: raw.btcGuardEnabled ?? base.btcGuardEnabled,
+    enableUnusualVolumeTelegram:
+      typeof raw.enableUnusualVolumeTelegram === 'boolean'
+        ? raw.enableUnusualVolumeTelegram
+        : base.enableUnusualVolumeTelegram,
+    preExplosionWeights: {
+      ...DEFAULT_PRE_EXPLOSION_WEIGHTS,
+      ...(base.preExplosionWeights || {}),
+      ...(raw.preExplosionWeights || {}),
+    },
+    proOperationsConfig: {
+      ...DEFAULT_PRO_OPERATIONS_CONFIG,
+      ...(base.proOperationsConfig || {}),
+      ...(rawPro || {}),
+      enabledAlertCategories: {
+        ...DEFAULT_PRO_OPERATIONS_CONFIG.enabledAlertCategories,
+        ...(base.proOperationsConfig?.enabledAlertCategories || {}),
+        ...(rawPro?.enabledAlertCategories || {}),
+      },
+      visibleCardMetrics: {
+        ...DEFAULT_PRO_OPERATIONS_CONFIG.visibleCardMetrics,
+        ...(base.proOperationsConfig?.visibleCardMetrics || {}),
+        ...(rawPro?.visibleCardMetrics || {}),
+      },
+    },
+    enabledStrategies: {
+      ...DEFAULT_ENABLED_STRATEGIES,
+      ...(base.enabledStrategies || {}),
+      ...(raw.enabledStrategies || {}),
+    },
+    timeframes: {
+      ...base.timeframes,
+      ...(raw.timeframes || {}),
+    },
+    explosionConfig: {
+      ...base.explosionConfig,
+      ...(raw.explosionConfig || {}),
+    },
+    telegram: {
+      ...base.telegram,
+      ...(rawTg || {}),
+      recipients: Array.isArray(rawTg?.recipients)
+        ? rawTg.recipients
+        : base.telegram.recipients,
+      highReliabilityOnly:
+        rawTg?.highReliabilityOnly ?? base.telegram.highReliabilityOnly,
+      preBreakoutOnlyMode:
+        rawTg?.preBreakoutOnlyMode ?? base.telegram.preBreakoutOnlyMode,
+      alertOnPreBreakout:
+        rawTg?.alertOnPreBreakout ?? base.telegram.alertOnPreBreakout,
+      enabledStrategies: {
+        ...DEFAULT_ENABLED_STRATEGIES,
+        ...(base.telegram.enabledStrategies || {}),
+        ...(rawTg?.enabledStrategies || {}),
+      },
+      format: {
+        ...DEFAULT_TELEGRAM_FORMAT,
+        ...(base.telegram.format || {}),
+        ...(rawTg?.format || {}),
+      },
+    },
+  };
+}
+

@@ -75,6 +75,38 @@ export function createInitialPaperPortfolio(
   };
 }
 
+export function normalizePaperPortfolioState(
+  raw?: Partial<PaperPortfolioState> | null
+): PaperPortfolioState {
+  const defaults = createInitialPaperPortfolio();
+  if (!raw || typeof raw !== 'object') {
+    return defaults;
+  }
+  const mergedConfig: PaperPortfolioConfig = {
+    ...DEFAULT_PAPER_CONFIG,
+    ...(raw.config || {}),
+  };
+  return {
+    ...defaults,
+    ...raw,
+    config: mergedConfig,
+    cashBalanceUsd:
+      typeof raw.cashBalanceUsd === 'number' && Number.isFinite(raw.cashBalanceUsd)
+        ? raw.cashBalanceUsd
+        : mergedConfig.startingBalanceUsd,
+    positions: Array.isArray(raw.positions) ? raw.positions : [],
+    equityHistory:
+      Array.isArray(raw.equityHistory) && raw.equityHistory.length > 0
+        ? raw.equityHistory
+        : [{ ts: Date.now(), equityUsd: mergedConfig.startingBalanceUsd }],
+    updatedAt:
+      typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+        ? raw.updatedAt
+        : Date.now(),
+    rotationLogs: Array.isArray(raw.rotationLogs) ? raw.rotationLogs : [],
+  };
+}
+
 export function isPaperPositionOpen(status: PaperTradePosition['status']): boolean {
   return status === 'open' || status === 'tp1_partial' || status === 'tp2_partial';
 }

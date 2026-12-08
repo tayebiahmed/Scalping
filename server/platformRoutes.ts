@@ -1,5 +1,6 @@
 import express from 'express';
 import { runBacktest } from '../src/engine/backtest.ts';
+import { computePaperPortfolioStats } from '../src/engine/paperTrading.ts';
 import type { BacktestStrategyId, Timeframe } from '../src/engine/types.ts';
 import { ALL_TIMEFRAMES } from '../src/engine/types.ts';
 import type { SignalLifecycleStatus } from '../src/engine/platformTypes.ts';
@@ -576,13 +577,48 @@ export function createAdminPlatformRouter(store: PlatformStore = platformStore) 
     res.json({ ok: true, strategy: row, outcomes });
   });
 
+  router.get('/pro/strategies', (_req, res) => {
+    res.json({ ok: true, strategies: store.listStrategies() });
+  });
+
+  router.get('/pro/overview', (_req, res) => {
+    const summary = store.getStrategyIntelligenceSummary();
+    const paperPortfolio = store.getPaperPortfolio();
+    const paperStats = computePaperPortfolioStats(paperPortfolio);
+    const alerts = storage.getAlertLogs();
+    res.json({
+      ok: true,
+      strategies: store.listStrategies(),
+      strategySummary: summary,
+      paperStats: {
+        startingBalanceUsd: paperPortfolio.config.startingBalanceUsd,
+        cashBalanceUsd: paperPortfolio.cashBalanceUsd,
+        realizedPnlUsd: paperStats.realizedPnlUsd,
+        positionsCount: paperPortfolio.positions.length,
+        autoEnabled: Boolean(paperPortfolio.config.autoTradingEnabled),
+      },
+      telegramStats: {
+        totalAlerts: alerts.length,
+        sentCount: alerts.filter((a) => a.telegramSent).length,
+        failedCount: alerts.filter((a) => !a.telegramSent && Boolean(a.errorMessage)).length,
+      },
+    });
+  });
+
   router.patch('/strategy-intelligence/strategies/:id', (req: AuthenticatedRequest, res) => {
+    const rawStatus = typeof req.body?.status === 'string' ? req.body.status : undefined;
+    const validStatuses = new Set(['ACTIVE', 'PAUSED', 'TESTING', 'DISABLED']);
+    const status = rawStatus && validStatuses.has(rawStatus)
+      ? (rawStatus as 'ACTIVE' | 'PAUSED' | 'TESTING' | 'DISABLED')
+      : undefined;
     const updated = store.updateStrategy(
       String(req.params.id),
       {
-        isEnabled: req.body?.isEnabled,
+        isEnabled: typeof req.body?.isEnabled === 'boolean' ? req.body.isEnabled : undefined,
+        status,
         config: req.body?.config,
         version: req.body?.version,
+        note: typeof req.body?.note === 'string' ? req.body.note : undefined,
       },
       actorFromReq(req)
     );

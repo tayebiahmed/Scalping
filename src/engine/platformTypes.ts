@@ -68,6 +68,17 @@ export interface PlatformMarket {
   updatedAt: number;
 }
 
+export type UnifiedStrategyLifecycleStatus = 'ACTIVE' | 'PAUSED' | 'TESTING' | 'DISABLED';
+
+export interface StrategyVersionEntry {
+  version: string;
+  updatedAt: number;
+  updatedBy: string;
+  note: string;
+  status: UnifiedStrategyLifecycleStatus;
+  configSnapshot: Record<string, unknown>;
+}
+
 export interface PlatformStrategy {
   id: string;
   strategyKey: string;
@@ -76,7 +87,9 @@ export interface PlatformStrategy {
   descriptionAr: string;
   descriptionEn: string;
   isEnabled: boolean;
+  status?: UnifiedStrategyLifecycleStatus;
   version: string;
+  versionHistory?: StrategyVersionEntry[];
   config: Record<string, unknown>;
   createdAt: number;
   updatedAt: number;

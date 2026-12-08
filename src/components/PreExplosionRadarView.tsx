@@ -193,7 +193,7 @@ export const PreExplosionRadarView: React.FC<PreExplosionRadarViewProps> = ({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [buyingSymbol, setBuyingSymbol] = useState<string | null>(null);
 
-  const primaryTf = settings.primaryTimeframe || settings.timeframes.earlyDetection;
+  const primaryTf = settings?.primaryTimeframe || settings?.timeframes?.earlyDetection || '1h';
 
   const counts = useMemo(() => {
     const valid = results.filter((r) => Boolean(r.preExplosion));

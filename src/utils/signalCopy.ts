@@ -15,7 +15,7 @@ export function buildCopyableSignalText(
   const ig = coin.ignition;
   const tf = (
     coin.scalpingExplosion?.timeframe ||
-    coin.earlyDetection.timeframe ||
+    coin.earlyDetection?.timeframe ||
     '1h'
   ).toUpperCase();
 

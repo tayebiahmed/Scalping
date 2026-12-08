@@ -1,54 +1,261 @@
 import React, { useMemo } from 'react';
-import { ArrowUpRight, BrainCircuit, ShieldAlert, Sparkles } from 'lucide-react';
-import type { Language, UnifiedScanResult } from '../engine/types.ts';
-import { buildProConclusion, rankProResults } from '../pro/proInsights.ts';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Compass,
+  Layers3,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import type { PlatformStrategy } from '../engine/platformTypes.ts';
+import type { ProOpportunityGrade } from '../engine/proInsights.ts';
+import { buildProInsightsSnapshot } from '../engine/proInsights.ts';
+import type {
+  BtcRegimeSnapshot,
+  Language,
+  ScannerSettings,
+  UnifiedScanResult,
+} from '../engine/types.ts';
 
 interface ProSummaryPanelProps {
   results: UnifiedScanResult[];
+  btcRegime: BtcRegimeSnapshot | null;
   lang: Language;
+  platformStrategies?: PlatformStrategy[];
+  settings?: ScannerSettings | null;
+  isMemberMode?: boolean;
+  openPaperSymbols?: Set<string>;
+  onInspectSymbol: (symbol: string) => void;
   onOpenPro: () => void;
+  onOpenPaperTrade?: (coin: UnifiedScanResult) => void;
 }
 
-const price = (value: number) => value.toLocaleString('en-US', {
-  maximumFractionDigits: value < 1 ? 8 : value < 100 ? 4 : 2,
-});
+const GRADE_STYLE: Record<ProOpportunityGrade, string> = {
+  A: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  B: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+  C: 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/40',
+  REJECT: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+};
+
+const fmtPrice = (value: number) => {
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  return value >= 1 ? `$${value.toFixed(4)}` : `$${value.toFixed(6)}`;
+};
 
 export const ProSummaryPanel: React.FC<ProSummaryPanelProps> = ({
-  results, lang, onOpenPro,
+  results,
+  btcRegime,
+  lang,
+  platformStrategies,
+  settings,
+  isMemberMode = false,
+  openPaperSymbols,
+  onInspectSymbol,
+  onOpenPro,
+  onOpenPaperTrade,
 }) => {
-  const ar = lang === 'ar';
-  const top = useMemo(() => rankProResults(results).slice(0, 3), [results]);
+  const isAr = lang === 'ar';
+  const snapshot = useMemo(
+    () => buildProInsightsSnapshot(results, btcRegime, { platformStrategies, settings }),
+    [results, btcRegime, platformStrategies, settings]
+  );
 
-  return <section className="pro-summary-panel overflow-hidden rounded-2xl border border-emerald-300/20 bg-[linear-gradient(120deg,#0D1E2B_0%,#0A1422_58%,#101A2A_100%)] shadow-xl shadow-black/20">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200/10 px-4 py-4 sm:px-5">
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-300/20 bg-emerald-300/[0.08] text-emerald-200"><BrainCircuit className="h-5 w-5" /></span>
-        <div><div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-black text-white">{ar ? 'خلاصة ScalpingDZ Pro' : 'ScalpingDZ Pro Insights'}</h2><span className="rounded-full border border-emerald-300/20 bg-emerald-300/[0.07] px-2 py-0.5 text-[8px] font-bold tracking-wide text-emerald-200">PRO ANALYSIS</span></div><p className="mt-1 text-[10px] text-slate-400">{ar ? 'أهم نتائج التوافق والتحليل المتاحة من لقطة الماسح نفسها' : 'Top confluence findings from the same current scanner snapshot'}</p></div>
+  const bySymbol = useMemo(() => {
+    const map = new Map<string, UnifiedScanResult>();
+    for (const r of results) {
+      map.set(r.symbol, r);
+    }
+    return map;
+  }, [results]);
+
+  return (
+    <section
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="bg-gradient-to-b from-[#0C172B] to-[#080F1D] border border-cyan-500/30 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xl shadow-black/25"
+    >
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center text-cyan-300 shrink-0">
+            <Layers3 className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-white tracking-tight">
+                {isAr ? 'ملخص مركز ذكاء ScalpingDZ PRO الموحّد' : 'ScalpingDZ PRO Unified Intelligence Summary'}
+              </h2>
+              <span className="px-2 py-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 text-[10px] font-bold">
+                LIVE MARKET DATA
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {isAr
+                ? 'نفس محرك التصنيف الموحّد في PRO (A/B/C/REJECT) مع سياق BTC 5m/15m/1h وفحص السيولة والسبريد.'
+                : 'Shared PRO classification snapshot (A/B/C/REJECT) with BTC 5m/15m/1h & liquidity/spread gates.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Grade Counters */}
+          <div className="flex items-center gap-1.5 text-[11px] font-mono">
+            {(['A', 'B', 'C', 'REJECT'] as const).map((g) => (
+              <span
+                key={g}
+                className={`px-2 py-0.5 rounded-lg border font-bold ${GRADE_STYLE[g]}`}
+              >
+                {g}: {snapshot.gradeCounts[g]}
+              </span>
+            ))}
+          </div>
+
+          {!isMemberMode && (
+            <button
+              type="button"
+              onClick={onOpenPro}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#060A13] font-bold text-xs transition-colors"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              {isAr ? 'فتح ScalpingDZ PRO' : 'Open ScalpingDZ PRO'}
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
-      <button type="button" onClick={onOpenPro} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-300/[0.08] px-3 py-2 text-[10px] font-bold text-emerald-100 transition hover:bg-emerald-300/[0.14]">
-        {ar ? 'فتح مركز PRO' : 'Open PRO'} <ArrowUpRight className="h-3.5 w-3.5" />
-      </button>
-    </div>
-    {top.length === 0 ? <div className="px-5 py-8 text-center text-xs text-slate-500">{ar ? 'لا توجد نتائج كافية لإعداد خلاصة PRO حالياً.' : 'There is not enough scanner data for a PRO summary yet.'}</div> : <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3 sm:p-4">
-      {top.map((item) => {
-        const insight = buildProConclusion(item, lang);
-        return <article key={item.symbol} className="rounded-xl border border-[#263A50] bg-[#07111D]/85 p-3">
-          <div className="flex items-start justify-between gap-2">
-            <div><div className="font-mono text-sm font-black text-white">{item.symbol}</div><div className="mt-1 text-[9px] text-emerald-200">{insight.stage}</div></div>
-            <div className="text-end"><div className="font-mono text-lg font-black text-white">{Math.round(insight.score)}</div><div className="text-[8px] text-slate-500">{ar ? 'توافق PRO' : 'PRO confluence'}</div></div>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <div className="rounded-lg bg-[#101D2C] p-2"><div className="text-[8px] text-slate-500">{ar ? 'درجة المحرك' : 'Engine'}</div><div className="mt-1 text-xs font-bold text-white">{Math.round(insight.engineScore)}/100</div></div>
-            <div className="rounded-lg bg-[#101D2C] p-2"><div className="text-[8px] text-slate-500">{ar ? 'متوافق' : 'Aligned'}</div><div className="mt-1 text-xs font-bold text-emerald-300">{insight.aligned}</div></div>
-            <div className="rounded-lg bg-[#101D2C] p-2"><div className="text-[8px] text-slate-500">{ar ? 'متعارض' : 'Conflicts'}</div><div className="mt-1 text-xs font-bold text-amber-300">{insight.conflicting}</div></div>
-          </div>
-          <p className="mt-3 line-clamp-2 min-h-9 text-[10px] leading-5 text-slate-300">{insight.reason}</p>
-          {insight.warning && <p className="mt-2 flex items-start gap-1.5 text-[9px] leading-4 text-amber-200/80"><ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />{insight.warning}</p>}
-          <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2 text-[9px] text-slate-500"><span>{ar ? 'السعر المرصود' : 'Observed price'}</span><span className="font-mono text-slate-300">${price(insight.price)}</span></div>
-          <div className="mt-2 text-[8px] text-slate-600">{ar ? 'الإطار الزمني: ' : 'Timeframe: '}{insight.timeframe}</div>
-        </article>;
-      })}
-    </div>}
-    <div className="flex items-start gap-2 border-t border-emerald-200/10 bg-black/10 px-4 py-3 text-[9px] leading-4 text-slate-500 sm:px-5"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-emerald-300/70" />{ar ? 'هذه خلاصة تحليلية للعرض والمراجعة، وليست أمراً أو توصية بتنفيذ صفقة. تعتمد على نفس لقطة الماسح ولا تنشئ دورة فحص مستقلة.' : 'This is an informational research summary, not an instruction or recommendation to place a trade. It uses the same scanner snapshot and does not start a separate scan.'}</div>
-  </section>;
+
+      {/* BTC 5m / 15m / 1h Strip & Warnings */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#070D19] border border-[#192842] text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 text-slate-300">
+          <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" />
+          <span className="font-semibold text-white">
+            {isAr ? snapshot.btcContext.labelAr : snapshot.btcContext.labelEn}
+          </span>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0E182B] border border-[#223454]">
+            5m: {snapshot.btcContext.change5mPct >= 0 ? '+' : ''}
+            {snapshot.btcContext.change5mPct.toFixed(2)}%
+          </span>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0E182B] border border-[#223454]">
+            15m: {snapshot.btcContext.change15mPct >= 0 ? '+' : ''}
+            {snapshot.btcContext.change15mPct.toFixed(2)}%
+          </span>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0E182B] border border-[#223454]">
+            1h: {snapshot.btcContext.change1hPct >= 0 ? '+' : ''}
+            {snapshot.btcContext.change1hPct.toFixed(2)}%
+          </span>
+        </div>
+        <div className="text-[11px] text-slate-400">
+          {isAr
+            ? `سيولة ≥ $1M: ${snapshot.liquidityQualifiedCount}/${snapshot.totalAnalyzed} · انفجار حجم: ${snapshot.unusualVolumeCount}`
+            : `Liquidity >= $1M: ${snapshot.liquidityQualifiedCount}/${snapshot.totalAnalyzed} · Vol Surge: ${snapshot.unusualVolumeCount}`}
+        </div>
+      </div>
+
+      {(isAr ? snapshot.marketWarningsAr : snapshot.marketWarningsEn).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+          <span>{(isAr ? snapshot.marketWarningsAr : snapshot.marketWarningsEn).join(' · ')}</span>
+        </div>
+      )}
+
+      {/* Top 3 Unified PRO Cards */}
+      {snapshot.top3.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#1E2E4A] bg-[#070D19] p-4 text-xs text-slate-400 text-center">
+          {isAr
+            ? 'لا توجد فرص مصنفة (A/B/C) متاحة حالياً — بانتظار اكتمال دورة المسح الحية.'
+            : 'No qualified PRO opportunities (A/B/C) yet — waiting for the next live market scan.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {snapshot.top3.map((item, idx) => {
+            const coin = bySymbol.get(item.symbol);
+            const inPaper = Boolean(openPaperSymbols?.has(item.symbol));
+            return (
+              <div
+                key={item.symbol}
+                onClick={() => onInspectSymbol(item.symbol)}
+                className="bg-gradient-to-b from-[#0A1324] to-[#060B16] border border-[#1E2E4A] hover:border-cyan-400/60 rounded-2xl p-3.5 space-y-2.5 cursor-pointer transition-all"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500 text-[#060A13]">
+                      #{idx + 1}
+                    </span>
+                    <span className="font-mono font-bold text-sm text-white">
+                      {item.symbol}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${GRADE_STYLE[item.grade]}`}>
+                      {item.grade}
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-cyan-300 tabular-nums">
+                    {item.compositeScore}/100
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-bold text-slate-100 tabular-nums">
+                    {fmtPrice(item.price)}
+                  </span>
+                  <span className="text-[11px] text-emerald-300 font-semibold">
+                    {item.alignedStrategies.length} {isAr ? 'مؤيدة' : 'aligned'}
+                    {item.conflictingStrategies.length > 0 && (
+                      <span className="text-rose-300">
+                        {' '}· {item.conflictingStrategies.length} {isAr ? 'معارضة' : 'conflict'}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums pt-1.5 border-t border-[#152036]">
+                  <div>
+                    <span className="text-slate-500">TP1 </span>
+                    <span className="text-emerald-300 font-bold">{fmtPrice(item.levels.tp1)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">SL </span>
+                    <span className="text-rose-300 font-bold">{fmtPrice(item.levels.sl)}</span>
+                  </div>
+                  <div className="text-end">
+                    <span className="text-slate-500">R:R </span>
+                    <span className="text-[#F0B90B] font-bold">{item.levels.rr.toFixed(2)}x</span>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                  {isAr ? item.educationalNoteAr : item.educationalNoteEn}
+                </p>
+
+                {!isMemberMode && onOpenPaperTrade && coin && item.paperEligible && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={inPaper}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPaperTrade(coin);
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                        inPaper
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 cursor-default'
+                          : 'border-cyan-500/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200'
+                      }`}
+                    >
+                      <Wallet className="w-3 h-3" />
+                      {inPaper
+                        ? isAr
+                          ? 'مفتوحة في المحاكاة'
+                          : 'Open in Paper'
+                        : isAr
+                          ? 'محاكاة Spot'
+                          : 'Paper Simulate'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 };

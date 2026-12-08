@@ -175,9 +175,9 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
     () =>
       buildUnifiedPerformanceLedger({
         trackedSignals,
-        paperPositions: paperPortfolio.positions,
+        paperPositions: paperPortfolio?.positions ?? [],
       }),
-    [trackedSignals, paperPortfolio.positions]
+    [trackedSignals, paperPortfolio?.positions]
   );
 
   const ledger = serverData?.ledger ?? localLedger;
@@ -189,14 +189,14 @@ export const QuantIntelligenceView: React.FC<QuantIntelligenceViewProps> = ({
       ledger,
       experiments,
       currentWeights: preExplosionWeights ?? DEFAULT_PRE_EXPLOSION_WEIGHTS,
-      currentMinEntryScore: paperPortfolio.config.minEntryScore ?? 64,
+      currentMinEntryScore: paperPortfolio?.config?.minEntryScore ?? 64,
     });
   }, [
     serverData?.adaptiveState,
     ledger,
     experiments,
     preExplosionWeights,
-    paperPortfolio.config.minEntryScore,
+    paperPortfolio?.config?.minEntryScore,
   ]);
 
   // Stabilize baseline anchor timestamp so countdowns tick smoothly between scans

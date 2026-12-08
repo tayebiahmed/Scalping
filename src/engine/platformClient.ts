@@ -366,9 +366,32 @@ export const platformApi = {
       };
     }>('/api/admin/strategy-intelligence/summary', 'GET');
   },
+  getProStrategies() {
+    return apiJson<{ ok: boolean; strategies: PlatformStrategy[] }>(
+      '/api/admin/pro/strategies',
+      'GET'
+    );
+  },
+  explainSymbolWithGemini(symbol: string, lang: 'ar' | 'en' = 'ar') {
+    return apiJson<{
+      ok: boolean;
+      symbol: string;
+      model: string;
+      grade: 'A' | 'B' | 'C' | 'REJECT';
+      explanation: string;
+      generatedAt: number;
+      error?: string;
+    }>('/api/admin/gemini/explain', 'POST', { symbol, lang }, 20000);
+  },
   updateStrategyConfig(
     strategyId: string,
-    patch: { isEnabled?: boolean; version?: string; config?: Record<string, unknown> }
+    patch: {
+      isEnabled?: boolean;
+      status?: 'ACTIVE' | 'PAUSED' | 'TESTING' | 'DISABLED';
+      version?: string;
+      note?: string;
+      config?: Record<string, unknown>;
+    }
   ) {
     return apiJson<{ ok: boolean; strategy: PlatformStrategy }>(
       `/api/admin/strategy-intelligence/strategies/${encodeURIComponent(strategyId)}`,

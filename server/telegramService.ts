@@ -10,6 +10,8 @@ import type {
 } from '../src/engine/types.ts';
 import { computeTrackedOutcomeStats } from '../src/engine/outcomes.ts';
 import { DEFAULT_TELEGRAM_FORMAT, storage } from './storage.ts';
+import { platformDatabase } from './platformDatabase.ts';
+import { recordTelegramDeliveryLog } from './proDatabase.ts';
 import {
   renderTelegramSignalCardPng,
   resolveTelegramImportanceMeta,
@@ -102,6 +104,11 @@ export interface TelegramAlertPayload {
   entryWindowTextAr?: string;
   entryWindowTextEn?: string;
   detectedAtMs?: number;
+  proGrade?: 'A' | 'B' | 'C' | 'REJECT';
+  proAlignedCount?: number;
+  proConflictingCount?: number;
+  proBtcContextText?: string;
+  proWarnings?: string[];
 }
 
 type FetchLike = typeof fetch;
@@ -234,16 +241,65 @@ function getDistinctivePctBadge(pct: number | undefined): string {
   return `${icon} <b><u>${sign}${pct.toFixed(2)}%</u></b>`;
 }
 
+function fmtCompactUsd(usd: number | undefined): string | null {
+  if (usd === undefined || !Number.isFinite(usd) || usd <= 0) return null;
+  if (usd >= 1_000_000_000) return `$${(usd / 1_000_000_000).toFixed(2)}B`;
+  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`;
+  if (usd >= 1_000) return `$${(usd / 1_000).toFixed(0)}K`;
+  return `$${usd.toFixed(0)}`;
+}
+
+function buildTelegramSignalId(payload: TelegramAlertPayload): string {
+  if (payload.dedupKey?.trim()) {
+    return escapeTelegramHtml(payload.dedupKey.trim().slice(0, 32));
+  }
+  const ts = payload.detectedAtMs ? Math.floor(payload.detectedAtMs / 60000).toString(36).toUpperCase() : 'LIVE';
+  return escapeTelegramHtml(`${payload.symbol}-${payload.timeframe.toUpperCase()}-${ts}`);
+}
+
+function resolveEducationalTip(
+  payload: TelegramAlertPayload,
+  L: (ar: string, en: string) => string
+): string {
+  const upper = `${payload.alertType} ${payload.status}`.toUpperCase();
+  if (payload.proGrade === 'REJECT' || upper.includes('FAILED') || upper.includes('OVEREXTENDED')) {
+    return L(
+      'ظهور تحذير أو تعارض يستدعي التمهّل وتجنب مطاردة السعر حتى تتضح البنية الفنية.',
+      'Warning/conflict signals favor patience and avoiding impulsive chasing until structure resets.'
+    );
+  }
+  if (upper.includes('PRE-BREAKOUT') || upper.includes('COMPRESSION') || upper.includes('ACCUMULATION')) {
+    return L(
+      'العملة في مرحلة تهيئة؛ القراءة تعتمد على انتظار تأكيد إغلاق الشمعة مع توسّع الحجم.',
+      'Pre-breakout setup; confirmation relies on a clean candle close paired with volume expansion.'
+    );
+  }
+  if (payload.proGrade === 'A' || upper.includes('IGNITION') || upper.includes('BREAKOUT CONFIRMED')) {
+    return L(
+      'توافق مرتفع بين المحركات والسيولة؛ راقب ثبات السعر فوق منطقة الاختراق والتزم بوقف الخسارة الافتراضي.',
+      'Strong multi-engine alignment and liquidity; monitor price stability above breakout with strict stop discipline.'
+    );
+  }
+  return L(
+    'قراءة تعليمية لمتابعة الزخم؛ قارن اتجاه BTC والسيولة قبل اتخاذ أي قرار شخصي.',
+    'Educational momentum reading; compare BTC regime and order-flow context before acting.'
+  );
+}
+
 export function formatTelegramAlertText(
   payload: TelegramAlertPayload,
   format?: Partial<TelegramMessageFormatSettings>
 ): string {
   const fmt = { ...DEFAULT_TELEGRAM_FORMAT, ...(format || {}) };
+  const isCompact = fmt.templateStyle === 'compact';
   const langMode = fmt.messageLanguage;
   const L = (ar: string, en: string) =>
     langMode === 'en' ? en : langMode === 'bilingual' ? `${ar} / ${en}` : ar;
 
-  const timeStr = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const detectedDate = payload.detectedAtMs ? new Date(payload.detectedAtMs) : new Date();
+  const timeStr = detectedDate.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const signalId = buildTelegramSignalId(payload);
+
   const rawTitle =
     langMode === 'ar'
       ? payload.alertTypeAr || payload.alertType
@@ -289,22 +345,37 @@ export function formatTelegramAlertText(
   );
   const strat = escapeTelegramHtml(payload.strategy);
 
+  // ── LAYER 1: HEADER (Brand + Priority/Grade + Pair + Timeframe) ──
   const lines: string[] = [];
   if (fmt.customHeaderTag?.trim()) {
     lines.push(`🏷 <b>${escapeTelegramHtml(fmt.customHeaderTag.trim())}</b>`);
   }
+  const priorityTag =
+    payload.proGrade === 'A'
+      ? 'GRADE A · HIGH PRIORITY'
+      : payload.proGrade === 'B'
+        ? 'GRADE B · VERIFIED'
+        : payload.proGrade === 'C'
+          ? 'GRADE C · WATCH'
+          : payload.proGrade === 'REJECT'
+            ? 'FILTER WARNING'
+            : impMeta.tier.toUpperCase();
   lines.push(
+    `🛰 <b>SCALPINGDZ PRO • INTELLIGENCE</b> · <code>${priorityTag}</code>`,
     `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
-    `🎖 <b>${L('درجة الأهمية', 'Importance')}:</b> ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`,
     `🪙 ${coinDisplay}  |  ⏱ <code>${tf}</code>`,
+    `🎖 <b>${L('درجة الأهمية', 'Importance')}:</b> ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`,
     `━━━━━━━━━━━━━━━━━━━━━━`
   );
 
-  // Prominent Percentage + Price + Reliability Strip
+  // ── LAYER 2: MARKET SNAPSHOT, INTELLIGENCE & SIMULATED LEVELS ──
+  const liqStr = fmtCompactUsd(payload.quoteVolumeUsd);
   lines.push(
-    `📈 <b>${L('التغيّر 24س', '24h Change')}:</b> ${getDistinctivePctBadge(payload.priceChangePercent)}   |   💵 <b>${L('السعر', 'Price')}:</b> <code>${fmtTgPrice(payload.price)}</code>`
+    `📈 <b>${L('التغيّر 24س', '24h Change')}:</b> ${getDistinctivePctBadge(payload.priceChangePercent)}   |   💵 <b>${L('السعر', 'Price')}:</b> <code>${fmtTgPrice(payload.price)}</code>${
+      !isCompact && liqStr ? `   |   💧 <b>${L('السيولة', 'Liq')}:</b> <code>${liqStr}</code>` : ''
+    }`
   );
-  if (payload.closedCandlePrice !== undefined) {
+  if (!isCompact && payload.closedCandlePrice !== undefined) {
     lines.push(
       `🕯 <b>${L('إغلاق الشمعة', 'Closed Candle')}:</b> <code>${fmtTgPrice(payload.closedCandlePrice)}</code>`
     );
@@ -323,6 +394,28 @@ export function formatTelegramAlertText(
   lines.push(
     `💎 <b>${L('مركز الفرص', 'Opportunity Intel')}:</b> ${escapeTelegramHtml(oppGrade)}   |   💡 <b>${escapeTelegramHtml(adviceText)}</b>`
   );
+  if (payload.proGrade) {
+    const gradeTag =
+      payload.proGrade === 'A'
+        ? `🟢 PRO Grade A`
+        : payload.proGrade === 'B'
+          ? `🔵 PRO Grade B`
+          : payload.proGrade === 'C'
+            ? `🟡 PRO Grade C`
+            : `🔴 PRO REJECT`;
+    const alignedTxt =
+      payload.proAlignedCount !== undefined
+        ? ` · ✅ ${payload.proAlignedCount} ${L('مؤيدة', 'Aligned')}${
+            payload.proConflictingCount
+              ? ` / ⚠️ ${payload.proConflictingCount} ${L('تعارض', 'Conflict')}`
+              : ''
+          }`
+        : '';
+    lines.push(`🏅 <b>${gradeTag}</b>${alignedTxt}`);
+  }
+  if (payload.proBtcContextText) {
+    lines.push(`₿ <b>BTC:</b> <code>${escapeTelegramHtml(payload.proBtcContextText)}</code>`);
+  }
   lines.push(`📌 <b>${L('الحالة', 'Status')}:</b> ${status}   |   ⏳ <code>${escapeTelegramHtml(timingWindowText)}</code>`);
   if (fmt.includeWatchZone !== false && payload.entryProximity) {
     lines.push(
@@ -334,7 +427,6 @@ export function formatTelegramAlertText(
   const tpHeaderTag =
     tpMode === 'tp1_only' ? 'TP1' : tpMode === 'tp1_tp2' ? 'TP1–TP2' : 'TP1–TP3';
 
-  // Essential Entry / SL / TP1..TP3 Matrix (LTR-anchored 3-column rows for crisp mobile Telegram alignment)
   if (
     fmt.includeEntryExitMatrix &&
     payload.entryPrice !== undefined &&
@@ -342,8 +434,10 @@ export function formatTelegramAlertText(
     payload.tp1 !== undefined
   ) {
     lines.push('');
-    lines.push(`🎯 <b>${L(`خطة الدخول والأهداف (الدخول · الوقف · ${tpHeaderTag})`, `Entry & Targets Matrix (${tpHeaderTag})`)}:</b>`);
-    const entryNote = L('الدخول', 'Entry');
+    lines.push(
+      `🎯 <b>${L(`خطة المستويات الافتراضية (محاكاة · ${tpHeaderTag})`, `Simulated Reference Levels (${tpHeaderTag})`)}:</b>`
+    );
+    const entryNote = L('دخول مرجعي', 'Ref Entry');
     const pctCol = (target: number | undefined, base: number | undefined) =>
       fmtTgDiff(target, base).trim().replace(/[()]/g, '') || '—';
     const boxLines = [
@@ -364,8 +458,7 @@ export function formatTelegramAlertText(
     lines.push(`<pre>${boxLines.join('\n')}</pre>`);
   }
 
-  // Indicators & Order Flow Card
-  if (fmt.includeIndicators) {
+  if (!isCompact && fmt.includeIndicators) {
     lines.push('');
     lines.push(`📊 <b>${L('المؤشرات وتدفق السيولة', 'Indicators & Order-Flow')}:</b>`);
     const metricParts: string[] = [];
@@ -388,7 +481,7 @@ export function formatTelegramAlertText(
     }
   }
 
-  if (fmt.includeStrategyConfluence) {
+  if (!isCompact && fmt.includeStrategyConfluence) {
     if (payload.strategySummary) {
       lines.push(
         `• 🧩 <b>${L('تقييم المحركات', 'Engines')}:</b> <code>${escapeTelegramHtml(payload.strategySummary)}</code>`
@@ -400,19 +493,30 @@ export function formatTelegramAlertText(
 
   if (fmt.includeRiskAndReasons) {
     lines.push('');
+    const warnLine =
+      !isCompact && payload.proWarnings && payload.proWarnings.length > 0
+        ? `\n🚧 <b>${L('تنبيه PRO', 'PRO Warning')}:</b> ${escapeTelegramHtml(payload.proWarnings[0])}`
+        : '';
     lines.push(
-      `<blockquote>🔍 <b>${L('السبب', 'Reason')}:</b> ${reason}\n⚠️ <b>${L('المخاطر', 'Risk')}:</b> ${risk}</blockquote>`
+      `<blockquote>🔍 <b>${L('السبب', 'Reason')}:</b> ${reason}\n⚠️ <b>${L('المخاطر', 'Risk')}:</b> ${risk}${warnLine}</blockquote>`
     );
   }
 
+  // ── LAYER 3: EDUCATIONAL INSIGHT & FOOTER ──
   lines.push(
-    `🕒 <code>${timeStr}</code> · 🔗 <a href="${escapeTelegramHtml(payload.binanceUrl)}">${L(`فتح ${sym} في Binance`, `Open ${sym} on Binance`)}</a>`
+    `📘 <b>${L('نصيحة ScalpingDZ', 'ScalpingDZ Insight')}:</b> <i>${escapeTelegramHtml(resolveEducationalTip(payload, L))}</i>`
+  );
+  lines.push(
+    `🕒 <code>${timeStr}</code> · 📡 <code>LIVE MARKET DATA</code> · 🆔 <code>${signalId}</code>`
+  );
+  lines.push(
+    `🔗 <a href="${escapeTelegramHtml(payload.binanceUrl)}">${L(`فتح ${sym} في Binance`, `Open ${sym} on Binance`)}</a>`
   );
   if (fmt.customFooterNote?.trim()) {
     lines.push(`📌 <i>${escapeTelegramHtml(fmt.customFooterNote.trim())}</i>`);
   }
   lines.push(
-    `ℹ️ <i>${L('إشارة مراقبة فنية فقط — ليست توصية تداول أو ربحاً مضموناً.', 'Technical monitoring signal only — not financial advice.')}</i>`
+    `ℹ️ <i>${L('إشارة مراقبة فنية ومستويات محاكاة افتراضية فقط — ليست توصية تداول أو ربحاً مضموناً.', 'Technical monitoring signal & simulated levels only — not financial advice.')}</i>`
   );
 
   return lines.join('\n');
@@ -423,6 +527,7 @@ export function formatTelegramCaptionHtml(
   format?: Partial<TelegramMessageFormatSettings>
 ): string {
   const fmt = { ...DEFAULT_TELEGRAM_FORMAT, ...(format || {}) };
+  const isCompact = fmt.templateStyle === 'compact';
   const langMode = fmt.messageLanguage;
   const L = (ar: string, en: string) =>
     langMode === 'en' ? en : langMode === 'bilingual' ? `${ar}/${en}` : ar;
@@ -440,6 +545,7 @@ export function formatTelegramCaptionHtml(
   const adviceText = L(impMeta.adviceAr, impMeta.adviceEn);
   const coinDisplay = formatCoinDisplayHtml(payload.symbol);
   const tf = escapeTelegramHtml(payload.timeframe.toUpperCase());
+  const signalId = buildTelegramSignalId(payload);
 
   const statusText =
     langMode === 'ar'
@@ -463,9 +569,14 @@ export function formatTelegramCaptionHtml(
     headerLines.push(`🏷 <b>${escapeTelegramHtml(fmt.customHeaderTag.trim())}</b>`);
   }
 
+  // Layer 1 (Compact Header)
   headerLines.push(
-    `${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b> · ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`,
-    `🪙 ${coinDisplay}  ·  ⏱ <code>${tf}</code>`,
+    `🛰 <b>SCALPINGDZ PRO</b> · ${badge.emoji} <b>[${escapeTelegramHtml(badge.label)}]</b>`,
+    `🪙 ${coinDisplay}  ·  ⏱ <code>${tf}</code> · ${impMeta.emoji} <b>${escapeTelegramHtml(impLabel)}</b>`
+  );
+
+  // Layer 2 (Snapshot & Simulated Matrix)
+  headerLines.push(
     `📈 <b>${L('النسبة 24س', '24h %')}:</b> ${getDistinctivePctBadge(payload.priceChangePercent)}   |   💵 <b>${L('السعر', 'Price')}:</b> <code>${fmtTgPrice(payload.price)}</code>`,
     `🏆 <b>${L('الدرجة', 'Score')}:</b> <code>${payload.score}/100</code>${
       payload.reliabilityScore !== undefined
@@ -478,8 +589,13 @@ export function formatTelegramCaptionHtml(
         ? `   |   🧭 <code>${payload.alignedStrategiesCount}/${payload.totalStrategies}</code>`
         : ''
     }`,
-    `💎 <b>${escapeTelegramHtml(oppGrade)}</b> · 💡 <b>${escapeTelegramHtml(adviceText)}</b>`
+    `💎 <b>${escapeTelegramHtml(oppGrade)}</b> · 💡 <b>${escapeTelegramHtml(adviceText)}</b>${
+      payload.proGrade ? ` · <b>[PRO ${payload.proGrade}]</b>` : ''
+    }`
   );
+  if (!isCompact && payload.proBtcContextText) {
+    headerLines.push(`₿ <code>${escapeTelegramHtml(payload.proBtcContextText)}</code>`);
+  }
 
   if (fmt.includeWatchZone !== false && payload.entryProximity) {
     headerLines.push(
@@ -494,7 +610,7 @@ export function formatTelegramCaptionHtml(
     payload.stopLoss !== undefined &&
     payload.tp1 !== undefined
   ) {
-    const entryNote = L('الدخول', 'Entry');
+    const entryNote = L('مرجعي', 'Ref');
     const pctCol = (target: number | undefined, base: number | undefined) =>
       fmtTgDiff(target, base).trim().replace(/[()]/g, '') || '—';
     const ladderLines = [
@@ -515,7 +631,7 @@ export function formatTelegramCaptionHtml(
     headerLines.push(`<pre>${ladderLines.join('\n')}</pre>`);
   }
 
-  if (fmt.includeIndicators) {
+  if (!isCompact && fmt.includeIndicators) {
     const metrics: string[] = [];
     if (payload.rsi !== undefined) metrics.push(`RSI ${payload.rsi.toFixed(1)}`);
     if (payload.bbWidthPercentile !== undefined)
@@ -532,21 +648,22 @@ export function formatTelegramCaptionHtml(
     }
   }
 
-  if (fmt.includeRiskAndReasons) {
-    const reasonClean = escapeTelegramHtml((reasonText || statusText).slice(0, 120));
+  if (!isCompact && fmt.includeRiskAndReasons) {
+    const reasonClean = escapeTelegramHtml((reasonText || statusText).slice(0, 95));
     const riskClean = escapeTelegramHtml(
-      (riskText || (langMode === 'en' ? 'Market volatility' : 'تقلب السوق الاعتيادي')).slice(0, 80)
+      (riskText || (langMode === 'en' ? 'Market volatility' : 'تقلب السوق الاعتيادي')).slice(0, 65)
     );
     headerLines.push(`📌 <b>${escapeTelegramHtml(statusText)}</b> — ${reasonClean}`);
     headerLines.push(`⚠️ <i>${riskClean}</i>`);
   }
 
+  // Layer 3 (Footer)
   if (fmt.customFooterNote?.trim()) {
-    headerLines.push(`📝 <i>${escapeTelegramHtml(fmt.customFooterNote.trim().slice(0, 90))}</i>`);
+    headerLines.push(`📝 <i>${escapeTelegramHtml(fmt.customFooterNote.trim().slice(0, 80))}</i>`);
   }
 
   headerLines.push(
-    `🔗 <a href="${escapeTelegramHtml(payload.binanceUrl)}">Binance Spot</a> · <i>${L('تحليل فني فقط', 'Technical Analysis Only')}</i>`
+    `🆔 <code>${signalId}</code> · 🔗 <a href="${escapeTelegramHtml(payload.binanceUrl)}">Binance Spot</a> · <i>${L('محاكاة وتحليل فني فقط', 'Simulated & TA Only')}</i>`
   );
 
   let caption = headerLines.join('\n');
@@ -1439,6 +1556,24 @@ export class TelegramService {
     };
 
     storage.addAlertLog(entry);
+    if (tg.enabled) {
+      void recordTelegramDeliveryLog(platformDatabase, {
+        id: entry.id,
+        symbol: payload.symbol,
+        strategyId: payload.strategy,
+        grade: payload.proGrade,
+        chatId: Object.keys(telegramMessageIdsByChat || {})[0] || tg.chatId || '',
+        status: telegramSent ? 'sent' : 'failed',
+        messageId: telegramMessageId ? String(telegramMessageId) : undefined,
+        errorMessage,
+        payload: {
+          score: payload.score,
+          timeframe: payload.timeframe,
+          proAlignedCount: payload.proAlignedCount,
+          proConflictingCount: payload.proConflictingCount,
+        },
+      });
+    }
     return entry;
   }
 
