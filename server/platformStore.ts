@@ -1449,7 +1449,10 @@ export class PlatformStore {
         );
       }
 
-      await ensureProDatabaseSchema(platformDatabase);
+      const proSchemaResult = await ensureProDatabaseSchema(platformDatabase);
+      if (!proSchemaResult.ok) {
+        throw new Error(`PRO database schema initialization failed: ${proSchemaResult.error || 'unknown error'}`);
+      }
       this.databaseEnabled = true;
       console.log('[platform-store] PostgreSQL database connected and initialized successfully.');
       this.ensureEnvAdminSeeded();
