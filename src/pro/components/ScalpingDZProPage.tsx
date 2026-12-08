@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { BtcRegimeSnapshot, Language, UnifiedScanResult } from '../../engine/types.ts';
 import { ProSectionHub } from './ProSectionHub.tsx';
+import { buildProConclusion, rankProResults } from '../proInsights.ts';
 
 interface ScalpingDZProPageProps {
   results: UnifiedScanResult[];
@@ -54,20 +55,12 @@ function SignalCard({ coin, lang, onInspect }: {
   coin: UnifiedScanResult; lang: Language; onInspect: (symbol: string) => void;
 }) {
   const ar = lang === 'ar';
-  const votes = coin.ignition?.strategyVotes ?? [];
-  const aligned = votes.filter((vote) => vote.aligned).length;
-  const opposed = votes.length - aligned;
-  const reason = (ar ? coin.appearanceReasonsAr : coin.appearanceReasonsEn)?.[0]
-    || (ar ? coin.ignition?.reasonsAr : coin.ignition?.reasonsEn)?.[0]
-    || (ar ? 'لا يوجد تفسير إضافي في بيانات المحرك.' : 'No additional engine explanation is available.');
-  const stage = coin.ignition?.stage;
-  const stageLabel = stage === 'ignition_entry'
-    ? (ar ? 'نشاط متقدم' : 'Ignition phase')
-    : stage === 'pre_ignition'
-      ? (ar ? 'نشاط مبكر' : 'Early phase')
-      : stage === 'late_chasing'
-        ? (ar ? 'مرحلة متأخرة' : 'Late phase')
-        : (ar ? 'غير مصنّف' : 'Unclassified');
+  const insight = buildProConclusion(coin, lang);
+  const votes = coin.ignition.strategyVotes ?? [];
+  const aligned = insight.aligned;
+  const opposed = insight.conflicting;
+  const reason = insight.reason;
+  const stageLabel = insight.stage;
   const change = Number.isFinite(coin.priceChangePercent) ? coin.priceChangePercent : null;
   return <article className="pro-signal-card group rounded-2xl border border-[#20314A] bg-[#0B1422] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/30">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -118,15 +111,14 @@ export const ScalpingDZProPage: React.FC<ScalpingDZProPageProps> = ({
 
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
-    return results.filter((coin) => {
+    const matched = results.filter((coin) => {
       if (q && !coin.symbol.toUpperCase().includes(q)) return false;
       if (filter !== 'all' && coin.ignition?.stage !== filter) return false;
       return true;
-    }).sort((a, b) => sort === 'volume'
-      ? b.quoteVolume - a.quoteVolume
-      : sort === 'confluence'
-        ? (b.ignition?.alignedStrategiesCount ?? 0) - (a.ignition?.alignedStrategiesCount ?? 0)
-        : b.totalScore - a.totalScore);
+    });
+    if (sort === 'volume') return matched.sort((a, b) => b.quoteVolume - a.quoteVolume);
+    if (sort === 'confluence') return matched.sort((a, b) => (b.ignition?.alignedStrategiesCount ?? 0) - (a.ignition?.alignedStrategiesCount ?? 0));
+    return rankProResults(matched);
   }, [results, query, filter, sort]);
 
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 1);
