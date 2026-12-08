@@ -891,7 +891,10 @@ export function evaluateCoinProInsights(
   const pausedOrDisabledCount = votes.filter((v) => v.status === 'PAUSED' || v.status === 'DISABLED').length;
 
   const liquidityQualified = Number.isFinite(coin.quoteVolume) && coin.quoteVolume >= 1_000_000;
-  const spreadAcceptable = spreadPct === null ? true : spreadPct <= 0.15;
+  const spreadAcceptable = spreadPct !== null && Number.isFinite(spreadPct) ? spreadPct <= 0.15 : false;
+  if (spreadPct === null) {
+    missingDataFields.push('spreadPct');
+  }
   const spreadVeryWide = spreadPct !== null && spreadPct > 0.35;
 
   const compositeScore = Number.isFinite(coin.totalScore) ? Math.round(coin.totalScore) : 0;
