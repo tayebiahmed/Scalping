@@ -341,7 +341,7 @@ export class StateStorage {
 
   getTelegramTokenMeta(): {
     configured: boolean;
-    source: 'custom' | 'env' | 'none';
+    source: 'env' | 'none';
     masked: string | null;
   } {
     const env = process.env.TELEGRAM_BOT_TOKEN?.trim();
