@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowUpRight, ExternalLink, Globe, Layers3, LogOut, Radar,
+  Activity, ArrowUpRight, Globe, Layers3, LogOut, Radar,
   Search, ShieldCheck, Sparkles, TrendingUp, Waves,
 } from 'lucide-react';
 import type { BtcRegimeSnapshot, Language, UnifiedScanResult } from '../../engine/types.ts';
@@ -80,7 +80,7 @@ function SignalCard({ coin, lang, onInspect }: {
       </div>
       <div className="flex items-center gap-3">
         <Sparkline values={coin.sparkline || []} />
-        <div className="text-end"><div className="font-mono text-lg font-black text-white">${number(coin.price, coin.price < 1 ? 8 : 4)}</div><div className="text-[9px] text-slate-500">{ar ? 'السعر المرصود' : 'Observed price'}</div></div>
+        <div className="text-end"><div className="font-mono text-lg font-black text-white">${number(coin.price, (coin.price ?? 0) < 1 ? 8 : 4)}</div><div className="text-[9px] text-slate-500">{ar ? 'السعر المرصود' : 'Observed price'}</div></div>
       </div>
     </div>
     <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
