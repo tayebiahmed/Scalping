@@ -43,6 +43,7 @@ import { EarlyDetectionView } from './components/EarlyDetectionView.tsx';
 import { ExplodingScalpsView } from './components/ExplodingScalpsView.tsx';
 import { HowToTradeGuideView } from './components/HowToTradeGuideView.tsx';
 import { OpportunityIntelligenceView } from './components/OpportunityIntelligenceView.tsx';
+import { ProSummaryPanel } from './components/ProSummaryPanel.tsx';
 import { OutcomesView } from './components/OutcomesView.tsx';
 import {
   PaperPortfolioView,
@@ -2746,6 +2747,15 @@ export default function App() {
                   isMemberMode ? undefined : (next) => handleUpdateSettings({ btcGuardEnabled: next })
                 }
               />
+
+              {/* Shared PRO conclusions surfaced in the original workspace */}
+              {!isMemberMode && results.length > 0 && (
+                <ProSummaryPanel
+                  results={results}
+                  lang={lang}
+                  onOpenPro={() => navigatePath('/pro')}
+                />
+              )}
 
               {/* Top 3 Imminent Pre-Explosion Spotlight */}
               {top3ImminentCoins.length > 0 && (
