@@ -386,10 +386,10 @@ export function renderTelegramSignalCardSvg(
   const chgBg = chg === undefined ? pal.innerBg : chg >= 0 ? '#0A2720' : '#2A1018';
   const chgBorder = chg === undefined ? pal.border : chg >= 0 ? '#10B981' : '#EF4444';
 
-  const candles =
-    payload.candles && payload.candles.length >= 16
-      ? payload.candles.slice(-45)
-      : buildFallbackCandles(payload);
+  const hasRealCandles = Boolean(payload.candles && payload.candles.length >= 16);
+  const candles = hasRealCandles
+    ? payload.candles!.slice(-45)
+    : buildFallbackCandles(payload);
 
   const closes = candles.map((c) => c.c);
   const ema9 = emaSeries(closes, 9);
@@ -413,11 +413,13 @@ export function renderTelegramSignalCardSvg(
   let maxP = Math.max(...candles.map((c) => c.h));
   const includePrices: number[] = [];
   if (payload.price) includePrices.push(payload.price);
-  if (payload.entryPrice) includePrices.push(payload.entryPrice);
-  if (payload.stopLoss) includePrices.push(payload.stopLoss);
-  if (payload.tp1) includePrices.push(payload.tp1);
-  if (tpMode !== 'tp1_only' && payload.tp2) includePrices.push(payload.tp2);
-  if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP * 1.12) includePrices.push(payload.tp3);
+  if (showLevels) {
+    if (payload.entryPrice) includePrices.push(payload.entryPrice);
+    if (payload.stopLoss) includePrices.push(payload.stopLoss);
+    if (payload.tp1) includePrices.push(payload.tp1);
+    if (tpMode !== 'tp1_only' && payload.tp2) includePrices.push(payload.tp2);
+    if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP * 1.12) includePrices.push(payload.tp3);
+  }
 
   for (const p of includePrices) {
     if (Number.isFinite(p) && p > 0) {
@@ -835,7 +837,7 @@ export function renderTelegramSignalCardSvg(
 
   <!-- Left Candlestick Chart Panel -->
   <rect x="${CX}" y="${CY}" width="${CW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${CX + 16}" y="${CY + 24}" fill="#E2E8F0" font-size="12.5" font-weight="700" font-family="${uiFont}">${escXml(payload.symbol)} · ${escXml(tfUpper)} ${useArabic ? 'الشموع المغلقة والمستويات' : 'CLOSED CANDLES + LEVELS'}</text>
+  <text x="${CX + 16}" y="${CY + 24}" fill="#E2E8F0" font-size="12.5" font-weight="700" font-family="${uiFont}">${escXml(payload.symbol)} · ${escXml(tfUpper)} ${hasRealCandles ? 'بيانات شموع فعلية' : 'رسم توضيحي — لا تتوفر بيانات شموع كافية'}</text>
 
   <!-- Legend inside chart header -->
   <circle cx="${CX + 408}" cy="${CY + 20}" r="3.5" fill="#F0B90B"/>
