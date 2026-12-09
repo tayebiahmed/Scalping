@@ -349,7 +349,6 @@ export function renderTelegramSignalCardSvg(
   const W = 1200;
   const H = 675;
   const pal = getThemePalette(format?.cardTheme);
-  const langMode = format?.messageLanguage || 'ar';
   const useArabic = true;
   const uiFont = 'Noto Kufi Arabic, Noto Sans Arabic, Noto Sans, DejaVu Sans, sans-serif';
   const monoFont = 'JetBrains Mono, Liberation Mono, monospace';
@@ -768,9 +767,6 @@ export function renderTelegramSignalCardSvg(
     })
     .join('');
 
-  const rawReason = useArabic
-    ? payload.reasonAr || payload.statusAr || payload.reason || payload.status
-    : payload.reason || payload.status;
   const reasonLine = 'ملخص معلوماتي لبيانات السوق المتاحة';
 
   const alignedLabel =
