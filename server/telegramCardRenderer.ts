@@ -185,10 +185,10 @@ export function resolveTelegramImportanceMeta(
       cardBorder: '#10B981',
       labelAr: 'أهمية قصوى · نخبة',
       labelEn: 'ELITE IMPORTANCE',
-      oppAr: quoteVol >= 25_000_000 ? 'فرصة ذهبية عالية السيولة' : 'فرصة نخبة مؤكدة',
-      oppEn: quoteVol >= 25_000_000 ? 'Elite High-Liquidity Setup' : 'Elite Confirmed Setup',
-      advAr: 'ادخل الآن — فرصة جاهزة ومؤكدة',
-      advEn: 'Enter Now — Confirmed Opportunity',
+      oppAr: quoteVol >= 25_000_000 ? 'نشاط سوقي ملحوظ' : 'رصد مرتفع الأولوية',
+      oppEn: 'Notable Market Activity',
+      advAr: 'معلومات رصد فقط — ليست توصية تداول',
+      advEn: 'Monitoring information only — not a trade recommendation',
     },
     verified: {
       emoji: '🔵⭐',
@@ -199,10 +199,10 @@ export function resolveTelegramImportanceMeta(
       cardBorder: '#38BDF8',
       labelAr: 'أهمية عالية · موثوقة',
       labelEn: 'HIGH IMPORTANCE',
-      oppAr: 'فرصة موثوقة قيد التكوّن',
-      oppEn: 'Verified Developing Opportunity',
-      advAr: (payload.rsi ?? 55) >= 72 ? 'انتظر تراجعاً بسيطاً ثم ادخل' : 'راقب نقطة الدخول بدقة',
-      advEn: (payload.rsi ?? 55) >= 72 ? 'Wait Minor Pullback' : 'Track Entry Zone Closely',
+      oppAr: 'نشاط ملحوظ قيد المتابعة',
+      oppEn: 'Notable Activity Under Observation',
+      advAr: 'تحديث معلومات السوق قيد المتابعة',
+      advEn: 'Market information under observation',
     },
     standard: {
       emoji: '🟡📊',
@@ -213,10 +213,10 @@ export function resolveTelegramImportanceMeta(
       cardBorder: '#F0B90B',
       labelAr: 'أهمية متوسطة · متابعة',
       labelEn: 'WATCH PRIORITY',
-      oppAr: 'مرشح متابعة فنية',
-      oppEn: 'Technical Watch Candidate',
-      advAr: 'تريث — بانتظار تأكيد إضافي',
-      advEn: 'Wait — Awaiting Extra Confirmation',
+      oppAr: 'بيانات متابعة عامة',
+      oppEn: 'General Monitoring Data',
+      advAr: 'بانتظار تحديث بيانات الرصد',
+      advEn: 'Awaiting a monitoring data update',
     },
     warning: {
       emoji: '🔴⚠️',
@@ -227,10 +227,10 @@ export function resolveTelegramImportanceMeta(
       cardBorder: '#EF4444',
       labelAr: 'تحذير فني · حذر',
       labelEn: 'RISK WARNING',
-      oppAr: 'مخاطر كسر كاذب أو تشبع',
-      oppEn: 'False Breakout / High Risk Alert',
-      advAr: 'تجنب الدخول حالياً — راقب الحماية',
-      advEn: 'Hold Off — Protect Capital',
+      oppAr: 'تنبيه بشأن حالة البيانات',
+      oppEn: 'Data Status Warning',
+      advAr: 'تنبيه معلوماتي — تحقق من مصدر البيانات',
+      advEn: 'Informational warning — verify the data source',
     },
   };
 
@@ -243,12 +243,12 @@ export function resolveTelegramImportanceMeta(
     badgeBg: cfg.badgeBg,
     badgeBorder: cfg.badgeBorder,
     cardBorder: cfg.cardBorder,
-    labelAr: payload.importanceLabelAr || cfg.labelAr,
-    labelEn: payload.importanceLabelEn || cfg.labelEn,
-    opportunityGradeAr: payload.opportunityGradeAr || cfg.oppAr,
-    opportunityGradeEn: payload.opportunityGradeEn || cfg.oppEn,
-    adviceAr: payload.adviceAr || cfg.advAr,
-    adviceEn: payload.adviceEn || cfg.advEn,
+    labelAr: cfg.labelAr,
+    labelEn: cfg.labelEn,
+    opportunityGradeAr: cfg.oppAr,
+    opportunityGradeEn: cfg.oppEn,
+    adviceAr: cfg.advAr,
+    adviceEn: cfg.advEn,
   };
 }
 
@@ -270,7 +270,7 @@ function localizeAlertTypeAr(alertType: string): string {
   if (upper.includes('STRONG VERIFIED')) return 'توافق قوي موثوق';
   if (upper.includes('UNUSUAL VOLUME')) return 'ارتفاع حجم تداول غير معتاد';
   if (upper.includes('CONNECTION TEST')) return 'اختبار البطاقة المباشر';
-  return alertType;
+  return 'تنبيه متابعة السوق';
 }
 
 function getStageColors(
@@ -350,19 +350,17 @@ export function renderTelegramSignalCardSvg(
   const H = 675;
   const pal = getThemePalette(format?.cardTheme);
   const langMode = format?.messageLanguage || 'ar';
-  const useArabic = langMode !== 'en';
+  const useArabic = true;
   const uiFont = 'Noto Kufi Arabic, Noto Sans Arabic, Noto Sans, DejaVu Sans, sans-serif';
   const monoFont = 'JetBrains Mono, Liberation Mono, monospace';
 
-  const showLevels = format?.includeEntryExitMatrix !== false;
-  const showWatchZone = format?.includeWatchZone !== false;
-  const showRR = format?.includeRiskRewardRatio !== false;
+  const showLevels = false;
+  const showWatchZone = false;
+  const showRR = false;
   const tpMode = format?.tpDisplayMode || 'all_3';
-  const showIndicators = format?.includeIndicators !== false;
-  const showConfluence = format?.includeStrategyConfluence !== false;
-  const headerBrand = format?.customHeaderTag?.trim()
-    ? `BINANCE SMART SCANNER AI · ${format.customHeaderTag.trim().slice(0, 32)}`
-    : 'BINANCE SMART SCANNER AI';
+  const showIndicators = false;
+  const showConfluence = false;
+  const headerBrand = 'مركز رصد السوق · SCALPINGDZ';
   const footerNote = format?.customFooterNote?.trim()
     ? format.customFooterNote.trim().slice(0, 44)
     : useArabic
@@ -773,17 +771,14 @@ export function renderTelegramSignalCardSvg(
   const rawReason = useArabic
     ? payload.reasonAr || payload.statusAr || payload.reason || payload.status
     : payload.reason || payload.status;
-  const reasonLine = (rawReason || 'إشارة فنية متعددة المؤشرات')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 74);
+  const reasonLine = 'ملخص معلوماتي لبيانات السوق المتاحة';
 
   const alignedLabel =
     payload.alignedStrategiesCount !== undefined && payload.totalStrategies
       ? useArabic
         ? `توافق ${payload.alignedStrategiesCount}/${payload.totalStrategies}`
         : `${payload.alignedStrategiesCount}/${payload.totalStrategies} ALIGNED`
-      : 'MULTI-ENGINE';
+      : 'محركات الرصد';
 
   const rrLabel =
     payload.riskRewardRatio !== undefined
@@ -839,8 +834,8 @@ export function renderTelegramSignalCardSvg(
 
   <!-- Score & Reliability Box -->
   <rect x="964" y="21" width="196" height="62" rx="9" fill="${pal.innerBg}" stroke="${impMeta.accent}" stroke-width="1.5"/>
-  <text x="1062" y="38" text-anchor="middle" fill="#94A3B8" font-size="10" font-weight="700" font-family="${uiFont}">${useArabic ? 'الدرجة · الاعتمادية' : 'SCORE · RELIABILITY'}</text>
-  <text x="1062" y="69" text-anchor="middle" fill="${impMeta.accent}" font-size="22" font-weight="900" font-family="${monoFont}">${payload.score}<tspan fill="#64748B" font-size="12">/100</tspan>${payload.reliabilityScore !== undefined ? `<tspan fill="#38BDF8" font-size="16" font-weight="800"> · ${payload.reliabilityScore}%</tspan>` : ''}</text>
+  <text x="1062" y="38" text-anchor="middle" fill="#94A3B8" font-size="10" font-weight="700" font-family="${uiFont}">حالة بيانات الرصد</text>
+  <text x="1062" y="69" text-anchor="middle" fill="${impMeta.accent}" font-size="19" font-weight="900" font-family="${uiFont}">متاحة للعرض</text>
 
   <!-- Left Candlestick Chart Panel -->
   <rect x="${CX}" y="${CY}" width="${CW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
