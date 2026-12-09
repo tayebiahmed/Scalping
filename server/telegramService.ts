@@ -1434,6 +1434,15 @@ export class TelegramService {
       return null;
     }
 
+    const alignedCount = Math.max(
+      payload.alignedStrategiesCount || 0,
+      payload.proAlignedCount || 0,
+      payload.strategyVotes?.length || 0
+    );
+    if (tg.highReliabilityOnly !== false && alignedCount < 3 && !options?.forceOnStateChange) {
+      return null;
+    }
+
     const dedupKey =
       payload.dedupKey?.trim() ||
       `${payload.symbol}:${payload.strategy}:${payload.timeframe}`;
@@ -1733,6 +1742,73 @@ export class TelegramService {
     });
 
     return res;
+  }
+
+  async sendHourlyDailyPerformanceDigestToTelegram(
+    digestType: 'hourly' | 'daily' = 'hourly'
+  ): Promise<TelegramSendResult> {
+    const settings = storage.getSettings();
+    const tg = settings.telegram;
+    const { token } = this.getResolvedToken();
+    const targets = resolveActiveChatTargets(tg);
+    const format: TelegramMessageFormatSettings = {
+      ...DEFAULT_TELEGRAM_FORMAT,
+      ...(tg.format || {}),
+    };
+
+    if (!tg.enabled || !token || targets.length === 0) {
+      return { ok: false, error: 'Telegram disabled or unconfigured' };
+    }
+
+    const tracked = storage.getTrackedSignals();
+    const stats = computeTrackedOutcomeStats(tracked);
+    const titleAr =
+      digestType === 'daily'
+        ? '📊 ملخص الأداء اليومي الشامل — SCALPINGDZ PRO'
+        : '⏱ ملخص الإشارات الساعي — SCALPINGDZ PRO';
+
+    const lines: string[] = [
+      `🔥 <b>[${escapeTelegramHtml(titleAr)}]</b>`,
+      `━━━━━━━━━━━━━━━━━━━━━━`,
+      `📈 <b>إجمالي الإشارات المتتبعة:</b> <code>${tracked.length}</code>`,
+      `🎯 <b>معدل النجاح الإجمالي:</b> <code>${stats.overallWinRatePct}%</code> (${stats.tp1ReachedCount}/${stats.resolvedCount})`,
+      `💰 <b>نسبة نجاح تيليجرام:</b> <code>${stats.telegramWinRatePct}%</code>`,
+      `⭐ <b>معدل الربح المتوقع:</b> <code>+${stats.expectancyPct}%</code>`,
+      `━━━━━━━━━━━━━━━━━━━━━━`,
+      `💡 <i>الملخص يصدر تلقائياً لضمان مواكبة الفرص ذات الموثوقية العالية.</i>`,
+    ];
+
+    const msgText = lines.join('\n');
+    let delivered = 0;
+    let firstRes: TelegramSendResult | null = null;
+    const messageIdsByChat: Record<string, number> = {};
+
+    for (const target of targets) {
+      const r = await sendTelegramMessageWithFetch(
+        token,
+        target.chatId,
+        msgText,
+        fetch,
+        {
+          parseMode: 'HTML',
+          buttonUrl: 'https://scalpingdz.enzonic.dev',
+          buttonText: '🚀 فتح منصة العمليات',
+        }
+      );
+      if (!firstRes) firstRes = r;
+      if (r.ok) {
+        delivered++;
+        if (r.messageId) messageIdsByChat[target.chatId] = r.messageId;
+      }
+    }
+
+    return {
+      ok: delivered > 0,
+      deliveredCount: delivered,
+      failedCount: targets.length - delivered,
+      messageIdsByChat,
+      error: delivered > 0 ? undefined : firstRes?.error,
+    };
   }
 }
 

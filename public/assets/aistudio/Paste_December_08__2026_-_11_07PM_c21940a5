@@ -1,0 +1,530 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Bot,
+  CheckCircle2,
+  Gauge,
+  Layers3,
+  LogOut,
+  Power,
+  ShieldCheck,
+  Target,
+  TrendingUp,
+  Wallet,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import type { BinanceSpotStatus } from '../../components/PaperPortfolioView.tsx';
+import type {
+  BtcRegimeSnapshot,
+  Language,
+  PaperPortfolioConfig,
+  PaperPortfolioState,
+  PaperPortfolioStats,
+  PaperTradePosition,
+  UnifiedScanResult,
+} from '../../engine/types.ts';
+import { buildProInsightsSnapshot } from '../../engine/proInsights.ts';
+
+/**
+ * ScalpingDZ PRO — Auto-Trading Room (operations-room look).
+ * Drop-in replacement for ProPaperTradingPage: same props, same route.
+ * Paper and Live (Binance) share ONE switch: config.executionMode.
+ */
+interface Props {
+  lang: Language;
+  results: UnifiedScanResult[];
+  btcRegime: BtcRegimeSnapshot | null;
+  paperPortfolio: PaperPortfolioState;
+  paperStats: PaperPortfolioStats;
+  binanceSpotStatus: BinanceSpotStatus | null;
+  onUpdateConfig: (patch: Partial<PaperPortfolioConfig>) => Promise<{ ok: boolean; error?: string } | void>;
+  onOpenPaperTrade: (coin: UnifiedScanResult) => Promise<{ ok: boolean; error?: string } | void>;
+  onClosePosition: (positionId: string) => Promise<{ ok: boolean; error?: string } | void>;
+  onNavigate: (path: string) => void;
+  onLogout: () => void;
+}
+
+const OPEN_STATUSES = ['open', 'tp1_partial', 'tp2_partial'];
+const LIVE_CONFIRM_WORD = 'LIVE';
+
+const fmtUsd = (v: number) =>
+  Number.isFinite(v) ? v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }) : '—';
+const fmtPrice = (v: number) => {
+  if (!Number.isFinite(v) || v <= 0) return '—';
+  return v >= 1 ? `$${v.toFixed(4)}` : `$${v.toFixed(6)}`;
+};
+const pnlCls = (v: number) => (v >= 0 ? 'text-emerald-300' : 'text-rose-300');
+
+export const ProPaperTradingPage: React.FC<Props> = ({
+  lang,
+  results,
+  btcRegime,
+  paperPortfolio,
+  paperStats,
+  binanceSpotStatus,
+  onUpdateConfig,
+  onClosePosition,
+  onNavigate,
+  onLogout,
+}) => {
+  const ar = lang === 'ar';
+  const cfg = paperPortfolio.config;
+  const isLive = cfg.executionMode === 'live_binance';
+  const running = Boolean(cfg.autoTradingEnabled);
+  const realMoney = Boolean(binanceSpotStatus?.configured) && binanceSpotStatus?.testnet === false;
+
+  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmLive, setConfirmLive] = useState('');
+  const [draft, setDraft] = useState({
+    positionSizeUsd: String(cfg.positionSizeUsd ?? 100),
+    maxOpenPositions: String(cfg.maxOpenPositions ?? 1),
+    dailyLossLimitUsd: String(cfg.dailyLossLimitUsd ?? 50),
+    trailingPullback: String(cfg.trailingTakeProfitPullbackPct ?? 0.45),
+    minEntryScore: String(cfg.minEntryScore ?? 64),
+  });
+
+  const snapshot = useMemo(() => buildProInsightsSnapshot(results, btcRegime), [results, btcRegime]);
+
+  const modePositions = useMemo(
+    () => paperPortfolio.positions.filter((p) => (p.executionMode === 'live_binance') === isLive),
+    [paperPortfolio.positions, isLive]
+  );
+  const openPositions = useMemo(() => modePositions.filter((p) => OPEN_STATUSES.includes(p.status)), [modePositions]);
+  const closedTrades = useMemo(
+    () =>
+      modePositions
+        .filter((p) => !OPEN_STATUSES.includes(p.status))
+        .sort((a, b) => (b.closedAt || b.updatedAt) - (a.closedAt || a.updatedAt)),
+    [modePositions]
+  );
+  const realized = closedTrades.reduce((s, t) => s + (t.netPnlUsd || 0), 0);
+  const wins = closedTrades.filter((t) => t.netPnlUsd > 0).length;
+  const winRate = closedTrades.length ? (wins / closedTrades.length) * 100 : 0;
+  const lockedUsd = openPositions.reduce((s, p) => s + (p.entryPrice * p.remainingQty || 0), 0);
+  const eligible = snapshot.items.filter((i) => i.grade === 'A' || i.grade === 'B').slice(0, 6);
+
+  const update = async (patch: Partial<PaperPortfolioConfig>, okText: string) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await onUpdateConfig(patch);
+      if (res && res.ok === false) setFeedback({ ok: false, text: res.error || (ar ? 'تعذر حفظ الإعداد' : 'Update failed') });
+      else setFeedback({ ok: true, text: okText });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const switchMode = async (live: boolean) => {
+    if (live && confirmLive.trim().toUpperCase() !== LIVE_CONFIRM_WORD) {
+      setFeedback({
+        ok: false,
+        text: ar ? `اكتب ${LIVE_CONFIRM_WORD} في خانة التأكيد لتفعيل الوضع الحقيقي` : `Type ${LIVE_CONFIRM_WORD} in the confirmation box to enable live mode`,
+      });
+      return;
+    }
+    // Switching mode always pauses the bot first, so nothing starts in the new mode by surprise.
+    await update(
+      { executionMode: live ? 'live_binance' : 'paper', autoTradingEnabled: false },
+      live
+        ? ar ? 'تم التحويل إلى الوضع الحقيقي — الروبوت متوقف، شغّله عند الجاهزية' : 'Switched to LIVE — bot paused, start it when ready'
+        : ar ? 'تم التحويل إلى الوضع الورقي — الروبوت متوقف' : 'Switched to PAPER — bot paused'
+    );
+    setConfirmLive('');
+  };
+
+  const toggleBot = () =>
+    update(
+      { autoTradingEnabled: !running },
+      !running ? (ar ? 'تم تشغيل الروبوت' : 'Bot started') : ar ? 'تم إيقاف الروبوت (الصفقات المفتوحة تبقى مُدارة)' : 'Bot stopped (open trades stay managed)'
+    );
+
+  const saveSettings = () => {
+    const num = (v: string, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    return update(
+      {
+        positionSizeUsd: num(draft.positionSizeUsd, 10, 1_000_000, cfg.positionSizeUsd),
+        maxOpenPositions: Math.round(num(draft.maxOpenPositions, 1, 10, cfg.maxOpenPositions)),
+        dailyLossLimitUsd: num(draft.dailyLossLimitUsd, 5, 1_000_000, cfg.dailyLossLimitUsd ?? 50),
+        trailingTakeProfitPullbackPct: num(draft.trailingPullback, 0.2, 3, cfg.trailingTakeProfitPullbackPct ?? 0.45),
+        minEntryScore: Math.round(num(draft.minEntryScore, 40, 95, cfg.minEntryScore ?? 64)),
+      },
+      ar ? 'تم حفظ الإعدادات' : 'Settings saved'
+    );
+  };
+
+  const closeOne = async (pos: PaperTradePosition) => {
+    setBusyId(pos.id);
+    try {
+      const res = await onClosePosition(pos.id);
+      setFeedback(
+        res && res.ok === false
+          ? { ok: false, text: res.error || (ar ? 'تعذر الإغلاق' : 'Close failed') }
+          : { ok: true, text: ar ? `تم إغلاق ${pos.symbol}` : `Closed ${pos.symbol}` }
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const emergencyCloseAll = async () => {
+    if (!openPositions.length) return;
+    const msg = ar
+      ? `إغلاق ${openPositions.length} صفقة مفتوحة فوراً بسعر السوق؟`
+      : `Close ${openPositions.length} open position(s) at market now?`;
+    if (!window.confirm(msg)) return;
+    setBusy(true);
+    let failed = 0;
+    for (const p of openPositions) {
+      const res = await onClosePosition(p.id);
+      if (res && res.ok === false) failed += 1;
+    }
+    setBusy(false);
+    setFeedback(
+      failed
+        ? { ok: false, text: ar ? `تعذر إغلاق ${failed} صفقة` : `${failed} position(s) failed to close` }
+        : { ok: true, text: ar ? 'أُغلقت كل الصفقات المفتوحة' : 'All open positions closed' }
+    );
+  };
+
+  const field = (label: string, key: keyof typeof draft, unit: string) => (
+    <label className="block rounded-xl border border-[#1A2740] bg-[#081020] p-3">
+      <span className="text-[10px] text-slate-400">{label}</span>
+      <div className="mt-1 flex items-center gap-1.5">
+        <input
+          inputMode="decimal"
+          value={draft[key]}
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+          className="w-full bg-transparent font-mono text-sm font-bold text-white outline-none"
+        />
+        <span className="font-mono text-[10px] text-slate-500">{unit}</span>
+      </div>
+    </label>
+  );
+
+  return (
+    <div dir={ar ? 'rtl' : 'ltr'} className="ops-room-shell min-h-screen text-slate-100">
+      <header className="sticky top-0 z-30 border-b border-[#1A2740] bg-[#060B16]/95 px-3 py-3 backdrop-blur-md sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1780px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-300">
+              <Layers3 className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="whitespace-nowrap text-sm font-black text-white sm:text-base">
+                  ScalpingDZ <span className="text-emerald-400">PRO</span>
+                </h1>
+                <span
+                  className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    isLive
+                      ? realMoney
+                        ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                        : 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                      : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200'
+                  }`}
+                >
+                  {isLive ? (realMoney ? 'LIVE · REAL MONEY' : 'LIVE · TESTNET') : 'PAPER'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {ar ? 'غرفة التداول الآلي — تنفيذ تلقائي بلا وقف خسارة وبخروج متدرّج' : 'Auto-Trading Room — hands-free execution, no stop-loss, staged exit'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => onNavigate('/pro')} className="rounded-lg border border-[#1A2740] bg-[#0A1324] px-3 py-1.5 text-[11px] text-slate-200">
+              <ArrowLeft className="inline h-3 w-3" /> {ar ? 'غرفة العمليات' : 'Operations Room'}
+            </button>
+            <button type="button" onClick={() => onNavigate('/pro/performance')} className="rounded-lg border border-[#1A2740] bg-[#0A1324] px-3 py-1.5 text-[11px] text-slate-200">
+              {ar ? 'الأداء' : 'Performance'}
+            </button>
+            <button type="button" onClick={onLogout} aria-label={ar ? 'تسجيل الخروج' : 'Sign out'} className="rounded-lg border border-[#1A2740] bg-[#0A1324] p-1.5 text-slate-300">
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1780px] space-y-5 p-3 sm:p-5 lg:p-6">
+        {isLive && (
+          <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5 text-xs ${realMoney ? 'border-rose-500/50 bg-rose-950/40 text-rose-200' : 'border-amber-500/40 bg-amber-950/30 text-amber-200'}`}>
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              {realMoney
+                ? ar ? 'وضع المال الحقيقي: الأوامر تُنفَّذ فعلياً على Binance بلا وقف خسارة.' : 'REAL MONEY: orders execute on Binance with no stop-loss.'
+                : binanceSpotStatus?.configured
+                  ? ar ? 'الوضع الحقيقي على Testnet (أموال تجريبية).' : 'Live mode is on Binance Testnet (play money).'
+                  : ar ? 'مفاتيح Binance غير مضبوطة في بيئة الخادم — لن يُنفَّذ شيء.' : 'Binance keys are not set in the server environment — nothing will execute.'}
+            </span>
+          </div>
+        )}
+
+        {/* Control deck */}
+        <section className="ops-panel grid gap-4 rounded-2xl p-4 sm:p-5 lg:grid-cols-12">
+          <div className="space-y-2 lg:col-span-5">
+            <div className="flex items-center gap-2 text-[11px] font-bold text-cyan-300">
+              <Bot className="h-4 w-4" />
+              {ar ? 'حالة الروبوت' : 'BOT STATE'}
+            </div>
+            <h2 className="flex items-center gap-2 text-xl font-black text-white">
+              <span className={`h-2.5 w-2.5 rounded-full ${running ? 'animate-pulse bg-emerald-400' : 'bg-slate-500'}`} />
+              {running ? (ar ? 'يعمل تلقائياً' : 'RUNNING') : ar ? 'متوقف' : 'STOPPED'}
+            </h2>
+            <p className="text-[11px] leading-5 text-slate-400">
+              {ar
+                ? 'يختار أفضل فرصة، يدخل، يحمل الصفقة حتى TP1 ثم يتابعها ويغلق عند التراجع فوق الهدف، ثم يبحث عن التالية.'
+                : 'Picks the best setup, enters, holds to TP1, then trails and exits on pullback above the target, then hunts the next one.'}
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={toggleBot}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold disabled:opacity-60 ${
+                running ? 'border-amber-400/40 bg-amber-500/15 text-amber-200' : 'bg-emerald-500 text-[#050912] border-emerald-400'
+              }`}
+            >
+              <Power className="h-4 w-4" />
+              {running ? (ar ? 'إيقاف الروبوت' : 'Stop bot') : ar ? 'تشغيل الروبوت' : 'Start bot'}
+            </button>
+          </div>
+
+          <div className="space-y-2 lg:col-span-4">
+            <div className="flex items-center gap-2 text-[11px] font-bold text-cyan-300">
+              <Zap className="h-4 w-4" />
+              {ar ? 'وضع التنفيذ' : 'EXECUTION MODE'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={busy || !isLive} onClick={() => switchMode(false)} className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${!isLive ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100' : 'border-[#1A2740] bg-[#0A1324] text-slate-300'}`}>
+                {ar ? 'ورقي (محاكاة)' : 'Paper'}
+              </button>
+              <button type="button" disabled={busy || isLive} onClick={() => switchMode(true)} className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${isLive ? 'border-rose-400/50 bg-rose-500/15 text-rose-100' : 'border-[#1A2740] bg-[#0A1324] text-slate-300'}`}>
+                {ar ? 'حقيقي (Binance)' : 'Live (Binance)'}
+              </button>
+            </div>
+            {!isLive && (
+              <input
+                value={confirmLive}
+                onChange={(e) => setConfirmLive(e.target.value)}
+                placeholder={ar ? `للتحويل إلى الحقيقي اكتب ${LIVE_CONFIRM_WORD}` : `Type ${LIVE_CONFIRM_WORD} to enable live`}
+                className="w-full rounded-lg border border-[#1A2740] bg-[#081020] px-3 py-2 font-mono text-[11px] text-white outline-none focus:border-rose-400/60"
+              />
+            )}
+            <p className="text-[10px] text-slate-500">
+              {ar ? 'التحويل بين الوضعين يوقف الروبوت أولاً. الصفقات المفتوحة تبقى مُدارة حتى إغلاقها.' : 'Switching mode pauses the bot first. Open trades stay managed until closed.'}
+            </p>
+          </div>
+
+          <div className="space-y-2 lg:col-span-3">
+            <div className="flex items-center gap-2 text-[11px] font-bold text-rose-300">
+              <ShieldCheck className="h-4 w-4" />
+              {ar ? 'طوارئ' : 'EMERGENCY'}
+            </div>
+            <button
+              type="button"
+              disabled={busy || !openPositions.length}
+              onClick={emergencyCloseAll}
+              className="w-full rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-100 hover:bg-rose-500/25 disabled:opacity-40"
+            >
+              {ar ? `إغلاق الكل الآن (${openPositions.length})` : `Close all now (${openPositions.length})`}
+            </button>
+            <p className="text-[10px] text-slate-500">{ar ? 'يغلق كل الصفقات المفتوحة بسعر السوق في الوضع الحالي.' : 'Market-closes every open position in the current mode.'}</p>
+          </div>
+        </section>
+
+        {feedback && (
+          <div className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${feedback.ok ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200' : 'border-rose-500/35 bg-rose-500/10 text-rose-200'}`}>
+            {feedback.ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {/* KPIs */}
+        <section className="grid grid-cols-2 gap-2.5 md:grid-cols-4 xl:grid-cols-6">
+          {[
+            { l: ar ? 'إجمالي الرصيد (ورقي)' : 'Equity (paper)', v: fmtUsd(paperStats.totalEquityUsd), c: 'text-white', icon: Wallet },
+            { l: ar ? 'محجوز في صفقات' : 'Capital in trades', v: fmtUsd(lockedUsd), c: 'text-amber-200', icon: Target },
+            { l: ar ? 'ربح محقق (هذا الوضع)' : 'Realized (this mode)', v: fmtUsd(realized), c: pnlCls(realized), icon: TrendingUp },
+            { l: ar ? 'نسبة الفوز' : 'Win rate', v: `${winRate.toFixed(0)}% (${wins}/${closedTrades.length})`, c: 'text-white', icon: Gauge },
+            { l: ar ? 'صفقات مفتوحة' : 'Open trades', v: `${openPositions.length}/${cfg.maxOpenPositions}`, c: 'text-cyan-200', icon: Activity },
+            { l: ar ? 'سقف الخسارة اليومي' : 'Daily loss cap', v: fmtUsd(cfg.dailyLossLimitUsd ?? 50), c: 'text-rose-200', icon: ShieldCheck },
+          ].map((m) => (
+            <article key={m.l} className="ops-panel rounded-xl px-3.5 py-3">
+              <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                <m.icon className="h-3 w-3" />
+                {m.l}
+              </div>
+              <div className={`mt-1 font-mono text-sm font-black tabular-nums ${m.c}`}>{m.v}</div>
+            </article>
+          ))}
+        </section>
+
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Settings */}
+          <article className="ops-panel space-y-3 rounded-2xl p-4 lg:col-span-4">
+            <h3 className="text-sm font-black text-white">{ar ? 'الإعدادات (أنت تغيّرها فقط)' : 'Settings (the only thing you touch)'}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {field(ar ? 'رصيد الدخول للصفقة' : 'Entry size', 'positionSizeUsd', 'USDT')}
+              {field(ar ? 'أقصى صفقات معاً' : 'Max open', 'maxOpenPositions', '#')}
+              {field(ar ? 'سقف الخسارة اليومي' : 'Daily loss cap', 'dailyLossLimitUsd', 'USDT')}
+              {field(ar ? 'تراجع المتابعة بعد TP1' : 'Trail pullback', 'trailingPullback', '%')}
+              {field(ar ? 'أدنى درجة دخول' : 'Min entry score', 'minEntryScore', '/100')}
+            </div>
+            <button type="button" disabled={busy} onClick={saveSettings} className="w-full rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-[#050912] hover:bg-emerald-400 disabled:opacity-60">
+              {ar ? 'حفظ الإعدادات' : 'Save settings'}
+            </button>
+          </article>
+
+          {/* Exit policy */}
+          <article className="ops-panel space-y-3 rounded-2xl p-4 lg:col-span-4">
+            <h3 className="text-sm font-black text-white">{ar ? 'سياسة الخروج' : 'Exit policy'}</h3>
+            <ol className="space-y-2 text-[11px] leading-5 text-slate-300">
+              <li className="rounded-xl border border-[#1A2740] bg-[#081020] p-2.5">
+                <b className="text-rose-300">{ar ? 'وقف الخسارة: ' : 'Stop-loss: '}</b>
+                {cfg.stopLossEnabled ? (ar ? 'مفعّل' : 'ON') : ar ? 'متوقف نهائياً' : 'OFF'}
+              </li>
+              <li className="rounded-xl border border-[#1A2740] bg-[#081020] p-2.5">
+                <b className="text-emerald-300">TP1: </b>
+                {ar ? 'عند بلوغه تبدأ المتابعة' : 'reaching it arms the trailing exit'}
+              </li>
+              <li className="rounded-xl border border-[#1A2740] bg-[#081020] p-2.5">
+                <b className="text-cyan-300">{ar ? 'بعد TP1: ' : 'After TP1: '}</b>
+                {cfg.trailingTakeProfitEnabled
+                  ? ar ? `يتابع الصعود، ويغلق إن تراجع السعر ${cfg.trailingTakeProfitPullbackPct ?? 0.45}% عن القمة وهو فوق TP1` : `follows the peak, closes on a ${cfg.trailingTakeProfitPullbackPct ?? 0.45}% pullback while above TP1`
+                  : ar ? 'المتابعة معطلة — يغلق عند TP1' : 'trailing OFF — closes at TP1'}
+              </li>
+              <li className="rounded-xl border border-[#1A2740] bg-[#081020] p-2.5">
+                <b className="text-amber-300">{ar ? 'بعد الإغلاق: ' : 'After a win: '}</b>
+                {cfg.intelligentRotationEnabled ? (ar ? 'ينتقل لأقرب فرصة ناجحة تالية' : 'rotates into the next best setup') : ar ? 'إعادة الصيد حسب الإعدادات' : 'hunts again per settings'}
+              </li>
+            </ol>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={busy} onClick={() => update({ trailingTakeProfitEnabled: !cfg.trailingTakeProfitEnabled }, ar ? 'تم تحديث المتابعة' : 'Trailing updated')} className="rounded-lg border border-[#1A2740] bg-[#0A1324] px-2 py-2 text-[11px] font-bold text-slate-200">
+                {ar ? 'المتابعة بعد TP1: ' : 'Trailing: '}
+                {cfg.trailingTakeProfitEnabled ? 'ON' : 'OFF'}
+              </button>
+              <button type="button" disabled={busy} onClick={() => update({ intelligentRotationEnabled: !cfg.intelligentRotationEnabled }, ar ? 'تم تحديث التدوير' : 'Rotation updated')} className="rounded-lg border border-[#1A2740] bg-[#0A1324] px-2 py-2 text-[11px] font-bold text-slate-200">
+                {ar ? 'التدوير: ' : 'Rotation: '}
+                {cfg.intelligentRotationEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <p className="text-[10px] leading-4 text-amber-200/80">
+              {ar
+                ? 'تنبيه: الصفقة التي لا تصل TP1 تبقى مفتوحة ويحجز رأس مالها حتى تصل أو تُغلق يدوياً.'
+                : 'Note: a trade that never reaches TP1 stays open and ties up capital until it does or you close it.'}
+            </p>
+          </article>
+
+          {/* Next candidates */}
+          <article className="ops-panel space-y-2 rounded-2xl p-4 lg:col-span-4">
+            <h3 className="text-sm font-black text-white">{ar ? 'الفرص التالية في الطابور (A/B)' : 'Next in queue (A/B)'}</h3>
+            {eligible.length === 0 && <div className="py-6 text-center text-[11px] text-slate-500">{ar ? 'لا توجد فرص مؤهلة الآن.' : 'No qualified setups right now.'}</div>}
+            {eligible.map((i) => (
+              <div key={i.symbol} className="flex items-center justify-between gap-2 rounded-xl border border-[#1A2740] bg-[#081020] px-3 py-2 text-[11px]">
+                <span className="font-mono font-bold text-white">
+                  <span className={i.grade === 'A' ? 'text-emerald-300' : 'text-cyan-300'}>{i.grade}</span> {i.symbol}
+                </span>
+                <span className="font-mono text-slate-400">
+                  {i.compositeScore} · {fmtPrice(i.levels.entry)}
+                </span>
+              </div>
+            ))}
+          </article>
+        </section>
+
+        {/* Open positions */}
+        <section className="ops-panel rounded-2xl p-4">
+          <h3 className="flex items-center gap-2 text-sm font-black text-white">
+            <Activity className="h-4 w-4 text-emerald-300" />
+            {ar ? `الصفقات المفتوحة (${openPositions.length})` : `Open trades (${openPositions.length})`}
+          </h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[820px] text-start text-xs">
+              <thead className="border-b border-[#1A2740] text-[10px] text-slate-400">
+                <tr>
+                  <th className="p-2">{ar ? 'العملة' : 'Symbol'}</th>
+                  <th className="p-2">{ar ? 'الدخول' : 'Entry'}</th>
+                  <th className="p-2">{ar ? 'الحالي' : 'Now'}</th>
+                  <th className="p-2">{ar ? 'التقدم نحو TP1' : 'Progress to TP1'}</th>
+                  <th className="p-2">{ar ? 'الصافي' : 'Net'}</th>
+                  <th className="p-2">{ar ? 'الحالة' : 'State'}</th>
+                  <th className="p-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A2740]/60">
+                {openPositions.map((p) => {
+                  const span = p.tp1 - p.entryPrice;
+                  const pct = span > 0 ? Math.max(0, Math.min(100, ((p.currentPrice - p.entryPrice) / span) * 100)) : 0;
+                  return (
+                    <tr key={p.id}>
+                      <td className="p-2 font-mono font-bold text-white">{p.symbol}</td>
+                      <td className="p-2 font-mono text-slate-300">{fmtPrice(p.entryPrice)}</td>
+                      <td className="p-2 font-mono text-cyan-200">{fmtPrice(p.currentPrice)}</td>
+                      <td className="p-2">
+                        <div className="h-1.5 w-32 rounded-full bg-[#1A2740]">
+                          <div className="h-1.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-500">TP1 {fmtPrice(p.tp1)}</div>
+                      </td>
+                      <td className={`p-2 font-mono font-bold ${pnlCls(p.netPnlUsd)}`}>
+                        {fmtUsd(p.netPnlUsd)} ({p.netPnlPct >= 0 ? '+' : ''}
+                        {p.netPnlPct.toFixed(2)}%)
+                      </td>
+                      <td className="p-2 text-[11px] text-slate-300">{p.trailingTpArmed ? (ar ? 'متابعة بعد TP1' : 'Trailing') : ar ? 'بانتظار TP1' : 'Waiting TP1'}</td>
+                      <td className="p-2">
+                        <button type="button" disabled={busyId === p.id} onClick={() => closeOne(p)} className="rounded-lg border border-rose-500/35 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 disabled:opacity-50">
+                          {ar ? 'إغلاق' : 'Close'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {openPositions.length === 0 && <div className="p-6 text-center text-xs text-slate-500">{ar ? 'لا توجد صفقات مفتوحة.' : 'No open trades.'}</div>}
+          </div>
+        </section>
+
+        {/* History (append-only) */}
+        <section className="ops-panel rounded-2xl p-4">
+          <h3 className="text-sm font-black text-white">{ar ? `السجل (${closedTrades.length}) — لا يُحذف شيء` : `History (${closedTrades.length}) — nothing is erased`}</h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-start text-xs">
+              <thead className="border-b border-[#1A2740] text-[10px] text-slate-400">
+                <tr>
+                  <th className="p-2">{ar ? 'العملة' : 'Symbol'}</th>
+                  <th className="p-2">{ar ? 'الدخول → الخروج' : 'Entry → Exit'}</th>
+                  <th className="p-2">{ar ? 'الصافي' : 'Net'}</th>
+                  <th className="p-2">{ar ? 'الحالة' : 'Status'}</th>
+                  <th className="p-2">{ar ? 'الإغلاق' : 'Closed'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A2740]/60">
+                {closedTrades.slice(0, 40).map((t) => (
+                  <tr key={t.id}>
+                    <td className="p-2 font-mono font-bold text-white">{t.symbol}</td>
+                    <td className="p-2 font-mono text-slate-400">
+                      {fmtPrice(t.entryPrice)} → {fmtPrice(t.currentPrice)}
+                    </td>
+                    <td className={`p-2 font-mono font-bold ${pnlCls(t.netPnlUsd)}`}>{fmtUsd(t.netPnlUsd)}</td>
+                    <td className="p-2 text-slate-300">{t.status}</td>
+                    <td className="p-2 text-slate-500">{new Date(t.closedAt || t.updatedAt).toLocaleString(ar ? 'ar-DZ' : 'en-US')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {closedTrades.length === 0 && <div className="p-6 text-center text-xs text-slate-500">{ar ? 'لا توجد صفقات مغلقة بعد.' : 'No closed trades yet.'}</div>}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+};

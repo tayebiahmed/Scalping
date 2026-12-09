@@ -1,0 +1,139 @@
+/* ScalpingDZ PRO — selectable skins.
+ * Scope: ONLY active when <html data-pro-skin="aurora"> AND inside .ops-room-shell.
+ * Classic UI and the current Pro look (default skin "classic") are not touched. */
+
+html[data-pro-skin="aurora"] .ops-room-shell {
+  --pro-a1: #8b5cf6;
+  --pro-a2: #22d3ee;
+  --pro-a3: #f472b6;
+  --pro-glass: rgba(255, 255, 255, 0.05);
+  --pro-glass-strong: rgba(255, 255, 255, 0.085);
+  --pro-line: rgba(255, 255, 255, 0.11);
+  background:
+    radial-gradient(ellipse 60% 45% at 12% -6%, rgba(139, 92, 246, 0.28), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 92% 4%, rgba(34, 211, 238, 0.2), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 50% 108%, rgba(244, 114, 182, 0.14), transparent 60%),
+    #070616;
+}
+html[data-pro-skin="aurora"] .ops-room-shell::before {
+  opacity: 0.09;
+  background-size: 64px 64px;
+}
+
+/* Glass surfaces */
+html[data-pro-skin="aurora"] .ops-room-shell .ops-panel,
+html[data-pro-skin="aurora"] .ops-room-shell article[class*="bg-[#"] {
+  background: linear-gradient(160deg, var(--pro-glass-strong), var(--pro-glass)) !important;
+  border: 1px solid var(--pro-line);
+  border-radius: 1.25rem !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 18px 44px rgba(3, 2, 20, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+html[data-pro-skin="aurora"] .ops-room-shell .ops-panel:hover {
+  border-color: rgba(167, 139, 250, 0.45);
+  box-shadow: 0 22px 54px rgba(3, 2, 20, 0.55), 0 0 32px rgba(139, 92, 246, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Header */
+html[data-pro-skin="aurora"] .ops-room-shell > header {
+  background: rgba(10, 8, 30, 0.62) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  border-bottom: 1px solid var(--pro-line) !important;
+  box-shadow: 0 14px 40px rgba(3, 2, 20, 0.4);
+}
+html[data-pro-skin="aurora"] .ops-room-shell > header h1 span {
+  background: linear-gradient(90deg, var(--pro-a1), var(--pro-a2), var(--pro-a3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-pro-skin="aurora"] .ops-room-shell > header > div > div:first-child > div:first-child {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(34, 211, 238, 0.25));
+  border-color: rgba(167, 139, 250, 0.5);
+  color: #fff;
+  box-shadow: 0 0 26px rgba(139, 92, 246, 0.45);
+}
+
+/* Buttons, chips, inputs (current skin uses fixed hex utility classes) */
+html[data-pro-skin="aurora"] .ops-room-shell [class*="bg-[#0A1324]"],
+html[data-pro-skin="aurora"] .ops-room-shell [class*="bg-[#060B16]"],
+html[data-pro-skin="aurora"] .ops-room-shell [class*="bg-[#081020]"],
+html[data-pro-skin="aurora"] .ops-room-shell [class*="bg-[#070E1C]"],
+html[data-pro-skin="aurora"] .ops-room-shell [class*="bg-[#060C18]"] {
+  background: var(--pro-glass) !important;
+  border-color: var(--pro-line) !important;
+  border-radius: 0.8rem;
+}
+html[data-pro-skin="aurora"] .ops-room-shell button:hover:not(:disabled) {
+  border-color: rgba(167, 139, 250, 0.6);
+  box-shadow: 0 8px 22px rgba(139, 92, 246, 0.2);
+  transform: translateY(-1px);
+}
+html[data-pro-skin="aurora"] .ops-room-shell [class*="border-[#1A2740]"] {
+  border-color: var(--pro-line) !important;
+}
+html[data-pro-skin="aurora"] .ops-room-shell button.bg-emerald-500 {
+  background: linear-gradient(100deg, var(--pro-a1), var(--pro-a2)) !important;
+  color: #fff !important;
+  border: 0;
+  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.4);
+}
+html[data-pro-skin="aurora"] .ops-room-shell input:focus,
+html[data-pro-skin="aurora"] .ops-room-shell select:focus {
+  border-color: var(--pro-a2) !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18);
+}
+
+/* Tables */
+html[data-pro-skin="aurora"] .ops-room-shell thead {
+  color: #c4b5fd;
+  letter-spacing: 0.04em;
+}
+html[data-pro-skin="aurora"] .ops-room-shell tbody tr {
+  transition: background 0.2s ease;
+}
+html[data-pro-skin="aurora"] .ops-room-shell tbody tr:hover {
+  background: rgba(139, 92, 246, 0.1) !important;
+}
+
+/* Icons: slightly lighter stroke + soft glow */
+html[data-pro-skin="aurora"] .ops-room-shell svg {
+  stroke-width: 1.75;
+  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.35));
+}
+
+/* Spacing / type */
+html[data-pro-skin="aurora"] .ops-room-shell main {
+  letter-spacing: 0.005em;
+}
+html[data-pro-skin="aurora"] .ops-room-shell h2,
+html[data-pro-skin="aurora"] .ops-room-shell h3 {
+  letter-spacing: -0.01em;
+}
+html[data-pro-skin="aurora"] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #6d4fd6, #1fa5bd);
+}
+
+/* Skin switch button */
+.pro-skin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(139, 92, 246, 0.14);
+  padding: 0.375rem 0.625rem;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ddd6fe;
+}
+.pro-skin-toggle:hover { background: rgba(139, 92, 246, 0.26); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-pro-skin="aurora"] .ops-room-shell * { transition: none !important; }
+  html[data-pro-skin="aurora"] .ops-room-shell button:hover { transform: none; }
+}

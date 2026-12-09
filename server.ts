@@ -4283,6 +4283,13 @@ app.post('/api/telegram/dispatch-now', ...requireScannerAdmin, async (req, res) 
   }
 });
 
+// Trigger hourly or daily performance digest to Telegram
+app.post('/api/telegram/send-digest', ...requireScannerAdmin, async (req, res) => {
+  const digestType = req.body?.digestType === 'daily' ? 'daily' : 'hourly';
+  const result = await telegramService.sendHourlyDailyPerformanceDigestToTelegram(digestType);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
 // Empirical Probability Calibration endpoint (live outcomes & optional historical check)
 app.get('/api/calibration', ...requireScannerReader, (_req, res) => {
   const outcomes = storage.getTrackedSignals();
