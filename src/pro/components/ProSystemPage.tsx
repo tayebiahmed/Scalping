@@ -74,6 +74,36 @@ export const ProSystemPage: React.FC<Props> = ({
   onNavigate,
   onLogout,
 }) => {
+  const [aiProviders, setAiProviders] = React.useState<Array<{
+    id: string;
+    name: string;
+    envName: string;
+    configured: boolean;
+    secretSource: 'server_environment';
+  }>>([]);
+  const [aiProvidersLoading, setAiProvidersLoading] = React.useState(true);
+  const [aiProvidersError, setAiProvidersError] = React.useState('');
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/admin/gemini/providers', {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data?.ok) throw new Error(data?.error || 'تعذر قراءة حالة مزودي الذكاء الاصطناعي');
+        if (active) setAiProviders(Array.isArray(data.providers) ? data.providers : []);
+      })
+      .catch((error: unknown) => {
+        if (active) setAiProvidersError(error instanceof Error ? error.message : 'تعذر الاتصال بالخادم');
+      })
+      .finally(() => {
+        if (active) setAiProvidersLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   const ar = lang === 'ar';
   const sentLogs = alerts.filter((a) => a.telegramSent);
   const failedLogs = alerts.filter((a) => !a.telegramSent && a.errorMessage);
@@ -146,6 +176,50 @@ export const ProSystemPage: React.FC<Props> = ({
             {ar
               ? 'يتابع حالة اتصال Binance REST/WebSocket وحدود الطلبات، وحالة توكن تيليغرام (الخادم فقط)، وسجل التسليم الفعلي.'
               : 'Monitors Binance REST/WebSocket health, rate-limit budget, server-only Telegram bot token policy, and delivery audit logs.'}
+          </p>
+        </section>
+
+        <section className="rounded-2xl border border-cyan-400/20 bg-[#0B1220] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-bold tracking-wider text-cyan-300">AI PROVIDER CONTROL</div>
+              <h2 className="mt-1 text-lg font-black">{ar ? 'مركز مفاتيح ومزوّدي الذكاء الاصطناعي' : 'AI Providers & Secret Configuration'}</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-400">
+                {ar
+                  ? 'تُقرأ المفاتيح من متغيرات بيئة الخادم فقط. لا تُدخل المفاتيح هنا ولا تُعرض قيمها في الواجهة.'
+                  : 'Keys are read from server environment variables only. Secret values are never entered or displayed here.'}
+              </p>
+            </div>
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-bold text-emerald-300">
+              {ar ? 'أسرار الخادم فقط' : 'SERVER SECRETS ONLY'}
+            </span>
+          </div>
+          {aiProvidersLoading ? (
+            <p className="mt-4 text-xs text-slate-400">{ar ? 'جارٍ فحص الإعدادات…' : 'Checking configuration…'}</p>
+          ) : aiProvidersError ? (
+            <p role="status" className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{aiProvidersError}</p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {aiProviders.map((provider) => (
+                <article key={provider.id} className="rounded-xl border border-[#23334D] bg-[#080F1C] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-slate-100">{provider.name}</span>
+                    <span className={provider.configured
+                      ? 'rounded-full bg-emerald-400/10 px-2 py-1 text-[10px] font-bold text-emerald-300'
+                      : 'rounded-full bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-300'}>
+                      {provider.configured ? (ar ? 'المفتاح مضبوط' : 'Configured') : (ar ? 'غير مضبوط' : 'Not configured')}
+                    </span>
+                  </div>
+                  <div className="mt-2 font-mono text-[10px] text-slate-400">{provider.envName}</div>
+                  <div className="mt-1 text-[10px] text-slate-500">{ar ? 'المصدر: متغيرات بيئة الخادم' : 'Source: server environment'}</div>
+                </article>
+              ))}
+            </div>
+          )}
+          <p className="mt-3 text-[10px] leading-5 text-slate-500">
+            {ar
+              ? 'لإضافة مفتاح: افتح إعدادات Environment Variables في منصة الاستضافة، أضف اسم المتغير وقيمته، ثم أعد تشغيل/نشر الخدمة. لا ترسل المفتاح في المحادثات أو تحفظه في GitHub.'
+              : 'To add a key, set the variable in your hosting provider’s Environment Variables, then restart/redeploy. Never paste secrets into chat or commit them to GitHub.'}
           </p>
         </section>
 
