@@ -89,6 +89,32 @@ export function createGeminiRouter(store: PlatformStore = platformStore) {
 
   router.use(mw.requireAuth, mw.requireActiveAccount, mw.requireAdmin, mw.requireNonDemo);
 
+  router.get('/providers', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const providers = [
+      { id: 'gemini', name: 'Google Gemini', envName: 'GEMINI_API_KEY' },
+      { id: 'openrouter', name: 'OpenRouter', envName: 'OPENROUTER_API_KEY' },
+      { id: 'openai', name: 'OpenAI', envName: 'OPENAI_API_KEY' },
+      { id: 'anthropic', name: 'Anthropic', envName: 'ANTHROPIC_API_KEY' },
+      { id: 'groq', name: 'Groq', envName: 'GROQ_API_KEY' },
+      { id: 'mistral', name: 'Mistral', envName: 'MISTRAL_API_KEY' },
+      { id: 'deepseek', name: 'DeepSeek', envName: 'DEEPSEEK_API_KEY' },
+    ].map((provider) => ({
+      ...provider,
+      configured: Boolean(process.env[provider.envName]?.trim()),
+      secretSource: 'server_environment' as const,
+    }));
+
+    res.json({
+      ok: true,
+      providers,
+      security: {
+        valuesReturned: false,
+        configurationMode: 'environment_only',
+      },
+    });
+  });
+
   router.get('/status', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
