@@ -97,10 +97,30 @@ import {
 
 const app = express();
 const isProdEnv = process.env.NODE_ENV === 'production';
+const isVercelEnv = process.env.VERCEL === '1' || process.env.VERCEL === 'true';
 const PORT = isProdEnv ? Number(process.env.PORT) || 3000 : 3000;
+
+let platformInitPromise: Promise<void> | null = null;
+function ensurePlatformReady(): Promise<void> {
+  if (!platformInitPromise) {
+    platformInitPromise = platformStore.initialize().catch((error: unknown) => {
+      platformInitPromise = null;
+      throw error;
+    });
+  }
+  return platformInitPromise;
+}
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '512kb' }));
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await ensurePlatformReady();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 app.use('/api', authMiddleware.attachAuthContext);
 app.use('/api', verifyCsrfOrigin);
 
@@ -4683,11 +4703,11 @@ app.use('/api', (_req, res) => {
 
 // Vite dev middleware or static production assets
 async function bootstrap() {
-  await platformStore.initialize();
+  await ensurePlatformReady();
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
 
-  if (!isProd && fs.existsSync(path.resolve(process.cwd(), 'vite.config.ts'))) {
+  if (!isProd && !isVercelEnv && fs.existsSync(path.resolve(process.cwd(), 'vite.config.ts'))) {
     // Unregister any stale dev/workbox service worker so Vite HTML preamble stays fresh.
     app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -4704,7 +4724,8 @@ async function bootstrap() {
       );
     });
 
-    const { createServer: createViteServer } = await import('vite');
+    const viteModuleName = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ viteModuleName);
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -4720,10 +4741,16 @@ async function bootstrap() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
+  }
+
+  if (isVercelEnv) {
+    return;
   }
 
   binanceService.onTickerPulse(() => {
@@ -4747,7 +4774,20 @@ process.on('unhandledRejection', (reason) => {
   console.error('[server] Unhandled promise rejection:', reason);
 });
 
-bootstrap().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!isVercelEnv) {
+  bootstrap().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+} else {
+  const distPath = path.resolve(process.cwd(), 'dist');
+  if (fs.existsSync(distPath)) {
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+}
+
+export { app };
+export default app;

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { isPaperPositionOpen } from '../src/engine/paperTrading.ts';
 import type {
@@ -44,11 +45,9 @@ export interface TrainingCollectionInputs {
   nowMs?: number;
 }
 
-const DEFAULT_TRAINING_DB_FILE = path.resolve(
-  process.cwd(),
-  'data',
-  'strategy-training-records.json'
-);
+const DEFAULT_TRAINING_DB_FILE = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'scalpingdz-data', 'strategy-training-records.json')
+  : path.resolve(process.cwd(), 'data', 'strategy-training-records.json');
 
 const EXTRA_STRATEGY_LABELS: Record<string, { labelAr: string; labelEn: string }> = {
   pumpCandidate: {

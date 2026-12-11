@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   platformDatabase,
@@ -59,7 +60,9 @@ export interface PlatformPersistedState {
   paperPortfolio: PaperPortfolioState;
 }
 
-const DEFAULT_PLATFORM_DB = path.resolve(process.cwd(), 'data', 'platform-state.json');
+const DEFAULT_PLATFORM_DB = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'scalpingdz-data', 'platform-state.json')
+  : path.resolve(process.cwd(), 'data', 'platform-state.json');
 
 // Signals created before the Telegram-only member publishing rollout remain visible.
 // The cutoff is the merge time of PR #3; all newer real signals must prove Telegram delivery.
