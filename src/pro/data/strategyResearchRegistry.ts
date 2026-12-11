@@ -489,6 +489,3 @@ export function getStrategyRegistryRecord(id: string): StrategyRegistryRecord | 
   return strategyRegistry.find((item) => item.id === id);
 }
 
-
-/** Research candidates are intentionally empty until individually reviewed. */
-export const researchCandidates: readonly never[] = [];
