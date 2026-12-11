@@ -96,10 +96,40 @@ export const ProPaperTradingPage: React.FC<Props> = ({
     [openPositions]
   );
 
-  const eligibleInsights = useMemo(
-    () => snapshot.items.filter((item) => item.grade === 'A' || item.grade === 'B').slice(0, 18),
-    [snapshot.items]
-  );
+  const [sortMode, setSortMode] = useState<'importance' | 'profit' | 'strength'>('importance');
+
+  const eligibleInsights = useMemo(() => {
+    const base = snapshot.items.filter((item) => item.grade === 'A' || item.grade === 'B');
+    const getProfitPct = (it: ProOpportunityInsight) =>
+      it.levels.entry > 0 && it.levels.tp1 > it.levels.entry
+        ? ((it.levels.tp1 - it.levels.entry) / it.levels.entry) * 100
+        : 0;
+    const getImportance = (it: ProOpportunityInsight) =>
+      Math.round(
+        it.compositeScore * 0.55 +
+          Math.min(20, it.alignedStrategies.length * 4) +
+          Math.min(10, getProfitPct(it) * 2.5) +
+          (it.unusualVolume ? 6 : 0) +
+          (it.grade === 'A' ? 9 : 4)
+      );
+
+    return [...base]
+      .sort((a, b) => {
+        if (sortMode === 'profit') {
+          const dp = getProfitPct(b) - getProfitPct(a);
+          if (Math.abs(dp) > 0.01) return dp;
+        } else if (sortMode === 'strength') {
+          if (b.alignedStrategies.length !== a.alignedStrategies.length) {
+            return b.alignedStrategies.length - a.alignedStrategies.length;
+          }
+          if (b.compositeScore !== a.compositeScore) return b.compositeScore - a.compositeScore;
+        }
+        const impDiff = getImportance(b) - getImportance(a);
+        if (impDiff !== 0) return impDiff;
+        return b.compositeScore - a.compositeScore;
+      })
+      .slice(0, 18);
+  }, [snapshot.items, sortMode]);
 
   const handleToggleAuto = async () => {
     setBusyConfig(true);
@@ -408,51 +438,121 @@ export const ProPaperTradingPage: React.FC<Props> = ({
 
         {/* Eligible Grade A/B Opportunities Ready for Paper Simulation */}
         <section className="rounded-2xl border border-[#1B2942] bg-[#0B1220] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-black text-white">
                 <Bot className="h-4 w-4 text-cyan-300" />
-                {ar ? 'الفرص المؤهلة للمحاكاة (الفئة A و B)' : 'Eligible Opportunities for Paper Simulation (Grades A & B)'}
-              </h3>
-              <p className="mt-1 text-[10px] text-slate-500">
                 {ar
-                  ? 'يتم استبعاد العملات المصنفة C أو REJECT تلقائياً من المحاكاة التلقائية.'
+                  ? 'الفرص المؤهلة للمحاكاة مرتبة حسب الأهمية والقوة والربح (الفئة A و B)'
+                  : 'Eligible Opportunities Ranked by Importance, Strength & Profit (Grades A & B)'}
+              </h3>
+              <p className="mt-1 text-[10px] text-slate-400">
+                {ar
+                  ? 'يتم استبعاد العملات المصنفة C أو REJECT تلقائياً مع توضيح الإشارات والربح المتوقع.'
                   : 'Grade C and REJECT setups are excluded from virtual entry qualification.'}
               </p>
             </div>
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[#1B2B45] bg-[#07101D] p-1 text-[11px]">
+              {([
+                { id: 'importance', ar: 'الأهمية', en: 'Importance' },
+                { id: 'profit', ar: 'نسبة الربح %', en: 'Profit %' },
+                { id: 'strength', ar: 'القوة والتوافق', en: 'Strength' },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSortMode(tab.id)}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    sortMode === tab.id
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  {ar ? tab.ar : tab.en}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {eligibleInsights.map((insight) => {
+            {eligibleInsights.map((insight, idx) => {
               const isOpen = openSymbolsSet.has(insight.symbol);
+              const expectedTpPct =
+                insight.levels.entry > 0 && insight.levels.tp1 > insight.levels.entry
+                  ? ((insight.levels.tp1 - insight.levels.entry) / insight.levels.entry) * 100
+                  : 0;
+              const importanceVal = Math.min(
+                100,
+                Math.round(
+                  insight.compositeScore * 0.55 +
+                    Math.min(20, insight.alignedStrategies.length * 4) +
+                    Math.min(10, expectedTpPct * 2.5) +
+                    (insight.unusualVolume ? 6 : 0) +
+                    (insight.grade === 'A' ? 9 : 4)
+                )
+              );
+              const signalsSummary =
+                insight.alignedStrategies
+                  .slice(0, 3)
+                  .map((s) => (ar ? s.nameAr : s.nameEn))
+                  .join(' · ') || (ar ? 'توافق إشارات' : 'Aligned');
+
               return (
-                <div key={insight.symbol} className="rounded-xl border border-[#1B2B45] bg-[#07101D] p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-md border px-2 py-0.5 font-mono text-xs font-black ${
-                          insight.grade === 'A'
-                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                            : 'border-cyan-400/40 bg-cyan-400/15 text-cyan-200'
-                        }`}
-                      >
-                        {insight.grade}
-                      </span>
-                      <span className="font-mono text-sm font-bold text-white">{insight.symbol}</span>
+                <div key={insight.symbol} className="rounded-xl border border-[#1B2B45] bg-[#07101D] p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-sm font-bold text-white">
+                        <span className="text-xs text-slate-400">#{idx + 1}</span>
+                        <span>{insight.symbol}</span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span
+                          className={`text-xs ${
+                            insight.grade === 'A' ? 'text-emerald-300' : 'text-cyan-300'
+                          }`}
+                        >
+                          {ar ? `فئة ${insight.grade}` : `Grade ${insight.grade}`}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                        <span className="text-amber-300 font-semibold">
+                          {ar ? 'أهمية' : 'Importance'} {importanceVal}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>
+                          {ar ? 'توافق' : 'Aligned'} {insight.alignedStrategies.length}
+                        </span>
+                      </div>
                     </div>
-                    <span className="font-mono text-xs text-slate-300">
-                      {ar ? 'درجة' : 'Score'} {insight.compositeScore}
-                    </span>
+                    <div className="text-end font-mono tabular-nums shrink-0">
+                      <div className="text-xs font-bold text-emerald-300">
+                        +{expectedTpPct.toFixed(2)}%
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {ar ? 'تقييم' : 'Score'} {insight.compositeScore}
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap justify-between gap-2 text-[10px] text-slate-400">
-                    <span>{ar ? 'الدخول' : 'Entry'}: {fmtPrice(insight.levels.entry)}</span>
-                    <span>R:R {insight.levels.rr.toFixed(2)}x</span>
-                    <span>{ar ? 'توافق' : 'Aligned'}: {insight.alignedStrategies.length}</span>
+                  <div className="grid grid-cols-3 gap-2 border-y border-slate-800/80 py-2 font-mono tabular-nums text-[11px]">
+                    <div>
+                      <div className="text-[10px] font-sans text-slate-400">{ar ? 'الدخول' : 'Entry'}</div>
+                      <div className="text-slate-200 font-semibold">{fmtPrice(insight.levels.entry)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-sans text-slate-400">{ar ? 'خروج الربح TP1' : 'Exit TP1'}</div>
+                      <div className="text-emerald-300 font-semibold">{fmtPrice(insight.levels.tp1)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[10px] font-sans text-slate-400">{ar ? 'الشراء / R:R' : 'Buy / R:R'}</div>
+                      <div className="text-cyan-200 font-semibold">
+                        {insight.takerBuyPct.toFixed(0)}% · {insight.levels.rr.toFixed(1)}x
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-between gap-2">
+                  <div className="text-[11px] text-sky-300 truncate">{signalsSummary}</div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => onNavigate('/pro/intelligence')}
-                      className="text-[11px] text-cyan-300 hover:underline"
+                      className="text-[11px] text-cyan-300 hover:underline whitespace-nowrap"
                     >
                       {ar ? 'عرض التفاصيل' : 'Inspect'}
                     </button>
@@ -460,7 +560,7 @@ export const ProPaperTradingPage: React.FC<Props> = ({
                       type="button"
                       disabled={isOpen || busySymbol === insight.symbol}
                       onClick={() => handleSimulate(insight)}
-                      className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
                     >
                       {isOpen
                         ? ar ? 'مركز مفتوح مسبقاً' : 'Already Open'

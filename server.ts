@@ -491,12 +491,66 @@ function buildAutoPaperStatusPayload() {
   const inspectedCandidates = evaluateAutoBotInspectionList({
     results: currentResults,
     liveTickers: liveTickersMap.size > 0 ? liveTickersMap : undefined,
-    config: portfolio.config,
+    config: {
+      ...portfolio.config,
+      orderSizeUsd: effectiveOrderSizing.effectiveOrderUsd,
+      useAdaptiveTargets,
+      targetMode: portfolio.config.targetMode ?? (useAdaptiveTargets ? 'technical' : 'percentage'),
+    },
     openSymbols,
     btcRegime,
     verifiedSignals,
-    limit: 15,
+    limit: 24,
   });
+  const topInspected = inspectedCandidates[0] ?? null;
+  const leaderCandidate = conditionEval.selectedCandidate ?? smartScalpCandidates[0] ?? null;
+  const leaderMatchedInspection = leaderCandidate
+    ? inspectedCandidates.find((c) => c.symbol === leaderCandidate.symbol) ?? null
+    : null;
+  const autoSelectedLeader =
+    leaderMatchedInspection ??
+    topInspected ??
+    (leaderCandidate
+      ? {
+          symbol: leaderCandidate.symbol,
+          baseAsset: leaderCandidate.baseAsset,
+          timeframe: leaderCandidate.timeframe,
+          signalOrigin: leaderCandidate.signalOrigin ?? 'smart_algorithm',
+          livePrice: conditionEval.livePrice ?? leaderCandidate.price,
+          entryAnchorPrice: conditionEval.optimalEntryPrice ?? leaderCandidate.entryPrice,
+          autoExitTargetPrice: Number(
+            (
+              (conditionEval.livePrice ?? leaderCandidate.price) *
+              (1 + (activeTargetProfitPct + portfolio.config.feePct * 2) / 100)
+            ).toFixed(8)
+          ),
+          distancePct: conditionEval.distancePct ?? 0,
+          score: leaderCandidate.smartScore,
+          minThreshold: minScore,
+          importanceScore: leaderCandidate.smartScore,
+          importanceTier: leaderCandidate.smartScore >= 82 ? 'elite' : leaderCandidate.smartScore >= 70 ? 'high' : 'standard',
+          importanceLabelAr: leaderCandidate.smartScore >= 82 ? 'أولوية قصوى' : 'أهمية عالية',
+          importanceLabelEn: leaderCandidate.smartScore >= 82 ? 'Elite Priority' : 'High Priority',
+          strengthGrade: leaderCandidate.smartScore >= 78 ? 'A' : 'B',
+          alignedStrategiesCount: leaderCandidate.alignedStrategiesCount ?? 2,
+          totalStrategies: 7,
+          strategySignalsAr: [leaderCandidate.strategyLabelAr],
+          strategySignalsEn: [leaderCandidate.strategyLabelEn],
+          projectedMovePct: leaderCandidate.projectedMovePct ?? activeTargetProfitPct,
+          targetProfitPct: activeTargetProfitPct,
+          expectedNetProfitPct: activeTargetProfitPct,
+          expectedNetProfitUsd: Number(((effectiveOrderSizing.effectiveOrderUsd * activeTargetProfitPct) / 100).toFixed(2)),
+          rsi: 55,
+          takerBuyPct: 54,
+          volumeRatio: 1.3,
+          verdict: conditionEval.shouldExecute ? 'enter_now' : 'waiting_pullback',
+          verdictLabelAr: conditionEval.shouldExecute ? 'سيدخل الآن' : 'بانتظار نقطة القنص',
+          verdictLabelEn: conditionEval.shouldExecute ? 'Enter Now' : 'Waiting Snipe',
+          reasonAr: conditionEval.reasonAr,
+          reasonEn: conditionEval.reasonEn,
+        }
+      : null);
+
   const btcAltBlocked =
     respectBtcGuard &&
     Boolean(btcRegime && (btcRegime.blockNewAltcoinAlerts || btcRegime.regime === 'risk_off'));
@@ -566,6 +620,7 @@ function buildAutoPaperStatusPayload() {
     queuedOpportunities,
     monitoredCoins,
     inspectedCandidates,
+    autoSelectedLeader,
     conditionScanner: {
       stage: conditionEval.stage,
       shouldExecute: conditionEval.shouldExecute,
@@ -2214,6 +2269,9 @@ setInterval(() => {
 }, 5000);
 
 scannerRunner.onPinnedScalpRotated((event) => {
+  if (event.fromSymbol !== event.toSymbol && event.toSymbol) {
+    autoPaperSymbolCooldown.delete(event.toSymbol);
+  }
   autoPaperStatus.lastSkipReason =
     event.fromSymbol === event.toSymbol
       ? `تم جني ربح ${event.fromSymbol} (+$${event.profitUsd.toFixed(2)}) — وما زالت المتصدرة (#1 تقييم ${event.score})، جاري تشغيل البوت الفوري للدورة التالية...`

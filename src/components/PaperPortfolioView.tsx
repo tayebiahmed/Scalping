@@ -166,6 +166,7 @@ export interface PaperAutoTradingStatus {
   btcBlockedCount?: number;
   monitoredCoins?: MonitoredAutoCoin[];
   inspectedCandidates?: AutoInspectedCoin[];
+  autoSelectedLeader?: AutoInspectedCoin | null;
   topOpportunities?: PaperStrategyOpportunity[];
   suggestedScalpCoins?: SuggestedScalpCoin[];
   queuedOpportunities?: QueuedAutoOpportunity[];
@@ -236,7 +237,8 @@ interface PaperPortfolioViewProps {
 
 type SettingsModalTab = 'basic' | 'live_addons' | 'risk' | 'backtest';
 type WatchlistFilter = 'all' | 'ready' | 'waiting' | 'blocked';
-type InspectionFilter = 'all' | 'ready' | 'waiting' | 'famous';
+type InspectionFilter = 'all' | 'elite' | 'ready' | 'waiting' | 'famous';
+type InspectionSort = 'importance' | 'profit' | 'strength' | 'entry_readiness';
 
 function getStatusLabel(status: PaperPositionStatus, isAr: boolean): { label: string; cls: string } {
   switch (status) {
@@ -443,6 +445,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'live' | 'scalping' | 'paper'>('all');
   const [watchlistFilter, setWatchlistFilter] = useState<WatchlistFilter>('all');
   const [inspectionFilter, setInspectionFilter] = useState<InspectionFilter>('all');
+  const [inspectionSort, setInspectionSort] = useState<InspectionSort>('importance');
 
   const [labSymbol, setLabSymbol] = useState('BTCUSDT');
   const [labTimeframe, setLabTimeframe] = useState('all');
@@ -670,6 +673,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   ]);
 
   const inspectedCandidates = useMemo<AutoInspectedCoin[]>(() => {
+    const useAdaptive =
+      !portfolio.config.pinnedScalpEnabled &&
+      portfolio.config.targetMode !== 'percentage' &&
+      portfolio.config.useAdaptiveTargets !== false;
     const baseList =
       autoTradingStatus?.inspectedCandidates && autoTradingStatus.inspectedCandidates.length > 0
         ? autoTradingStatus.inspectedCandidates
@@ -682,32 +689,41 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 pinnedScalpProfitPct: scalpProfitDraft,
                 targetProfitPct: targetPctDraft,
                 earlyMomentumEntryEnabled: earlyMomentumDraft,
+                orderSizeUsd: sizeUsdDraft,
+                useAdaptiveTargets: useAdaptive,
+                targetMode: portfolio.config.targetMode ?? (useAdaptive ? 'technical' : 'percentage'),
               },
               openSymbols: new Set(openPositions.map((p) => p.symbol)),
               btcRegime: btcRegime ?? null,
-              limit: 15,
+              limit: 24,
             })
           : [];
 
-    const slice15 = baseList.slice(0, 15).map((item) => {
+    const feeRate = Number.isFinite(portfolio.config.feePct) ? Math.max(0, Number(portfolio.config.feePct)) : 0.1;
+    const roundTripFee = feeRate * 2;
+    const hydrated = baseList.slice(0, 24).map((item) => {
       const live = liveScanBySymbol.get(item.symbol);
       const isFamous = Boolean(item.isFamousScalpPair || isFamousVolatileScalpPair(item.symbol));
-      if (!live || !Number.isFinite(live.price) || live.price <= 0) {
-        return { ...item, isFamousScalpPair: isFamous };
-      }
-      const livePrice = live.price;
+      const livePrice = live && Number.isFinite(live.price) && live.price > 0 ? live.price : item.livePrice;
       const distancePct =
         item.entryAnchorPrice > 0
           ? Number((((livePrice - item.entryAnchorPrice) / item.entryAnchorPrice) * 100).toFixed(2))
           : item.distancePct;
+      const netProfitPct = item.expectedNetProfitPct ?? item.targetProfitPct;
+      const grossPct = netProfitPct + roundTripFee;
+      const autoExitTargetPrice =
+        item.autoExitTargetPrice && item.autoExitTargetPrice > 0 && livePrice === item.livePrice
+          ? item.autoExitTargetPrice
+          : Number((livePrice * (1 + grossPct / 100)).toFixed(8));
       return {
         ...item,
         isFamousScalpPair: isFamous,
         livePrice,
         distancePct,
+        autoExitTargetPrice,
       };
     });
-    return slice15;
+    return hydrated;
   }, [
     autoTradingStatus?.inspectedCandidates,
     scanResults,
@@ -717,6 +733,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
     currentMinScore,
     scalpProfitDraft,
     targetPctDraft,
+    sizeUsdDraft,
     earlyMomentumDraft,
     btcRegime,
   ]);
@@ -724,6 +741,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   const inspectionCounts = useMemo(
     () => ({
       all: inspectedCandidates.length,
+      elite: inspectedCandidates.filter(
+        (c) => c.importanceTier === 'elite' || c.importanceTier === 'high' || (c.importanceScore ?? c.score) >= 70
+      ).length,
       ready: inspectedCandidates.filter(
         (c) => c.verdict === 'enter_now' || c.verdict === 'momentum_pre_entry'
       ).length,
@@ -736,21 +756,66 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
   );
 
   const filteredInspected = useMemo(() => {
-    if (inspectionFilter === 'ready') {
-      return inspectedCandidates.filter(
-        (c) => c.verdict === 'enter_now' || c.verdict === 'momentum_pre_entry'
-      );
-    }
-    if (inspectionFilter === 'waiting') {
-      return inspectedCandidates.filter(
-        (c) => c.verdict === 'waiting_pullback' || c.verdict === 'waiting_flow'
-      );
-    }
-    if (inspectionFilter === 'famous') {
-      return inspectedCandidates.filter((c) => Boolean(c.isFamousScalpPair));
-    }
-    return inspectedCandidates;
-  }, [inspectedCandidates, inspectionFilter]);
+    const filtered =
+      inspectionFilter === 'elite'
+        ? inspectedCandidates.filter(
+            (c) =>
+              c.importanceTier === 'elite' ||
+              c.importanceTier === 'high' ||
+              (c.importanceScore ?? c.score) >= 70
+          )
+        : inspectionFilter === 'ready'
+          ? inspectedCandidates.filter(
+              (c) => c.verdict === 'enter_now' || c.verdict === 'momentum_pre_entry'
+            )
+          : inspectionFilter === 'waiting'
+            ? inspectedCandidates.filter(
+                (c) => c.verdict === 'waiting_pullback' || c.verdict === 'waiting_flow'
+              )
+            : inspectionFilter === 'famous'
+              ? inspectedCandidates.filter((c) => Boolean(c.isFamousScalpPair))
+              : inspectedCandidates;
+
+    const readinessRank = (v: AutoInspectedCoin['verdict']) =>
+      v === 'enter_now'
+        ? 0
+        : v === 'momentum_pre_entry'
+          ? 1
+          : v === 'waiting_flow'
+            ? 2
+            : v === 'waiting_pullback'
+              ? 3
+              : 4;
+
+    return [...filtered].sort((a, b) => {
+      if (inspectionSort === 'profit') {
+        const pa = a.expectedNetProfitPct ?? a.targetProfitPct;
+        const pb = b.expectedNetProfitPct ?? b.targetProfitPct;
+        if (pb !== pa) return pb - pa;
+        return b.projectedMovePct - a.projectedMovePct;
+      }
+      if (inspectionSort === 'strength') {
+        const sa = a.alignedStrategiesCount ?? 0;
+        const sb = b.alignedStrategiesCount ?? 0;
+        if (sb !== sa) return sb - sa;
+        return b.score - a.score;
+      }
+      if (inspectionSort === 'entry_readiness') {
+        const ra = readinessRank(a.verdict);
+        const rb = readinessRank(b.verdict);
+        if (ra !== rb) return ra - rb;
+        return (b.importanceScore ?? b.score) - (a.importanceScore ?? a.score);
+      }
+      // Default: 'importance' (Importance Score + Readiness tiebreak + Strength)
+      const ia = a.importanceScore ?? a.score;
+      const ib = b.importanceScore ?? b.score;
+      if (ib !== ia) return ib - ia;
+      const ra = readinessRank(a.verdict);
+      const rb = readinessRank(b.verdict);
+      if (ra !== rb) return ra - rb;
+      return b.score - a.score;
+    });
+  }, [inspectedCandidates, inspectionFilter, inspectionSort]);
 
   const filteredWatchlist = useMemo(() => {
     if (watchlistFilter === 'ready') {
@@ -914,11 +979,46 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
       { autoTradingEnabled: nextEnabled },
       nextEnabled
         ? isAr
-          ? 'تم تشغيل محرك التداول الآلي — يُعطي الأولوية لإشارات التليجرام ومراكز الذكاء مع التزام نسبة الربح المحددة.'
-          : 'Auto-trading engine is now active.'
+          ? 'تم تشغيل التداول الفوري الآلي — يختار البوت أقوى العملات ويدخل ويخرج عند الربح آلياً.'
+          : 'Autonomous Spot Trading is now active.'
         : isAr
-          ? 'تم إيقاف التشغيل الآلي — تظل الصفقات المفتوحة تحت المراقبة.'
-          : 'Auto-trading paused. Open positions remain monitored.'
+          ? 'تم إيقاف التشغيل الآلي — تظل الصفقات المفتوحة تحت المراقبة والبيع الآلي عند الهدف.'
+          : 'Auto-trading paused. Open positions remain monitored for profit exit.'
+    );
+  };
+
+  const isFullAutoSpotConfigured = Boolean(
+    portfolio.config.autoTradingEnabled &&
+      portfolio.config.pinnedScalpEnabled &&
+      portfolio.config.pinnedScalpAutoRotate !== false &&
+      !portfolio.config.pinnedScalpSymbol &&
+      portfolio.config.useMakerLimitExit !== false &&
+      portfolio.config.trailingTakeProfitEnabled &&
+      !portfolio.config.stopLossEnabled
+  );
+
+  const handleActivateFullAutoSpot = async () => {
+    await applyConfigPatch(
+      {
+        autoTradingEnabled: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpAutoRotate: true,
+        pinnedScalpSymbol: '',
+        autoStrategyMode: 'scalping_strict',
+        prioritizeVerifiedSignals: true,
+        earlyMomentumEntryEnabled: true,
+        enforceTargetProfitForSignals: true,
+        makerEntryChaseEnabled: true,
+        useMakerLimitExit: true,
+        trailingTakeProfitEnabled: true,
+        trailingTakeProfitPullbackPct: portfolio.config.trailingTakeProfitPullbackPct ?? 0.45,
+        stopLossEnabled: false,
+        trailingStopEnabled: false,
+        intelligentRotationEnabled: true,
+      },
+      isAr
+        ? 'تم تفعيل الوضع الفوري الآلي الكامل: اختيار ذاتي لأقوى العملات + دخول قنص + بيع آلي بالربح وتدوير تلقائي.'
+        : 'Full Autonomous Spot activated: self-selection, sniper entry, automatic profit exit & rotation.'
     );
   };
 
@@ -1216,7 +1316,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             <div className="min-w-0 space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base sm:text-lg font-bold tracking-tight text-white">
-                  {isAr ? 'غرفة التحكم بالتداول الحي والاسكالبينغ' : 'Live Auto-Trading & Scalping Workspace'}
+                  {isAr ? 'التداول الفوري الآلي (Auto Spot)' : 'Autonomous Spot Trading'}
                 </h1>
                 <span className="text-xs text-slate-600" aria-hidden="true">·</span>
                 <span className={`text-xs font-semibold ${isLiveMode ? 'text-[#F0B90B]' : 'text-sky-300'}`}>
@@ -1230,13 +1330,19 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </span>
                 <span className="text-xs text-slate-600" aria-hidden="true">·</span>
                 <span className="text-[11px] font-medium text-emerald-300">
-                  {isAr ? 'بث حي مباشر' : 'Live WS'}
+                  {portfolio.config.pinnedScalpAutoRotate !== false && !portfolio.config.pinnedScalpSymbol
+                    ? isAr
+                      ? 'اختيار ذاتي وتدوير تلقائي'
+                      : 'Self-Select & Auto-Rotate'
+                    : isAr
+                      ? 'مراقبة فورية'
+                      : 'Live Spot'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 truncate">
                 {isAr
-                  ? 'جسر مباشر لإشارات التليجرام ومراكز الذكاء — كافة الإعدادات والإضافات الحية في نافذة واحدة لإعطاء الواجهة أقصى اتساع.'
-                  : 'Verified Telegram & Intelligence signal execution — all settings housed cleanly in the modal.'}
+                  ? 'يختار العملة الأقوى أهميةً وربحاً تلقائياً، ينفذ الدخول الآلي، ويغلق بالربح (Limit TP + تتبع القمة) مع الانتقال للفرصة التالية.'
+                  : 'Autonomously ranks coins by importance & profit, enters on clean liquidity, and exits automatically at profit.'}
               </p>
             </div>
           </div>
@@ -1253,7 +1359,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     isAr ? 'تم التحويل إلى المحفظة الافتراضية (Paper).' : 'Switched to Paper simulator.'
                   )
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   !isLiveMode
                     ? 'bg-[#172844] text-white border border-sky-400/35'
                     : 'text-slate-400 hover:text-white border border-transparent'
@@ -1270,7 +1376,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     isAr ? 'تم تفعيل وضع Binance الحقيقي Spot.' : 'Live Binance Spot enabled.'
                   )
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   isLiveMode
                     ? 'bg-[#F0B90B] text-[#09101E]'
                     : 'text-slate-400 hover:text-amber-300 border border-transparent'
@@ -1280,12 +1386,24 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
               </button>
             </div>
 
+            {!isFullAutoSpotConfigured && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleActivateFullAutoSpot}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-bold text-emerald-300 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Bot className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تشغيل تلقائي ذكي كامل' : 'Enable Full Auto Spot'}</span>
+              </button>
+            )}
+
             {/* Start / Pause Bot CTA right in header bar */}
             <button
               type="button"
               disabled={saving}
               onClick={handleToggleAutoRun}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shadow-md ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 shadow-md ${
                 portfolio.config.autoTradingEnabled
                   ? 'bg-rose-500 hover:bg-rose-600 text-white'
                   : 'bg-emerald-500 hover:bg-emerald-400 text-[#04140E]'
@@ -1630,10 +1748,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </div>
               </div>
 
-              {/* Surrounding High-Density PnL Breakdown & Profit Optimization Guidance */}
+              {/* Surrounding Autonomous Spot Lifecycle + High-Density Metrics */}
               <div className="space-y-3.5 min-w-0">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
-                  <div className="rounded-xl border border-[#182945] bg-[#070E1C] px-3 py-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:rtl:divide-x-reverse divide-[#182945] border-b border-[#182945] pb-3 font-mono tabular-nums">
+                  <div className="px-3 py-1.5">
                     <div className="font-sans text-[11px] text-slate-400">
                       {isAr ? 'العائم اللحظي' : 'Floating Open'}
                     </div>
@@ -1645,7 +1763,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       {liveOpenFloatingUsd >= 0 ? '+' : '−'}${Math.abs(liveOpenFloatingUsd).toFixed(2)}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#182945] bg-[#070E1C] px-3 py-2.5">
+                  <div className="px-3 py-1.5">
                     <div className="font-sans text-[11px] text-slate-400">
                       {isAr ? 'ربح اليوم المحقق' : 'Today Realized'}
                     </div>
@@ -1657,7 +1775,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       {dailyNetProfitUsd >= 0 ? '+' : '−'}${Math.abs(dailyNetProfitUsd).toFixed(2)}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#182945] bg-[#070E1C] px-3 py-2.5">
+                  <div className="px-3 py-1.5">
                     <div className="font-sans text-[11px] text-slate-400">
                       {isAr ? 'الصافي الإجمالي' : 'Cumulative PnL'}
                     </div>
@@ -1669,7 +1787,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       {stats.totalPnlUsd >= 0 ? '+' : '−'}${Math.abs(stats.totalPnlUsd).toFixed(2)}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#182945] bg-[#070E1C] px-3 py-2.5">
+                  <div className="px-3 py-1.5">
                     <div className="font-sans text-[11px] text-slate-400">
                       {isAr ? 'معامل الربح والنجاح' : 'Win & PF'}
                     </div>
@@ -1682,21 +1800,158 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   </div>
                 </div>
 
+                {/* 3-Stage Autonomous Spot Lifecycle */}
+                {(() => {
+                  const leader = autoTradingStatus?.autoSelectedLeader ?? inspectedCandidates[0] ?? null;
+                  const activePos = openPositions[0] ?? null;
+                  const activeLeaderExitUsd = leader
+                    ? leader.expectedNetProfitUsd ??
+                      Number(((configuredSizeUsd * (leader.expectedNetProfitPct ?? activeMarginPct)) / 100).toFixed(2))
+                    : activeEstimatedNetUsd;
+                  const activeLeaderPct = leader
+                    ? leader.expectedNetProfitPct ?? leader.targetProfitPct
+                    : activeMarginPct;
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x md:rtl:divide-x-reverse divide-[#162640] text-xs">
+                      <div className="py-2 md:pe-4 space-y-1">
+                        <div className="text-[11px] font-semibold text-sky-300">
+                          {isAr ? '01. الاختيار الذاتي للعملة' : '01. Autonomous Coin Pick'}
+                        </div>
+                        {activePos ? (
+                          <div className="font-mono font-bold text-white">
+                            {activePos.symbol}{' '}
+                            <span className="font-sans text-[11px] font-medium text-emerald-300">
+                              {isAr ? 'صفقة مفتوحة حالياً' : 'Active Spot Trade'}
+                            </span>
+                          </div>
+                        ) : leader ? (
+                          <>
+                            <div className="flex items-center gap-1.5 font-mono font-bold text-white">
+                              <span>{leader.symbol}</span>
+                              <span className="text-slate-600" aria-hidden="true">·</span>
+                              <span className="text-[#F0B90B]">
+                                {isAr ? leader.importanceLabelAr || 'الأهم' : leader.importanceLabelEn || 'Top Pick'} ({leader.importanceScore ?? leader.score})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {(isAr ? leader.strategySignalsAr : leader.strategySignalsEn)?.join(' · ') ||
+                                (isAr ? 'مراقبة التوافق الفوري' : 'Live confluence')}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[11px] text-slate-400">
+                            {isAr ? 'يفحص السوق لاختيار أعلى أهمية' : 'Scanning for top importance'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="py-2 md:px-4 space-y-1">
+                        <div className="text-[11px] font-semibold text-emerald-300">
+                          {isAr ? '02. الدخول الآلي المحسوب' : '02. Automated Entry'}
+                        </div>
+                        {activePos ? (
+                          <>
+                            <div className="font-mono font-bold tabular-nums text-white">
+                              ${formatPrice(activePos.entryPrice)}{' '}
+                              <span className="text-[11px] font-normal text-slate-400">
+                                ({isAr ? 'حجم' : 'Size'} ${activePos.initialNotionalUsd.toFixed(0)})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {makerEntryChaseEnabled
+                                ? isAr
+                                  ? 'شراء Maker عند أفضل سيولة'
+                                  : 'Maker liquidity entry'
+                                : isAr
+                                  ? 'تنفيذ فوري عند تأكيد الشراء'
+                                  : 'Instant Spot buy fill'}
+                            </div>
+                          </>
+                        ) : leader ? (
+                          <>
+                            <div className="font-mono font-bold tabular-nums text-white">
+                              ${formatPrice(leader.entryAnchorPrice)}{' '}
+                              <span
+                                className={`text-[11px] font-sans font-semibold ${
+                                  leader.verdict === 'enter_now' || leader.verdict === 'momentum_pre_entry'
+                                    ? 'text-emerald-400'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                ({isAr ? leader.verdictLabelAr : leader.verdictLabelEn})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {isAr
+                                ? `ضغط الشراء ${leader.takerBuyPct.toFixed(0)}% · فارق ${leader.distancePct >= 0 ? '+' : ''}${leader.distancePct.toFixed(2)}%`
+                                : `Buyers ${leader.takerBuyPct.toFixed(0)}% · ${leader.distancePct >= 0 ? '+' : ''}${leader.distancePct.toFixed(2)}%`}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[11px] text-slate-400">
+                            {isAr ? 'بانتظار تأكيد السيولة والعتبة' : 'Awaiting threshold & flow'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="py-2 md:ps-4 space-y-1">
+                        <div className="text-[11px] font-semibold text-[#F0B90B]">
+                          {isAr ? '03. الخروج الآلي بالربح والتدوير' : '03. Auto Profit Exit & Rotate'}
+                        </div>
+                        {activePos ? (
+                          <>
+                            <div className="font-mono font-bold tabular-nums text-emerald-400">
+                              ${formatPrice(activePos.tp1)}{' '}
+                              <span className="text-[11px] font-normal text-slate-300">
+                                ({isAr ? 'هدف آلي' : 'Auto TP'})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {useMakerLimitExit
+                                ? isAr
+                                  ? 'أمر بيع Limit تلقائي + تدوير بعد الربح'
+                                  : 'Maker Limit sell + auto-rotate'
+                                : isAr
+                                  ? 'إغلاق آلي وتتبع قمة عند الهدف'
+                                  : 'Auto close + trailing TP'}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-mono font-bold tabular-nums text-emerald-400">
+                              +{activeLeaderPct.toFixed(2)}% (+${activeLeaderExitUsd.toFixed(2)})
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {leader?.autoExitTargetPrice
+                                ? isAr
+                                  ? `سعر البيع المخطط $${formatPrice(leader.autoExitTargetPrice)} · بدون SL`
+                                  : `Planned Exit $${formatPrice(leader.autoExitTargetPrice)}`
+                                : isAr
+                                  ? 'بيع تلقائي عند الهدف ثم الانتقال للأقوى'
+                                  : 'Auto-sell at profit then rotate'}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Profit Optimization Suggestion + One-Click Apply */}
-                <div className="rounded-xl border border-sky-400/25 bg-[#071020] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-2 border-t border-[#162640] flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
                       <Sparkles className="w-3.5 h-3.5 text-[#F0B90B] shrink-0" />
                       <span>
                         {isAr
-                          ? 'توصية السكالبينغ النشط والعتبة المناسبة (بدون وقف خسارة):'
-                          : 'Active Scalping Setup & Threshold Advice (Spot Hold):'}
+                          ? 'الضبط المقترح للسكالبينغ الفوري التلقائي (بدون وقف خسارة):'
+                          : 'Recommended Autonomous Spot Setup (Spot Hold):'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
                       {isAr
-                        ? 'نسبة 70+ كانت تعيق الدخول لأن أغلب الفرص الصحية تتراوح بين 62 و68. الضبط الأنسب: عتبة 63 مع هدف +1.6% وتتبع القمة 0.45% وإعطاء الأولوية للعملات المتذبذبة الشهيرة بدون وقف خسارة.'
-                        : 'Threshold 70+ blocks healthy 62–68 scalps. Recommended: Min Score 63, +1.6% TP + 0.45% trailing, famous volatile pairs, and Spot Hold (no Stop Loss).'}
+                        ? 'عتبة دخول 63 مع هدف ربح تلقائي +1.6%، تتبع القمة 0.45%، وأمر بيع معلق Limit TP مع تدوير تلقائي إلى أقوى عملة بعد كل ربح.'
+                        : 'Min Score 63, +1.6% automated exit + 0.45% trailing TP, Maker Limit TP, and auto-rotation to the #1 pair.'}
                     </p>
                   </div>
                   <button
@@ -1705,7 +1960,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     onClick={handleApplyRecommendedGoldenPreset}
                     className="px-3.5 py-1.5 rounded-lg bg-[#F0B90B] hover:bg-amber-300 text-[#09101E] text-xs font-bold transition-colors whitespace-nowrap shrink-0"
                   >
-                    {isAr ? 'تطبيق إعداد 70$ والسكالبينغ (63 · +1.6%)' : 'Apply $70 Active Preset (63 · +1.6%)'}
+                    {isAr ? 'تطبيق الضبط الذكي (63 · +1.6%)' : 'Apply Active Preset (63 · +1.6%)'}
                   </button>
                 </div>
               </div>
@@ -1720,12 +1975,8 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
         <main className="space-y-5 min-w-0">
           {/* Live Pipeline Status & Signal Bridge Strip */}
           <section className="rounded-2xl border border-[#1E314F] bg-[#091222] p-4 space-y-3 shadow-lg">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 ${
-                  balanceGate.ok ? 'border-emerald-500/30 bg-emerald-950/15' : 'border-rose-500/35 bg-rose-950/20'
-                }`}
-              >
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x lg:rtl:divide-x-reverse divide-[#162640]">
+              <div className="px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">{isAr ? '1. تأكيد الرصيد' : '1. Balance Check'}</span>
                   <span className={`font-mono font-bold ${balanceGate.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -1741,9 +1992,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#1E314F] bg-[#0B1528] px-3.5 py-2.5">
+              <div className="px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">{isAr ? '2. جسر تليجرام والذكاء' : '2. Verified Bridge'}</span>
+                  <span className="text-slate-400">{isAr ? '2. جسر الإشارات' : '2. Verified Bridge'}</span>
                   <span className="font-mono font-bold tabular-nums text-[#F0B90B]">
                     {verifiedSignalsCount}
                   </span>
@@ -1759,13 +2010,9 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                 </div>
               </div>
 
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 ${
-                  isBtcAltBlocked ? 'border-amber-500/35 bg-amber-950/20' : 'border-[#1E314F] bg-[#0B1528]'
-                }`}
-              >
+              <div className="px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">{isAr ? '3. التصفية والقنص' : '3. Filter & Sniper'}</span>
+                  <span className="text-slate-400">{isAr ? '3. التصفية والأهمية' : '3. Filter & Rank'}</span>
                   <span className="font-mono font-bold tabular-nums text-white">{currentMinScore}+</span>
                 </div>
                 <div className="mt-1 text-xs font-semibold truncate">
@@ -1775,28 +2022,22 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     </span>
                   ) : (
                     <span className="text-emerald-300 font-mono tabular-nums">
-                      {isAr ? `مؤهلة الآن: ${queuedOpportunities.length}` : `Queued: ${queuedOpportunities.length}`}
+                      {isAr ? `نخبة: ${inspectionCounts.elite} · جاهز: ${inspectionCounts.ready}` : `Elite: ${inspectionCounts.elite} · Ready: ${inspectionCounts.ready}`}
                     </span>
                   )}
                 </div>
               </div>
 
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 ${
-                  openPositions.length > 0 || queuedOpportunities.some((q) => q.readyToEnter)
-                    ? 'border-emerald-500/35 bg-emerald-950/15'
-                    : 'border-[#1E314F] bg-[#0B1528]'
-                }`}
-              >
+              <div className="px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">{isAr ? '4. التنفيذ والمراقبة' : '4. Execution'}</span>
+                  <span className="text-slate-400">{isAr ? '4. التنفيذ والخروج الآلي' : '4. Auto Entry & Exit'}</span>
                   <span className="font-mono font-bold tabular-nums text-emerald-300">
                     {openPositions.length}/{portfolio.config.maxOpenPositions}
                   </span>
                 </div>
                 <div className="mt-1 text-xs font-semibold text-slate-200 truncate">
                   {openPositions.length > 0
-                    ? `${openPositions[0].symbol} · ${useMakerLimitExit ? 'Limit TP' : 'Monitor'}`
+                    ? `${openPositions[0].symbol} · ${useMakerLimitExit ? 'Limit TP' : 'Auto Exit'}`
                     : queuedOpportunities.some((q) => q.readyToEnter)
                       ? isAr
                         ? `قنص ${queuedOpportunities[0].symbol}`
@@ -1824,21 +2065,21 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       isAr ? 'تم فتح العملات البديلة للمراقبة والدخول.' : 'Altcoin candidates unlocked.'
                     )
                   }
-                  className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#09101E] font-bold text-xs whitespace-nowrap"
+                  className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#09101E] font-bold text-xs whitespace-nowrap shrink-0"
                 >
                   {isAr ? 'فتح البديلات الآن' : 'Unlock Altcoins'}
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-2 border-t border-[#162640]">
               <div className="flex items-center gap-2 min-w-0">
                 <Zap className={`w-4 h-4 shrink-0 ${portfolio.config.autoTradingEnabled ? 'text-emerald-400' : 'text-slate-500'}`} />
                 <span className="truncate">
                   {autoTradingStatus?.lastSkipReason ||
                     (isAr
-                      ? 'المحرك جاهز لاستقبال إشارات التليجرام ومراكز الذكاء والدخول بنسبة الربح المحددة'
-                      : 'Engine ready to execute verified Telegram & Intelligence signals at target profit %')}
+                      ? 'المحرك جاهز لاختيار أقوى العملات وتنفيذ الدخول والخروج الآلي عند تحقيق الربح'
+                      : 'Engine ready to self-select top coins and auto-exit at configured profit')}
                 </span>
               </div>
               {autoTradingStatus?.reconciliationSummary && (
@@ -1849,37 +2090,64 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
           </section>
 
-          {/* 15 PRIORITY AUTO-TRADER INSPECTION CARDS ("WHAT THE BOT SEES & WHY IT ENTERS/WAITS") */}
+          {/* PRIORITY COIN LEADERBOARD (RANKED BY IMPORTANCE, STRENGTH, PROFIT % & SIGNALS) */}
           <section className="rounded-2xl border border-[#1E314F] bg-[#091222] overflow-hidden shadow-xl">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-[#162640] flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <Eye className="w-4 h-4 text-sky-400" />
-                  <h2 className="text-sm font-bold text-white">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#162640] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Eye className="w-4 h-4 text-sky-400" />
+                    <h2 className="text-sm font-bold text-white">
+                      {isAr
+                        ? `ترتيب العملات حسب الأهمية والقوة ونسبة الربح (${filteredInspected.length})`
+                        : `Auto-Trader Coin Ranking (${filteredInspected.length})`}
+                    </h2>
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
                     {isAr
-                      ? `أولويات فحص المتداول الآلي (أفضل ${inspectedCandidates.length} عملة)`
-                      : `Auto-Trader Priority Radar (Top ${inspectedCandidates.length})`}
-                  </h2>
+                      ? `عتبة الدخول: ${currentMinScore}+ · هدف الخروج الآلي: +${activeMarginPct.toFixed(1)}% · دخول مبكر: ${earlyMomentumEntry ? 'مفعّل' : 'انتظار'} · بيع تلقائي بالربح`
+                      : `Min Score: ${currentMinScore}+ · Auto TP: +${activeMarginPct.toFixed(1)}% · Automatic Profit Exit`}
+                  </div>
                 </div>
-                <div className="text-[11px] font-mono tabular-nums text-slate-400">
-                  {isAr
-                    ? `عتبة الدخول: ${currentMinScore}+ · الهدف: +${activeMarginPct.toFixed(1)}% · دخول مبكر: ${earlyMomentumEntry ? 'مفعّل' : 'انتظار'} · بدون وقف خسارة`
-                    : `Threshold: ${currentMinScore}+ · Target: +${activeMarginPct.toFixed(1)}% · Spot Hold (No SL)`}
+
+                {/* Sort by Importance / Profit % / Strength / Entry Readiness */}
+                <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#1A2D4A] bg-[#060C18] p-1 text-[11px]">
+                  {([
+                    { id: 'importance', ar: 'الأهمية', en: 'Importance' },
+                    { id: 'profit', ar: 'نسبة الربح %', en: 'Profit %' },
+                    { id: 'strength', ar: 'القوة والتوافق', en: 'Strength' },
+                    { id: 'entry_readiness', ar: 'الأقرب للدخول', en: 'Ready First' },
+                  ] as const).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setInspectionSort(s.id)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        inspectionSort === s.id
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      {isAr ? s.ar : s.en}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#1A2D4A] bg-[#060C18] p-1 text-[11px]">
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#162640] bg-[#060C18] p-1 text-[11px] w-fit">
                 {([
                   { id: 'all', ar: `الكل (${inspectionCounts.all})`, en: `All (${inspectionCounts.all})` },
-                  { id: 'ready', ar: `جاهز (${inspectionCounts.ready})`, en: `Ready (${inspectionCounts.ready})` },
-                  { id: 'waiting', ar: `ينتظر (${inspectionCounts.waiting})`, en: `Wait (${inspectionCounts.waiting})` },
-                  { id: 'famous', ar: `متذبذبة شهيرة (${inspectionCounts.famous})`, en: `Famous (${inspectionCounts.famous})` },
+                  { id: 'elite', ar: `عالية الأهمية (${inspectionCounts.elite})`, en: `High Priority (${inspectionCounts.elite})` },
+                  { id: 'ready', ar: `جاهزة للدخول (${inspectionCounts.ready})`, en: `Ready (${inspectionCounts.ready})` },
+                  { id: 'waiting', ar: `تنتظر القنص (${inspectionCounts.waiting})`, en: `Wait (${inspectionCounts.waiting})` },
+                  { id: 'famous', ar: `شهيرة متذبذبة (${inspectionCounts.famous})`, en: `Volatile Top (${inspectionCounts.famous})` },
                 ] as const).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setInspectionFilter(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                    className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       inspectionFilter === tab.id
                         ? 'bg-[#172A4A] text-white border border-sky-400/35'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -1892,17 +2160,29 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
             </div>
 
             {filteredInspected.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-400">
-                {inspectedCandidates.length === 0
-                  ? isAr
-                    ? 'لا توجد عملات مفحوصة بعد — اضغط «فحص السوق» لتحميل أسعار وبيانات Binance الفورية.'
-                    : 'No inspected coins yet — click Scan to load live Binance Spot analysis.'
-                  : isAr
-                    ? 'لا توجد عملات ضمن هذا الفلتر حالياً — اختر «الكل» لمشاهدة الـ 15 أولوية.'
-                    : 'No coins match this filter — switch to All to view all 15 priority coins.'}
+              <div className="px-5 py-8 text-center text-xs text-slate-400 space-y-2.5">
+                <p>
+                  {inspectedCandidates.length === 0
+                    ? isAr
+                      ? 'لا توجد عملات مفحوصة بعد — اضغط «فحص السوق» لتحميل أسعار وإشارات Binance الفورية.'
+                      : 'No inspected coins yet — click Scan to load live Binance Spot analysis.'
+                    : isAr
+                      ? 'لا توجد عملات ضمن هذا الفلتر حالياً — اختر «الكل» لمشاهدة كامل الترتيب.'
+                      : 'No coins match this filter — switch to All to view full rankings.'}
+                </p>
+                {onTriggerScan && inspectedCandidates.length === 0 && (
+                  <button
+                    type="button"
+                    disabled={scanningNow}
+                    onClick={handleScanRefresh}
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-[#04140E] text-xs font-bold whitespace-nowrap"
+                  >
+                    {isAr ? 'فحص السوق الآن' : 'Scan Market Now'}
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {filteredInspected.map((item, idx) => {
                   const originMeta = getOriginMeta(item.signalOrigin, undefined, isAr);
                   const isReadyNow =
@@ -1922,6 +2202,24 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     : isWaiting
                       ? 'border-[#213659] bg-[#070E1C]'
                       : 'border-[#192843] bg-[#070D19]';
+                  const impScore = item.importanceScore ?? item.score;
+                  const impTier = item.importanceTier ?? (impScore >= 82 ? 'elite' : impScore >= 70 ? 'high' : 'standard');
+                  const impCls =
+                    impTier === 'elite'
+                      ? 'text-[#F0B90B]'
+                      : impTier === 'high'
+                        ? 'text-emerald-300'
+                        : 'text-slate-300';
+                  const netProfitPct = item.expectedNetProfitPct ?? item.targetProfitPct;
+                  const netProfitUsd =
+                    item.expectedNetProfitUsd ??
+                    Number(((configuredSizeUsd * netProfitPct) / 100).toFixed(2));
+                  const exitTpPrice =
+                    item.autoExitTargetPrice ??
+                    Number((item.livePrice * (1 + (netProfitPct + roundTripFeePct) / 100)).toFixed(8));
+                  const signalsText =
+                    (isAr ? item.strategySignalsAr : item.strategySignalsEn)?.join(' · ') ||
+                    originMeta.label;
                   const synthOpp: QueuedAutoOpportunity = {
                     symbol: item.symbol,
                     baseAsset: item.baseAsset,
@@ -1935,12 +2233,10 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                     livePrice: item.livePrice,
                     entryPrice: item.entryAnchorPrice,
                     distancePct: item.distancePct,
-                    targetExitPrice: Number(
-                      (item.livePrice * (1 + (item.targetProfitPct + roundTripFeePct) / 100)).toFixed(8)
-                    ),
-                    expectedGrossPct: Number((item.targetProfitPct + roundTripFeePct).toFixed(2)),
-                    expectedNetPct: item.targetProfitPct,
-                    expectedNetUsd: Number(((configuredSizeUsd * item.targetProfitPct) / 100).toFixed(2)),
+                    targetExitPrice: exitTpPrice,
+                    expectedGrossPct: Number((netProfitPct + roundTripFeePct).toFixed(2)),
+                    expectedNetPct: netProfitPct,
+                    expectedNetUsd: netProfitUsd,
                     orderUsd: configuredSizeUsd,
                     readyToEnter: isReadyNow,
                     blockerAr: item.reasonAr,
@@ -1950,13 +2246,13 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                   return (
                     <article
                       key={item.symbol}
-                      className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 transition-colors hover:border-sky-400/50 ${cardBorderCls}`}
+                      className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors hover:border-sky-400/50 ${cardBorderCls}`}
                     >
-                      {/* Top Header */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-0.5">
+                      {/* Top Header: Rank, Symbol, Importance & Strength */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold text-slate-400">
+                            <span className="font-mono text-xs font-bold text-slate-400">
                               #{idx + 1}
                             </span>
                             <span className="font-mono text-sm font-bold text-white">
@@ -1966,17 +2262,31 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                             <span className="font-mono text-[11px] text-sky-300">
                               {item.timeframe}
                             </span>
+                            <span className="text-slate-600 text-xs" aria-hidden="true">·</span>
+                            <span className={`text-[11px] font-semibold ${originMeta.cls}`}>
+                              {originMeta.label}
+                            </span>
                             {item.isFamousScalpPair && (
                               <>
                                 <span className="text-slate-600 text-xs" aria-hidden="true">·</span>
                                 <span className="text-[11px] font-semibold text-[#F0B90B]">
-                                  {isAr ? 'شهيرة متذبذبة' : 'Volatile Top'}
+                                  {isAr ? 'نشطة شهيرة' : 'Top Pair'}
                                 </span>
                               </>
                             )}
                           </div>
-                          <div className={`text-[11px] font-semibold ${originMeta.cls}`}>
-                            {originMeta.label}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                            <span className={`font-sans font-bold ${impCls}`}>
+                              {isAr ? item.importanceLabelAr || 'أولوية' : item.importanceLabelEn || 'Priority'} ({impScore}/100)
+                            </span>
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-slate-300">
+                              {isAr ? `قوة ${item.strengthGrade || 'B'} (${item.score})` : `Grade ${item.strengthGrade || 'B'} (${item.score})`}
+                            </span>
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-sky-300">
+                              {item.alignedStrategiesCount ?? 1}/{item.totalStrategies ?? 7} {isAr ? 'توافق' : 'aligned'}
+                            </span>
                           </div>
                         </div>
 
@@ -1984,14 +2294,14 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                           <div className={`text-xs font-bold ${verdictCls}`}>
                             {isAr ? item.verdictLabelAr : item.verdictLabelEn}
                           </div>
-                          <div className="font-mono text-[11px] tabular-nums text-slate-400 mt-0.5">
-                            {isAr ? 'هدف' : 'TP'} +{item.targetProfitPct.toFixed(1)}%
+                          <div className="font-mono text-[11px] font-bold tabular-nums text-emerald-400 mt-0.5">
+                            +{netProfitPct.toFixed(2)}% (+${netProfitUsd.toFixed(2)})
                           </div>
                         </div>
                       </div>
 
-                      {/* Key Tabular Metrics Row */}
-                      <div className="grid grid-cols-3 gap-2 py-2 border-y border-[#142238] font-mono tabular-nums text-xs">
+                      {/* Tabular 4-Column Execution Strip */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2.5 border-y border-[#142238] font-mono tabular-nums text-xs">
                         <div>
                           <div className="font-sans text-[10px] text-slate-400">
                             {isAr ? 'السعر الحي' : 'Live Price'}
@@ -2000,55 +2310,77 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                             <LivePriceReadout price={item.livePrice} baseClassName="text-white" />
                           </div>
                           <div className="text-[10px] text-slate-400 truncate">
-                            {isAr ? 'مرتكز' : 'Ref'} ${formatPrice(item.entryAnchorPrice)}
+                            {isAr ? 'دخول' : 'Entry'} ${formatPrice(item.entryAnchorPrice)}
                           </div>
                         </div>
 
                         <div>
                           <div className="font-sans text-[10px] text-slate-400">
-                            {isAr ? 'التقييم' : 'Score'}
+                            {isAr ? 'البيع الآلي بالربح' : 'Auto Profit Exit'}
                           </div>
-                          <div
-                            className={`font-bold mt-0.5 ${
-                              item.score >= item.minThreshold ? 'text-emerald-300' : 'text-slate-200'
-                            }`}
-                          >
-                            {item.score}/{item.minThreshold}
+                          <div className="font-bold text-emerald-400 mt-0.5">
+                            ${formatPrice(exitTpPrice)}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            {item.distancePct >= 0 ? '+' : ''}
-                            {item.distancePct.toFixed(2)}%
+                            {isAr ? `مدى +${item.projectedMovePct.toFixed(1)}%` : `Room +${item.projectedMovePct.toFixed(1)}%`}
                           </div>
                         </div>
 
-                        <div className="text-end">
+                        <div>
                           <div className="font-sans text-[10px] text-slate-400">
-                            {isAr ? 'المدى / الشراء' : 'Room / Buy'}
+                            {isAr ? 'تدفق الشراء' : 'Buyer Flow'}
                           </div>
-                          <div className="font-bold text-emerald-300 mt-0.5">
-                            +{item.projectedMovePct.toFixed(1)}%
+                          <div className={`font-bold mt-0.5 ${item.takerBuyPct >= 54 ? 'text-emerald-300' : 'text-slate-200'}`}>
+                            {item.takerBuyPct.toFixed(0)}%
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            {isAr ? 'شراء' : 'B'} {item.takerBuyPct.toFixed(0)}% · R{item.rsi.toFixed(0)}
+                            Vol {item.volumeRatio.toFixed(1)}× · RSI {item.rsi.toFixed(0)}
+                          </div>
+                        </div>
+
+                        <div className="sm:text-end">
+                          <div className="font-sans text-[10px] text-slate-400">
+                            {isAr ? 'المسافة للدخول' : 'Distance'}
+                          </div>
+                          <div
+                            className={`font-bold mt-0.5 ${
+                              Math.abs(item.distancePct) <= 0.6 ? 'text-emerald-300' : 'text-amber-300'
+                            }`}
+                          >
+                            {item.distancePct >= 0 ? '+' : ''}
+                            {item.distancePct.toFixed(2)}%
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {item.mtfAligned ? 'MTF ✓' : item.macdImproving ? 'MACD ↑' : isAr ? 'مراقبة' : 'Watch'}
                           </div>
                         </div>
                       </div>
 
-                      {/* Plain Arabic Reason */}
-                      <p className="text-[11px] text-slate-300 leading-relaxed line-clamp-2 min-h-[2rem]">
-                        {isAr ? item.reasonAr : item.reasonEn}
-                      </p>
+                      {/* Strategy Signals + Clear Decision Reason */}
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-medium text-sky-300 truncate">
+                          {isAr ? 'الإشارات المؤكدة:' : 'Signals:'} {signalsText}
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed line-clamp-2">
+                          {isAr ? item.reasonAr : item.reasonEn}
+                        </p>
+                      </div>
 
                       {/* Card Footer */}
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                          {isAr ? `حجم السيولة ${item.volumeRatio.toFixed(1)}×` : `Vol ${item.volumeRatio.toFixed(1)}×`}
+                          {item.quoteVolumeUsd
+                            ? `${isAr ? 'سيولة 24س' : '24h Vol'} $${(item.quoteVolumeUsd / 1_000_000).toFixed(1)}M`
+                            : `${isAr ? 'حجم' : 'Vol'} ${item.volumeRatio.toFixed(1)}×`}
+                          {typeof item.priceChange24hPct === 'number'
+                            ? ` · 24h ${item.priceChange24hPct >= 0 ? '+' : ''}${item.priceChange24hPct.toFixed(1)}%`
+                            : ''}
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => onOpenChart(item.symbol, item.timeframe)}
-                            className="px-2.5 py-1 rounded-lg border border-[#223657] text-[11px] text-slate-300 hover:text-white"
+                            className="px-2.5 py-1 rounded-lg border border-[#223657] text-[11px] text-slate-300 hover:text-white whitespace-nowrap"
                           >
                             {isAr ? 'شارت' : 'Chart'}
                           </button>
@@ -2057,7 +2389,7 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                               type="button"
                               disabled={openingSymbol === item.symbol}
                               onClick={() => handleManualOpenCandidate(synthOpp)}
-                              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 whitespace-nowrap ${
                                 isReadyNow
                                   ? 'bg-emerald-500 hover:bg-emerald-400 text-[#04140E]'
                                   : 'bg-[#172844] hover:bg-[#1E355B] text-sky-200'
@@ -2237,22 +2569,24 @@ export const PaperPortfolioView: React.FC<PaperPortfolioViewProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="text-[11px] text-slate-400 font-mono truncate max-w-[230px]">
+                        <div className="text-[11px] text-slate-400 font-mono truncate max-w-[260px]">
                           {pos.binanceExitOrderId &&
                           (pos.binanceExitOrderStatus === 'NEW' ||
                             pos.binanceExitOrderStatus === 'PARTIALLY_FILLED')
-                            ? `Maker Limit #${pos.binanceExitOrderId}`
+                            ? isAr
+                              ? `خروج آلي Limit #${pos.binanceExitOrderId} @ $${formatPrice(pos.binanceExitOrderPrice || pos.tp1)}`
+                              : `Auto Limit #${pos.binanceExitOrderId} @ $${formatPrice(pos.binanceExitOrderPrice || pos.tp1)}`
                             : pos.trailingTpArmed
                               ? isAr
-                                ? `تتبع القمة $${formatPrice(pos.peakProfitPrice || livePrice)}`
-                                : `Trailing $${formatPrice(pos.peakProfitPrice || livePrice)}`
+                                ? `بيع آلي بتتبع القمة ($${formatPrice(pos.peakProfitPrice || livePrice)})`
+                                : `Auto Trailing TP ($${formatPrice(pos.peakProfitPrice || livePrice)})`
                               : (pos.dcaCount ?? 0) > 0
                                 ? isAr
-                                  ? `تم تعزيز DCA ×${pos.dcaCount}`
-                                  : `DCA ×${pos.dcaCount} active`
+                                  ? `تعزيز DCA ×${pos.dcaCount} · بيع آلي @ $${formatPrice(pos.tp1)}`
+                                  : `DCA ×${pos.dcaCount} · Auto TP @ $${formatPrice(pos.tp1)}`
                                 : isAr
-                                  ? 'مراقبة حية مستمرة'
-                                  : 'Live monitor active'}
+                                  ? `بيع آلي تلقائي عند $${formatPrice(pos.tp1)}`
+                                  : `Auto-sell triggered @ $${formatPrice(pos.tp1)}`}
                         </div>
 
                         <div className="flex items-center gap-2">

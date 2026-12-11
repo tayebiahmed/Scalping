@@ -1773,7 +1773,7 @@ export class TelegramService {
       `📈 <b>إجمالي الإشارات المتتبعة:</b> <code>${tracked.length}</code>`,
       `🎯 <b>معدل النجاح الإجمالي:</b> <code>${stats.overallWinRatePct}%</code> (${stats.tp1ReachedCount}/${stats.resolvedCount})`,
       `💰 <b>نسبة نجاح تيليجرام:</b> <code>${stats.telegramWinRatePct}%</code>`,
-      `⭐ <b>معدل الربح المتوقع:</b> <code>+${stats.expectancyPct}%</code>`,
+      `⭐ <b>متوسط أقصى ربح محقق:</b> <code>${stats.avgMaxGainPct >= 0 ? '+' : ''}${stats.avgMaxGainPct}%</code>`,
       `━━━━━━━━━━━━━━━━━━━━━━`,
       `💡 <i>الملخص يصدر تلقائياً لضمان مواكبة الفرص ذات الموثوقية العالية.</i>`,
     ];

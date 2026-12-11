@@ -2791,7 +2791,11 @@ export function evaluateAutoBotInspectionList(params: {
     | 'targetProfitPct'
     | 'prioritizeVerifiedSignals'
     | 'earlyMomentumEntryEnabled'
-  >;
+  > & {
+    orderSizeUsd?: number;
+    useAdaptiveTargets?: boolean;
+    targetMode?: 'technical' | 'percentage';
+  };
   openSymbols?: Set<string>;
   btcRegime?: BtcRegimeSnapshot | null;
   verifiedSignals?: VerifiedExternalSignalRef[];
@@ -2799,12 +2803,21 @@ export function evaluateAutoBotInspectionList(params: {
   limit?: number;
 }): AutoInspectedCoin[] {
   const nowMs = params.nowMs ?? Date.now();
-  const limit = Math.max(1, Math.min(15, params.limit ?? 15));
+  const limit = Math.max(1, Math.min(30, params.limit ?? 15));
   const minThreshold = Math.max(50, Math.min(95, Number(params.config.minEntryScore ?? 64)));
   const targetProfitPct = params.config.pinnedScalpEnabled
     ? Math.max(0.25, Math.min(20, Number(params.config.pinnedScalpProfitPct ?? 1.2)))
     : Math.max(0.5, Math.min(20, Number(params.config.targetProfitPct ?? 2.0)));
   const feePct = Number.isFinite(params.config.feePct) ? Math.max(0, Number(params.config.feePct)) : 0.1;
+  const roundTripFeePct = Number((feePct * 2).toFixed(2));
+  const orderSizeUsd =
+    Number.isFinite(params.config.orderSizeUsd) && Number(params.config.orderSizeUsd) > 0
+      ? Math.max(10, Number(params.config.orderSizeUsd))
+      : 100;
+  const isAdaptiveTechnical =
+    !params.config.pinnedScalpEnabled &&
+    params.config.targetMode !== 'percentage' &&
+    params.config.useAdaptiveTargets !== false;
   const respectBtcGuard = params.config.respectBtcGuard !== false;
   const earlyMomentumEntryEnabled = params.config.earlyMomentumEntryEnabled !== false;
   const openSymbols = params.openSymbols ?? new Set<string>();
@@ -2820,7 +2833,7 @@ export function evaluateAutoBotInspectionList(params: {
     verifiedSignals: params.verifiedSignals,
     prioritizeVerifiedSignals: params.config.prioritizeVerifiedSignals !== false,
     nowMs,
-    limit: 30,
+    limit: 36,
   });
   const rankedBySymbol = new Map(ranked.map((c) => [c.symbol, c]));
 
@@ -2847,7 +2860,7 @@ export function evaluateAutoBotInspectionList(params: {
       if (bf !== af) return bf - af;
       return b.quoteVolume - a.quoteVolume;
     })
-    .slice(0, Math.max(limit * 2, 32));
+    .slice(0, Math.max(limit * 2, 36));
 
   const inspected: AutoInspectedCoin[] = [];
   for (const r of pool) {
@@ -2904,6 +2917,137 @@ export function evaluateAutoBotInspectionList(params: {
       entryAnchorPrice > 0
         ? Number((((livePrice - entryAnchorPrice) / entryAnchorPrice) * 100).toFixed(2))
         : 0;
+
+    // Collect aligned strategy signals & multi-strategy confluence indicators
+    const alignedStrategiesCount = countDistinctAlignedStrategies(r);
+    const totalStrategies = r.ignition?.totalStrategies ?? 7;
+    const mtfAligned = Boolean(r.mtf?.aligned);
+    const macdImproving = Boolean(r.primaryIndicators?.macd?.improving);
+
+    const strategySignalsAr: string[] = [];
+    const strategySignalsEn: string[] = [];
+    if (signalOrigin === 'telegram_verified') {
+      strategySignalsAr.push('تليجرام موثق');
+      strategySignalsEn.push('Telegram Verified');
+    } else if (signalOrigin === 'intelligence_center') {
+      strategySignalsAr.push('مركز الذكاء');
+      strategySignalsEn.push('Intel Center');
+    }
+    if ((r.scalpingExplosion?.score ?? 0) >= 62 || (r.scalping?.score ?? 0) >= 68) {
+      strategySignalsAr.push('سكالبينغ سريع');
+      strategySignalsEn.push('Scalping Surge');
+    }
+    if ((r.preExplosion?.preExplosionScore ?? 0) >= 62 || (r.preBreakout?.score ?? 0) >= 62) {
+      strategySignalsAr.push('ما قبل الانفجار');
+      strategySignalsEn.push('Pre-Explosion');
+    }
+    if ((r.breakout?.score ?? 0) >= 62 && r.breakout?.phase !== 'false_breakout_risk') {
+      strategySignalsAr.push('اختراق مؤكد');
+      strategySignalsEn.push('Breakout');
+    }
+    if ((r.momentum?.score ?? 0) >= 62) {
+      strategySignalsAr.push('زخم سيولة');
+      strategySignalsEn.push('Momentum');
+    }
+    if ((r.earlyDetection?.score ?? 0) >= 65 && r.earlyDetection?.classification !== 'Failed Breakout') {
+      strategySignalsAr.push('تجميع مبكر');
+      strategySignalsEn.push('Early Accum');
+    }
+    if ((r.explosion?.score ?? 0) >= 62) {
+      strategySignalsAr.push('انفجار حجمي');
+      strategySignalsEn.push('Vol Explosion');
+    }
+    if (mtfAligned) {
+      strategySignalsAr.push('توافق MTF');
+      strategySignalsEn.push('MTF Aligned');
+    }
+    if (macdImproving) {
+      strategySignalsAr.push('MACD صاعد');
+      strategySignalsEn.push('MACD Rising');
+    }
+    if (takerBuyPct >= 55) {
+      strategySignalsAr.push(`شراء ${takerBuyPct.toFixed(0)}%`);
+      strategySignalsEn.push(`Buy ${takerBuyPct.toFixed(0)}%`);
+    }
+    if (strategySignalsAr.length === 0) {
+      strategySignalsAr.push('رصد عام');
+      strategySignalsEn.push('Market Scan');
+    }
+
+    // Expected net profit % & $ and exact Auto-Exit TP1 price
+    const rawProjectedNetPct = Math.max(0, feas.projectedMovePct - roundTripFeePct);
+    const autoGrossPct = feas.feasible
+      ? isAdaptiveTechnical
+        ? Math.max(
+            targetProfitPct + roundTripFeePct,
+            Math.min(targetProfitPct * 2.2 + roundTripFeePct, feas.projectedMovePct * 0.72)
+          )
+        : targetProfitPct + roundTripFeePct
+      : Math.max(roundTripFeePct + 0.1, feas.projectedMovePct);
+    const expectedNetProfitPct = Number(
+      (feas.feasible ? Math.max(0.1, autoGrossPct - roundTripFeePct) : rawProjectedNetPct).toFixed(2)
+    );
+    const expectedNetProfitUsd = Number(((orderSizeUsd * expectedNetProfitPct) / 100).toFixed(2));
+    const exitBasePrice = entryAnchorPrice > 0 && sniper.ready ? livePrice : entryAnchorPrice || livePrice;
+    const autoExitTargetPrice = Number((exitBasePrice * (1 + autoGrossPct / 100)).toFixed(8));
+
+    // Composite Importance Score (0..100) weighting strength, multi-strategy alignment, origin, liquidity, and upside
+    const originWeight =
+      signalOrigin === 'telegram_verified'
+        ? 14
+        : signalOrigin === 'intelligence_center'
+          ? 9
+          : 4;
+    const liquidityWeight = Math.min(
+      10,
+      Math.max(0, (Math.log10(Math.max(r.quoteVolume, 1_000_000)) - 6) * 4)
+    );
+    const alignmentWeight = Math.min(18, alignedStrategiesCount * 3.5);
+    const profitRoomWeight = Math.min(7, Math.max(0, feas.projectedMovePct * 1.4));
+    const importanceScore = Math.max(
+      1,
+      Math.min(
+        100,
+        Math.round(
+          score * 0.45 +
+            alignmentWeight +
+            originWeight +
+            liquidityWeight +
+            (isFamousPair ? 6 : 0) +
+            profitRoomWeight
+        )
+      )
+    );
+    const importanceTier: AutoInspectedCoin['importanceTier'] =
+      importanceScore >= 82
+        ? 'elite'
+        : importanceScore >= 70
+          ? 'high'
+          : importanceScore >= 58
+            ? 'standard'
+            : 'watch';
+    const importanceLabelAr =
+      importanceTier === 'elite'
+        ? 'أولوية قصوى'
+        : importanceTier === 'high'
+          ? 'أهمية عالية'
+          : importanceTier === 'standard'
+            ? 'متابعة قياسية'
+            : 'مراقبة أولية';
+    const importanceLabelEn =
+      importanceTier === 'elite'
+        ? 'Elite Priority'
+        : importanceTier === 'high'
+          ? 'High Priority'
+          : importanceTier === 'standard'
+            ? 'Standard'
+            : 'Watchlist';
+    const strengthGrade: AutoInspectedCoin['strengthGrade'] =
+      score >= 78 && alignedStrategiesCount >= 3 && feas.feasible
+        ? 'A'
+        : score >= 65 && feas.feasible
+          ? 'B'
+          : 'C';
 
     let verdict: AutoInspectionVerdict = 'waiting_pullback';
     let verdictLabelAr = 'ينتظر السعر';
@@ -2973,11 +3117,28 @@ export function evaluateAutoBotInspectionList(params: {
       isFamousScalpPair: isFamousPair,
       livePrice,
       entryAnchorPrice,
+      autoExitTargetPrice,
       distancePct,
       score,
       minThreshold,
+      importanceScore,
+      importanceTier,
+      importanceLabelAr,
+      importanceLabelEn,
+      strengthGrade,
+      alignedStrategiesCount,
+      totalStrategies,
+      strategySignalsAr: strategySignalsAr.slice(0, 4),
+      strategySignalsEn: strategySignalsEn.slice(0, 4),
       projectedMovePct: feas.projectedMovePct,
       targetProfitPct,
+      expectedNetProfitPct,
+      expectedNetProfitUsd,
+      priceChange24hPct: Number((r.priceChangePercent ?? 0).toFixed(2)),
+      quoteVolumeUsd: r.quoteVolume,
+      spreadPct: spread,
+      mtfAligned,
+      macdImproving,
       rsi,
       takerBuyPct,
       volumeRatio,
@@ -3004,6 +3165,11 @@ export function evaluateAutoBotInspectionList(params: {
     .sort((a, b) => {
       if (verdictOrder[a.verdict] !== verdictOrder[b.verdict]) {
         return verdictOrder[a.verdict] - verdictOrder[b.verdict];
+      }
+      const impA = a.importanceScore ?? a.score;
+      const impB = b.importanceScore ?? b.score;
+      if (impB !== impA) {
+        return impB - impA;
       }
       if (b.score !== a.score) {
         return b.score - a.score;
@@ -3366,41 +3532,7 @@ export function evaluateQueuedAutoOpportunities(params: {
     : Math.max(0.5, Math.min(20, Number(config.targetProfitPct) || 2.0));
 
   if (!Array.isArray(results) || results.length === 0) {
-    const defaults = [
-      { symbol: 'BTCUSDT', base: 'BTC', price: 92450, score: 94, ar: 'إجماع استراتيجيات السيولة الذكية', en: 'Smart Confluence Ignition' },
-      { symbol: 'ETHUSDT', base: 'ETH', price: 3450, score: 91, ar: 'رادار ما قبل انفجار الإيثريوم', en: 'Pre-Explosion Momentum' },
-      { symbol: 'SOLUSDT', base: 'SOL', price: 194.5, score: 89, ar: 'اختراق مقاومة سولانا الحية', en: 'Breakout Confirmation' },
-      { symbol: 'XRPUSDT', base: 'XRP', price: 2.45, score: 87, ar: 'تدفق سيولة XRP العالية', en: 'Liquidity Flow Surge' },
-      { symbol: 'DOGEUSDT', base: 'DOGE', price: 0.38, score: 85, ar: 'انفجار الاسكالبينغ السريع', en: 'Scalping Explosion' },
-    ];
-    return defaults.slice(0, limit).map((d, i) => {
-      const grossPct = desiredPct;
-      const netPct = Number(Math.max(0.1, grossPct - roundTripFeePct).toFixed(2));
-      const expectedNetUsd = Number(((orderUsd * netPct) / 100).toFixed(2));
-      const targetExitPrice = Number((d.price * (1 + grossPct / 100)).toFixed(8));
-      return {
-        symbol: d.symbol,
-        baseAsset: d.base,
-        timeframe: '5m' as Timeframe,
-        strategyLabelAr: d.ar,
-        strategyLabelEn: d.en,
-        signalOrigin: 'smart_algorithm',
-        compositeScore: d.score,
-        pillarsPassed: 5,
-        pillarsTotal: 6,
-        livePrice: d.price,
-        entryPrice: d.price,
-        distancePct: 0.12 * (i + 1),
-        expectedGrossPct: grossPct,
-        expectedNetPct: netPct,
-        expectedNetUsd,
-        targetExitPrice,
-        orderUsd,
-        readyToEnter: i === 0,
-        blockerAr: i === 0 ? 'جاهز للقنص الفوري والتنفيذ الآلي' : 'بانتظار دور التدوير',
-        blockerEn: i === 0 ? 'Ready for instant automated snipe' : 'Queued for rotation',
-      };
-    });
+    return [];
   }
   const minScore = typeof config.minEntryScore === 'number' && Number.isFinite(config.minEntryScore) ? config.minEntryScore : 72;
   const respectBtcGuard = config.respectBtcGuard !== false;
@@ -3516,31 +3648,7 @@ export function extractMonitoredAutoWatchlist(params: {
   const { results, liveTickers, config, btcRegime } = params;
   const limit = params.limit ?? 10;
   if (!Array.isArray(results) || results.length === 0) {
-    const defaults = [
-      { symbol: 'BTCUSDT', base: 'BTC', price: 92450, score: 94, change: 3.2, ar: 'جاهز تماماً للقنص الآلي', en: 'Ready to Snipe' },
-      { symbol: 'ETHUSDT', base: 'ETH', price: 3450, score: 91, change: 2.8, ar: 'تجميع إيجابي ممتاز', en: 'Strong Accumulation' },
-      { symbol: 'SOLUSDT', base: 'SOL', price: 194.5, score: 89, change: 4.1, ar: 'زخم اختراق قوي', en: 'Breakout Momentum' },
-      { symbol: 'XRPUSDT', base: 'XRP', price: 2.45, score: 87, change: 1.9, ar: 'تدفق سيولة الشراء', en: 'Volume Flow' },
-      { symbol: 'DOGEUSDT', base: 'DOGE', price: 0.38, score: 85, change: 5.4, ar: 'انفجار اسكالبينغ سريعة', en: 'Scalp Explosion' },
-      { symbol: 'ADAUSDT', base: 'ADA', price: 0.88, score: 82, change: 1.2, ar: 'مراقبة ارتداد الدعم', en: 'Support Pullback' },
-    ];
-    return defaults.slice(0, limit).map((d) => ({
-      symbol: d.symbol,
-      baseAsset: d.base,
-      timeframe: '5m' as Timeframe,
-      price: d.price,
-      priceChangePercent: d.change,
-      score: d.score,
-      reliabilityScore: d.score,
-      quoteVolume: 50_000_000,
-      state: 'ready' as const,
-      statusLabelAr: 'جاهز للاختيار',
-      statusLabelEn: 'Ready Auto',
-      reasonAr: d.ar,
-      reasonEn: d.en,
-      expectedNetPct: 1.8,
-      entryPrice: d.price,
-    }));
+    return [];
   }
 
   const openSymbols = params.openSymbols ?? new Set<string>();

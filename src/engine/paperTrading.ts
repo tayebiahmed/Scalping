@@ -421,6 +421,7 @@ export function evaluatePaperPortfolioTick(
       !ladderActiveForPos &&
       (next.stageAtEntry.startsWith('AUTO:') ||
         next.stageAtEntry.startsWith('INTEL_ROTATION') ||
+        Boolean(portfolio.config.pinnedScalpEnabled) ||
         Boolean(portfolio.config.intelligentRotationEnabled));
     if (isFullTargetClose && portfolio.config.trailingTakeProfitEnabled && next.remainingQty > 0) {
       const pullbackPct = Math.max(0.2, Math.min(3, Number(portfolio.config.trailingTakeProfitPullbackPct) || 0.45));

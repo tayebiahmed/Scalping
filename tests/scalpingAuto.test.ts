@@ -1850,6 +1850,93 @@ describe('extractTopStrategyOpportunities', () => {
     });
     expect(ranked.length).toBe(0);
   });
+
+  it('enriches inspected coins with importance score, aligned strategy signals, expected net profit, auto-exit price, and returns [] on empty market results', () => {
+    const emptyQueue = evaluateQueuedAutoOpportunities({
+      results: [],
+      config: {
+        feePct: 0.1,
+        positionSizeUsd: 100,
+        maxSingleOrderUsd: 250,
+        targetProfitPct: 1.5,
+      },
+    });
+    expect(emptyQueue).toEqual([]);
+
+    const emptyWatchlist = extractMonitoredAutoWatchlist({
+      results: [],
+      config: {
+        minEntryScore: 64,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: true,
+        pinnedScalpProfitPct: 1.5,
+        targetProfitPct: 2.0,
+      },
+    });
+    expect(emptyWatchlist).toEqual([]);
+
+    const strongLeader = makeFullScanResult('SOLUSDT', {
+      price: 100.1,
+      totalScore: 88,
+      reliabilityScore: 86,
+      quoteVolume: 120_000_000,
+      mtf: { aligned: true },
+      referenceLevels: { entryPrice: 100, stopLoss: 97.5, tp1: 103.5, tp2: 106, tp3: 109, riskRewardRatio: 2.2 },
+      primaryIndicators: {
+        volumeRatio20: 1.85,
+        atrPct: 1.25,
+        rsi: 56,
+        ema9: 99.9,
+        vwap: 99.6,
+        ema21: 99.1,
+        macd: { value: 0.35, signal: 0.18, histogram: 0.17, improving: true },
+      },
+      scalping: { timeframe: '5m', score: 82, metConditions: Array(5).fill({}), reasonsAr: [], reasonsEn: [] },
+      scalpingExplosion: { timeframe: '5m', score: 80, phase: 'ignition_starting', phaseAr: '', phaseEn: '' },
+      breakout: { timeframe: '15m', score: 74, phase: 'breakout_confirmed', phaseAr: '', phaseEn: '', reasonsAr: [], reasonsEn: [] },
+      ignition: { stage: 'ignition_entry', alignedStrategiesCount: 4, totalStrategies: 7, takerBuyPct: 62, prevTakerBuyPct: 55, tradesSurgeRatio: 1.7, spreadPct: 0.03, orderbookBuyPct: 60 },
+    });
+    const weakerSecondary = makeFullScanResult('ADAUSDT', {
+      price: 100.05,
+      totalScore: 71,
+      reliabilityScore: 72,
+      quoteVolume: 15_000_000,
+      referenceLevels: { entryPrice: 100, stopLoss: 98, tp1: 102, tp2: 103, tp3: 105, riskRewardRatio: 1.5 },
+      primaryIndicators: { volumeRatio20: 1.25, atrPct: 0.9, rsi: 53, ema9: 99.9, vwap: 99.7, ema21: 99.2 },
+      scalping: { timeframe: '5m', score: 70, metConditions: Array(3).fill({}), reasonsAr: [], reasonsEn: [] },
+      ignition: { stage: 'pre_ignition', alignedStrategiesCount: 2, totalStrategies: 7, takerBuyPct: 54, prevTakerBuyPct: 52, tradesSurgeRatio: 1.1, spreadPct: 0.05, orderbookBuyPct: 53 },
+    });
+
+    const list = evaluateAutoBotInspectionList({
+      results: [weakerSecondary, strongLeader],
+      config: {
+        minEntryScore: 63,
+        feePct: 0.1,
+        respectBtcGuard: true,
+        pinnedScalpEnabled: false,
+        pinnedScalpProfitPct: 1.6,
+        targetProfitPct: 1.6,
+        prioritizeVerifiedSignals: true,
+        earlyMomentumEntryEnabled: true,
+        orderSizeUsd: 100,
+        useAdaptiveTargets: true,
+        targetMode: 'technical',
+      },
+      limit: 10,
+    });
+
+    expect(list.length).toBe(2);
+    expect(list[0].symbol).toBe('SOLUSDT');
+    expect(list[0].importanceScore ?? 0).toBeGreaterThan(list[1].importanceScore ?? 0);
+    expect(list[0].importanceTier).toBe('elite');
+    expect(list[0].strengthGrade).toBe('A');
+    expect(list[0].alignedStrategiesCount).toBeGreaterThanOrEqual(4);
+    expect(list[0].strategySignalsAr?.length).toBeGreaterThan(0);
+    expect(list[0].expectedNetProfitPct ?? 0).toBeGreaterThanOrEqual(1.6);
+    expect(list[0].expectedNetProfitUsd ?? 0).toBeGreaterThan(1.5);
+    expect(list[0].autoExitTargetPrice ?? 0).toBeGreaterThan(list[0].livePrice);
+  });
 });
 
 
