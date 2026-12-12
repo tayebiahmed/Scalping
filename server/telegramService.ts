@@ -42,7 +42,7 @@ export interface DetectedTelegramChat {
 export interface TelegramBotDiscovery {
   ok: boolean;
   tokenConfigured: boolean;
-  tokenSource?: 'custom' | 'env' | 'none';
+  tokenSource?: 'env' | 'none';
   tokenMasked?: string | null;
   botUsername: string | null;
   botName: string | null;
@@ -910,10 +910,8 @@ export class TelegramService {
 
   getResolvedToken(): {
     token: string | undefined;
-    source: 'custom' | 'env' | 'none';
+    source: 'env' | 'none';
   } {
-    const custom = storage.getCustomTelegramToken();
-    if (custom) return { token: custom, source: 'custom' };
     const env = process.env.TELEGRAM_BOT_TOKEN?.trim();
     if (env) return { token: env, source: 'env' };
     return { token: undefined, source: 'none' };

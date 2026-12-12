@@ -89,7 +89,6 @@ import {
   formatTelegramAlertText,
   formatTelegramCaptionHtml,
   isValidChatId,
-  isValidTelegramBotToken,
   resolveActiveChatTargets,
   telegramService,
   type TelegramAlertPayload,
@@ -2753,56 +2752,12 @@ app.put('/api/settings', ...requireScannerAdmin, (req, res) => {
   });
 });
 
-// Secure write-only Bot Token configuration & verification (never returns raw token)
-app.post('/api/telegram/bot-token', ...requireScannerAdmin, async (req, res) => {
-  const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-  if (!isValidTelegramBotToken(rawToken)) {
-    res.status(400).json({
-      ok: false,
-      error: 'Invalid Telegram Bot Token format (expected e.g. 123456789:AAH...)',
-    });
-    return;
-  }
-
-  const verified = await telegramService.verifyBotToken(rawToken);
-  if (!verified.ok) {
-    res.status(400).json({
-      ok: false,
-      error: verified.error || 'Telegram rejected this Bot Token',
-    });
-    return;
-  }
-
-  storage.setCustomTelegramToken(rawToken);
-  telegramService.clearCachedBotMeta();
-  telegramService.clearLocalDedup();
-  storage.clearDedupMap();
-
-  const discovery = await telegramService.getBotDiscovery();
-  const meta = storage.getTelegramTokenMeta();
-
-  res.json({
-    ok: true,
-    tokenConfigured: meta.configured,
-    tokenSource: meta.source,
-    tokenMasked: meta.masked,
-    botUsername: discovery.botUsername ?? verified.botUsername,
-    botName: discovery.botName ?? verified.botName,
-    botUrl: discovery.botUrl,
-    detectedChats: discovery.detectedChats,
-  });
-});
-
+// Legacy cleanup endpoint for tokens saved by older versions; new tokens are environment-only.
 app.delete('/api/telegram/bot-token', ...requireScannerAdmin, async (_req, res) => {
   storage.setCustomTelegramToken(null);
   telegramService.clearCachedBotMeta();
   const meta = storage.getTelegramTokenMeta();
-  res.json({
-    ok: true,
-    tokenConfigured: meta.configured,
-    tokenSource: meta.source,
-    tokenMasked: meta.masked,
-  });
+  res.json({ ok: true, tokenConfigured: meta.configured, tokenSource: meta.source, tokenMasked: meta.masked });
 });
 
 // Reset scanner & Telegram format settings to global pro defaults (preserving connected Chat ID by default)

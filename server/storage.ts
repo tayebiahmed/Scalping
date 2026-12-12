@@ -124,6 +124,11 @@ export class StateStorage {
   constructor(filePath = DB_FILE) {
     this.filePath = filePath;
     this.state = this.load();
+    // Migrate legacy admin-managed Telegram tokens out of persisted state.
+    if (this.state.telegramBotToken) {
+      delete this.state.telegramBotToken;
+      this.persist();
+    }
   }
 
   private filePath: string;
@@ -326,34 +331,22 @@ export class StateStorage {
     return this.getSettings();
   }
 
-  getCustomTelegramToken(): string | undefined {
-    const t = this.state.telegramBotToken?.trim();
-    return t ? t : undefined;
+  getCustomTelegramToken(): undefined {
+    return undefined;
   }
 
-  setCustomTelegramToken(token: string | null): void {
-    const clean = token?.trim();
-    if (clean) {
-      this.state.telegramBotToken = clean;
-    } else {
+  setCustomTelegramToken(_token: string | null): void {
+    if (this.state.telegramBotToken) {
       delete this.state.telegramBotToken;
+      this.persist();
     }
-    this.persist();
   }
 
   getTelegramTokenMeta(): {
     configured: boolean;
-    source: 'custom' | 'env' | 'none';
+    source: 'env' | 'none';
     masked: string | null;
   } {
-    const custom = this.getCustomTelegramToken();
-    if (custom) {
-      return {
-        configured: true,
-        source: 'custom',
-        masked: maskTelegramToken(custom),
-      };
-    }
     const env = process.env.TELEGRAM_BOT_TOKEN?.trim();
     if (env) {
       return {

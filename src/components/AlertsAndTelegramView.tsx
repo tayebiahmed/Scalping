@@ -4,10 +4,7 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
-  Eye,
-  EyeOff,
   Image as ImageIcon,
-  KeyRound,
   MessageSquareText,
   RefreshCw,
   RotateCcw,
@@ -45,8 +42,6 @@ import { formatDateTime, formatPrice } from '../utils/format.ts';
 interface BotDiscoveryInfo {
   ok: boolean;
   tokenConfigured: boolean;
-  tokenSource?: 'custom' | 'env' | 'none';
-  tokenMasked?: string | null;
   botUsername: string | null;
   botName: string | null;
   botUrl: string | null;
@@ -302,15 +297,6 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const [cooldownMinutes, setCooldownMinutes] = useState(tg.cooldownMinutes);
   const [maxAlertsPerHour, setMaxAlertsPerHour] = useState(tg.maxAlertsPerHour);
 
-  // Bot Token configuration (write-only input; server never sends back raw token)
-  const [tokenDraft, setTokenDraft] = useState('');
-  const [showTokenDraft, setShowTokenDraft] = useState(false);
-  const [savingToken, setSavingToken] = useState(false);
-  const [tokenFeedback, setTokenFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-
   // Bot Members / Recipients
   const [newMemberLabel, setNewMemberLabel] = useState('');
   const [newMemberChatId, setNewMemberChatId] = useState('');
@@ -369,10 +355,6 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
 
   const tokenConfigured =
     botInfo?.tokenConfigured ?? diagnostics?.telegramTokenConfigured ?? false;
-  const tokenSource =
-    botInfo?.tokenSource ?? diagnostics?.telegramTokenSource ?? (tokenConfigured ? 'env' : 'none');
-  const tokenMasked =
-    botInfo?.tokenMasked ?? diagnostics?.telegramTokenMasked ?? null;
 
   const fetchBotInfo = useCallback(async () => {
     setLoadingBotInfo(true);
@@ -449,107 +431,6 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const perm = await Notification.requestPermission();
     setNotifPerm(perm);
-  };
-
-  const handleSaveBotToken = async () => {
-    const clean = tokenDraft.trim();
-    if (!/^\d{6,15}:[A-Za-z0-9_-]{25,70}$/.test(clean)) {
-      setTokenFeedback({
-        ok: false,
-        message: isAr
-          ? 'صيغة التوكن غير صحيحة — مثال: 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxx'
-          : 'Invalid Bot Token format — expected format like 123456789:AAH...',
-      });
-      return;
-    }
-
-    setSavingToken(true);
-    setTokenFeedback(null);
-    try {
-      const res = await safeFetchJson<{
-        ok: boolean;
-        tokenConfigured?: boolean;
-        tokenSource?: 'custom' | 'env' | 'none';
-        tokenMasked?: string | null;
-        botUsername?: string | null;
-        botName?: string | null;
-        botUrl?: string | null;
-        detectedChats?: Array<{ chatId: string; label: string; type: string }>;
-        error?: string;
-      }>(
-        '/api/telegram/bot-token',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: clean }),
-        },
-        8000
-      );
-
-      if (res.ok && res.data?.ok) {
-        setTokenDraft('');
-        setShowTokenDraft(false);
-        setBotInfo({
-          ok: true,
-          tokenConfigured: true,
-          tokenSource: res.data.tokenSource || 'custom',
-          tokenMasked: res.data.tokenMasked || null,
-          botUsername: res.data.botUsername || null,
-          botName: res.data.botName || null,
-          botUrl: res.data.botUrl || null,
-          detectedChats: res.data.detectedChats || [],
-        });
-        setTokenFeedback({
-          ok: true,
-          message: isAr
-            ? `تم التحقق وحفظ توكن البوت بأمان على الخادم${res.data.botUsername ? ` (@${res.data.botUsername})` : ''}.`
-            : `Bot Token verified & saved securely on server${res.data.botUsername ? ` (@${res.data.botUsername})` : ''}.`,
-        });
-        await onRefreshAlerts();
-      } else {
-        setTokenFeedback({
-          ok: false,
-          message:
-            res.data?.error ||
-            res.error ||
-            (isAr
-              ? 'رفض Telegram هذا التوكن — تأكد من نسخه كاملاً من BotFather.'
-              : 'Telegram rejected this Bot Token — check BotFather.'),
-        });
-      }
-    } finally {
-      setSavingToken(false);
-    }
-  };
-
-  const handleClearCustomToken = async () => {
-    setSavingToken(true);
-    setTokenFeedback(null);
-    try {
-      const res = await safeFetchJson<{
-        ok: boolean;
-        tokenConfigured?: boolean;
-        tokenSource?: 'custom' | 'env' | 'none';
-        tokenMasked?: string | null;
-      }>('/api/telegram/bot-token', { method: 'DELETE' }, 5000);
-
-      if (res.ok && res.data?.ok) {
-        setTokenFeedback({
-          ok: true,
-          message: res.data.tokenConfigured
-            ? isAr
-              ? 'تمت إزالة التوكن المخصص والعودة لتوكن الخادم.'
-              : 'Custom token removed; reverted to server environment token.'
-            : isAr
-              ? 'تمت إزالة توكن البوت المخصص.'
-              : 'Custom Bot Token removed.',
-        });
-        await fetchBotInfo();
-        await onRefreshAlerts();
-      }
-    } finally {
-      setSavingToken(false);
-    }
   };
 
   const handleAddMember = async (
@@ -1090,30 +971,13 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
         <section className="grid grid-cols-2 md:grid-cols-5 bg-[#0B1220] border border-[#1B2942] rounded-xl divide-y md:divide-y-0 md:divide-x divide-[#1B2942] rtl:md:divide-x-reverse overflow-hidden">
           <div className="p-4">
             <div className="text-xs text-slate-400">
-              {isAr ? 'حالة توكن البوت' : 'Bot Token Status'}
+              {isAr ? 'توكن البوت من بيئة الخادم' : 'Bot Token · Server Environment'}
             </div>
-            <div
-              className={`text-sm font-bold mt-1 ${
-                tokenConfigured ? 'text-[#10B981]' : 'text-[#F0B90B]'
-              }`}
-            >
+            <div className={`text-sm font-bold mt-1 ${tokenConfigured ? 'text-[#10B981]' : 'text-[#F0B90B]'}`}>
               {tokenConfigured
-                ? tokenSource === 'custom'
-                  ? isAr
-                    ? 'مُعدّ من التطبيق'
-                    : 'Custom Token'
-                  : isAr
-                    ? 'مُعدّ من الخادم'
-                    : 'Server ENV'
-                : isAr
-                  ? 'غير مُعدّ'
-                  : 'Not Configured'}
+                ? isAr ? 'مُعدّ في البيئة' : 'Environment Configured'
+                : isAr ? 'غير موجود في البيئة' : 'Missing from Environment'}
             </div>
-            {tokenMasked && (
-              <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate" dir="ltr">
-                {tokenMasked}
-              </div>
-            )}
           </div>
 
           <div className="p-4">
@@ -1801,110 +1665,16 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
             </div>
           </div>
 
-          {/* Secure Write-Only Bot Token Panel */}
-          <div className="rounded-xl bg-[#070D19] border border-[#1E2D47] p-4 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-white">
-                <KeyRound className="w-4 h-4 text-[#F0B90B] shrink-0" />
-                <span>
-                  {isAr ? 'توكن بوت تيليجرام (Bot Token)' : 'Telegram Bot Token'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {tokenConfigured ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] font-mono text-[11px]" dir="ltr">
-                    <Shield className="w-3 h-3" />
-                    {tokenMasked || 'Configured'}
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 rounded bg-[#F0B90B]/15 border border-[#F0B90B]/40 text-[#F0B90B] text-[11px]">
-                    {isAr ? 'بانتظار التوكن' : 'Token Required'}
-                  </span>
-                )}
-              </div>
+          <div className="rounded-xl bg-[#070D19] border border-[#1E2D47] p-4 text-xs text-slate-300">
+            <div className="flex items-center gap-2 font-bold text-white">
+              <Shield className="w-4 h-4 text-[#10B981]" />
+              {isAr ? 'إدارة التوكن من بيئة الخادم فقط' : 'Token Managed Only by Server Environment'}
             </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <input
-                  type={showTokenDraft ? 'text' : 'password'}
-                  value={tokenDraft}
-                  onChange={(e) => setTokenDraft(e.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  dir="ltr"
-                  placeholder={
-                    tokenConfigured
-                      ? isAr
-                        ? 'أدخل توكناً جديداً للاستبدال (مثال: 123456789:AAH...)'
-                        : 'Paste a new Bot Token to replace current one...'
-                      : '123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
-                  }
-                  className="w-full bg-[#060A13] border border-[#1E2D47] rounded-lg ps-3 pe-9 py-2 text-white font-mono text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowTokenDraft((v) => !v)}
-                  className="absolute inset-y-0 end-2 flex items-center text-slate-400 hover:text-white"
-                  aria-label={showTokenDraft ? 'Hide token' : 'Show token'}
-                >
-                  {showTokenDraft ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleSaveBotToken}
-                disabled={savingToken || !tokenDraft.trim()}
-                className="px-3.5 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#e5ae06] disabled:opacity-50 text-[#060A13] font-bold whitespace-nowrap shrink-0"
-              >
-                {savingToken
-                  ? isAr
-                    ? 'جارٍ التحقق...'
-                    : 'Verifying...'
-                  : isAr
-                    ? 'حفظ والتحقق من التوكن'
-                    : 'Verify & Save Token'}
-              </button>
-
-              {tokenSource === 'custom' && (
-                <button
-                  type="button"
-                  onClick={handleClearCustomToken}
-                  disabled={savingToken}
-                  className="px-3 py-2 rounded-lg bg-[#162238] hover:bg-[#1E2E4A] text-slate-200 border border-[#283B5E] whitespace-nowrap shrink-0"
-                >
-                  {isAr ? 'حذف التوكن' : 'Clear Token'}
-                </button>
-              )}
-            </div>
-
-            {tokenFeedback && (
-              <div
-                className={`p-2.5 rounded-lg border flex items-center gap-2 ${
-                  tokenFeedback.ok
-                    ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
-                    : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]'
-                }`}
-              >
-                {tokenFeedback.ok ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <XCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{tokenFeedback.message}</span>
-              </div>
-            )}
-
-            <div className="text-[11px] text-slate-400">
+            <p className="mt-2 text-slate-400 leading-relaxed">
               {isAr
-                ? 'أمان الخادم: يُختبر التوكن مباشرة مع Telegram ويُحفظ على الخادم فقط ولا يُعاد إرساله للمتصفح أو تخزينه في المتصفح.'
-                : 'Server-Only Security: Bot Token is verified live via Telegram /getMe and stored strictly on the server—never returned to browsers or saved in localStorage.'}
-            </div>
+                ? 'تم إلغاء إدخال التوكن من لوحة الإدارة. يقرأ الخادم TELEGRAM_BOT_TOKEN من متغيرات البيئة فقط؛ لا تضع التوكن في إعدادات التطبيق أو المتصفح.'
+                : 'Token entry has been removed from Admin. The server reads TELEGRAM_BOT_TOKEN from environment variables only; never enter it in app settings or the browser.'}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
