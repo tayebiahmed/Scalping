@@ -861,6 +861,20 @@ describe('Telegram Security, Delivery & Alert Deduplication', () => {
     // Verify PNG magic signature 89 50 4E 47
     expect(png.subarray(0, 4).toString('hex')).toBe('89504e47');
 
+    // Verify grade-based color coding & Arabic labels across A / B / C / REJECT
+    const gradeASvg = renderTelegramSignalCardSvg({ ...payload, proGrade: 'A' });
+    const gradeBSvg = renderTelegramSignalCardSvg({ ...payload, proGrade: 'B' });
+    const gradeCSvg = renderTelegramSignalCardSvg({ ...payload, proGrade: 'C' });
+    const gradeRSvg = renderTelegramSignalCardSvg({ ...payload, proGrade: 'REJECT' });
+    expect(gradeASvg).toContain('#34D399');
+    expect(gradeASvg).toContain('فرصة نخبة مؤكدة');
+    expect(gradeBSvg).toContain('#38BDF8');
+    expect(gradeBSvg).toContain('فرصة موثوقة');
+    expect(gradeCSvg).toContain('#FBBF24');
+    expect(gradeCSvg).toContain('متابعة مشروطة');
+    expect(gradeRSvg).toContain('#FB7185');
+    expect(gradeRSvg).toContain('تحذير ومستبعدة');
+
     const caption = formatTelegramCaptionHtml(payload);
     expect(caption.length).toBeLessThanOrEqual(1024);
     expect(caption).toContain('SOLUSDT');

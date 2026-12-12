@@ -397,12 +397,12 @@ export function formatTelegramAlertText(
   if (payload.proGrade) {
     const gradeTag =
       payload.proGrade === 'A'
-        ? `🟢 PRO Grade A`
+        ? L('🟢 الدرجة A · نخبة مؤكدة (PRO Grade A)', '🟢 PRO Grade A')
         : payload.proGrade === 'B'
-          ? `🔵 PRO Grade B`
+          ? L('🔵 الدرجة B · فرصة موثوقة (PRO Grade B)', '🔵 PRO Grade B')
           : payload.proGrade === 'C'
-            ? `🟡 PRO Grade C`
-            : `🔴 PRO REJECT`;
+            ? L('🟡 الدرجة C · متابعة مشروطة (PRO Grade C)', '🟡 PRO Grade C')
+            : L('🔴 تحذير · درجة مستبعدة (PRO REJECT)', '🔴 PRO REJECT');
     const alignedTxt =
       payload.proAlignedCount !== undefined
         ? ` · ✅ ${payload.proAlignedCount} ${L('مؤيدة', 'Aligned')}${
@@ -590,7 +590,17 @@ export function formatTelegramCaptionHtml(
         : ''
     }`,
     `💎 <b>${escapeTelegramHtml(oppGrade)}</b> · 💡 <b>${escapeTelegramHtml(adviceText)}</b>${
-      payload.proGrade ? ` · <b>[PRO ${payload.proGrade}]</b>` : ''
+      payload.proGrade
+        ? ` · <b>[${
+            payload.proGrade === 'A'
+              ? L('🟢 الدرجة A', 'PRO A')
+              : payload.proGrade === 'B'
+                ? L('🔵 الدرجة B', 'PRO B')
+                : payload.proGrade === 'C'
+                  ? L('🟡 الدرجة C', 'PRO C')
+                  : L('🔴 تحذير REJECT', 'REJECT')
+          }]</b>`
+        : ''
     }`
   );
   if (!isCompact && payload.proBtcContextText) {

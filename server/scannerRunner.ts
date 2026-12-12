@@ -1237,6 +1237,10 @@ export class ScannerRunner {
     const previewTf =
       target.scalpingExplosion?.timeframe || target.earlyDetection.timeframe;
     const oppMeta = buildTelegramOpportunityMeta(target, previewTf);
+    const settings = storage.getSettings();
+    const proRegistry = mergeUnifiedStrategyRegistry(platformStore.listStrategies(), settings);
+    const proInsight = evaluateCoinProInsights(target, this.btcRegime, proRegistry, Date.now());
+    const proBtcLine = `${proInsight.btcContext.regime} (${proInsight.btcContext.change15mPct >= 0 ? '+' : ''}${proInsight.btcContext.change15mPct.toFixed(1)}% / ${proInsight.btcContext.change1hPct >= 0 ? '+' : ''}${proInsight.btcContext.change1hPct.toFixed(1)}%)`;
 
     return {
       symbol: target.symbol,
@@ -1287,6 +1291,11 @@ export class ScannerRunner {
       riskFactorsAr:
         target.negativeFactorsAr.slice(0, 2).join('؛ ') || target.riskLevelAr,
       binanceUrl: target.binanceUrl,
+      quoteVolumeUsd: target.quoteVolume,
+      proGrade: proInsight.grade,
+      proAlignedCount: proInsight.alignedStrategies.length,
+      proConflictingCount: proInsight.conflictingStrategies.length,
+      proBtcContextText: proBtcLine,
       ...oppMeta,
     };
   }

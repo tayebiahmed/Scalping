@@ -325,6 +325,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const [botInfo, setBotInfo] = useState<BotDiscoveryInfo | null>(null);
   const [loadingBotInfo, setLoadingBotInfo] = useState(false);
   const [previewSymbol, setPreviewSymbol] = useState<string>('');
+  const [previewGrade, setPreviewGrade] = useState<string>('auto');
   const [previewNonce, setPreviewNonce] = useState<number>(() => Date.now());
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window
@@ -866,6 +867,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
   const previewUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (previewSymbol) params.set('symbol', previewSymbol);
+    if (previewGrade !== 'auto') params.set('grade', previewGrade);
     params.set('theme', effectivePreviewFormat.cardTheme);
     params.set('lang', effectivePreviewFormat.messageLanguage);
     params.set('tpMode', effectivePreviewFormat.tpDisplayMode || 'all_3');
@@ -880,6 +882,7 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
     return `/api/telegram/preview-card?${params.toString()}`;
   }, [
     previewSymbol,
+    previewGrade,
     effectivePreviewFormat,
     headerTagDraft,
     footerNoteDraft,
@@ -1073,6 +1076,30 @@ export const AlertsAndTelegramView: React.FC<AlertsAndTelegramViewProps> = ({
                 ))}
               </select>
             )}
+              <select
+                value={previewGrade}
+                onChange={(e) => {
+                  setPreviewGrade(e.target.value);
+                  setPreviewNonce(Date.now());
+                }}
+                className="bg-[#060A13] border border-[#1E2D47] rounded-lg px-2.5 py-1.5 text-white"
+              >
+                <option value="auto">
+                  {isAr ? 'لون الدرجة: تلقائي' : 'Grade Color: Auto'}
+                </option>
+                <option value="A">
+                  {isAr ? '🟢 الدرجة A (أخضر نخبة)' : '🟢 Grade A (Emerald)'}
+                </option>
+                <option value="B">
+                  {isAr ? '🔵 الدرجة B (أزرق موثوق)' : '🔵 Grade B (Sapphire)'}
+                </option>
+                <option value="C">
+                  {isAr ? '🟡 الدرجة C (ذهبي متابعة)' : '🟡 Grade C (Amber)'}
+                </option>
+                <option value="REJECT">
+                  {isAr ? '🔴 تحذير REJECT (أحمر)' : '🔴 Grade REJECT (Crimson)'}
+                </option>
+              </select>
             <button
               type="button"
               onClick={() => setPreviewNonce(Date.now())}

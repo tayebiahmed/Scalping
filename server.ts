@@ -3991,6 +3991,8 @@ function buildSampleTelegramPayload(symbolQuery?: string): TelegramAlertPayload 
     entryWindowTextAr: 'متبقي 3د 20ث (5m) · ضمن الدخول (+0.24%)',
     entryWindowTextEn: '3m 20s left (5m) · In Entry Zone (+0.24%)',
     detectedAtMs: Date.now() - 45_000,
+    proGrade: 'A',
+    proBtcContextText: 'favorable (15m / 1h)',
   };
 }
 
@@ -4001,8 +4003,43 @@ app.get('/api/telegram/preview-card', ...requireScannerReader, (req, res) => {
       : undefined;
 
   const livePayload = scannerRunner.buildPreviewPayload(symbolQuery);
-  const payload: TelegramAlertPayload =
+  const rawPayload: TelegramAlertPayload =
     livePayload || buildSampleTelegramPayload(symbolQuery);
+
+  const gradeQ = typeof req.query.grade === 'string' ? req.query.grade.trim().toUpperCase() : '';
+  const validGrades = new Set(['A', 'B', 'C', 'REJECT']);
+  const payload: TelegramAlertPayload = validGrades.has(gradeQ)
+    ? {
+        ...rawPayload,
+        proGrade: gradeQ as 'A' | 'B' | 'C' | 'REJECT',
+        importanceTier:
+          gradeQ === 'A'
+            ? 'elite'
+            : gradeQ === 'B'
+              ? 'verified'
+              : gradeQ === 'C'
+                ? 'standard'
+                : 'warning',
+        importanceLabelAr: undefined,
+        adviceAr: undefined,
+        score:
+          gradeQ === 'A'
+            ? Math.max(85, rawPayload.score)
+            : gradeQ === 'B'
+              ? 76
+              : gradeQ === 'C'
+                ? 64
+                : 42,
+        reliabilityScore:
+          gradeQ === 'A'
+            ? Math.max(85, rawPayload.reliabilityScore ?? 87)
+            : gradeQ === 'B'
+              ? 74
+              : gradeQ === 'C'
+                ? 61
+                : 38,
+      }
+    : rawPayload;
 
   const savedFmt: TelegramMessageFormatSettings = {
     ...DEFAULT_TELEGRAM_FORMAT,

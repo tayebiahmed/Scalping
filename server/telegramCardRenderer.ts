@@ -19,7 +19,12 @@ function escXml(str: string): string {
 
 function fmtUsd(v: number | undefined): string {
   if (v === undefined || !Number.isFinite(v)) return '—';
-  if (v >= 1000) return `$${v.toFixed(2)}`;
+  if (v >= 1000) {
+    return `$${v.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
   if (v >= 1) return `$${v.toFixed(4)}`;
   if (v >= 0.01) return `$${v.toFixed(5)}`;
   return `$${v.toFixed(7)}`;
@@ -27,7 +32,12 @@ function fmtUsd(v: number | undefined): string {
 
 function fmtCompactPrice(v: number | undefined): string {
   if (v === undefined || !Number.isFinite(v)) return '—';
-  if (v >= 1000) return v.toFixed(2);
+  if (v >= 1000) {
+    return v.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
   if (v >= 1) return v.toFixed(4);
   if (v >= 0.01) return v.toFixed(5);
   return v.toFixed(6);
@@ -47,57 +57,93 @@ function fmtPctDiff(target: number | undefined, base: number | undefined): strin
   return `${d >= 0 ? '+' : ''}${d.toFixed(2)}%`;
 }
 
-function buildFallbackCandles(payload: TelegramAlertPayload): Candle[] {
-  const base =
-    payload.closedCandlePrice || payload.entryPrice || payload.price || 100;
-  const sl = payload.stopLoss ?? base * 0.98;
-  const atrEst = Math.max(base * 0.006, Math.abs(base - sl) * 0.55);
-  const count = 40;
-  const out: Candle[] = [];
-  const start = Date.now() - count * 300_000;
-  let cur = base * 0.978;
-
-  for (let i = 0; i < count; i++) {
-    const progress = i / (count - 1);
-    let targetClose = cur;
-    if (progress < 0.65) {
-      const wave = Math.sin(i * 0.9) * atrEst * 0.45;
-      targetClose = base * 0.985 + wave;
-    } else if (progress < 0.9) {
-      targetClose = base * 0.988 + ((progress - 0.65) / 0.25) * (base * 0.012);
-    } else {
-      targetClose = i === count - 1 ? payload.price || base : base;
-    }
-
-    const o = cur;
-    const c = targetClose;
-    const h = Math.max(o, c) + atrEst * (0.28 + ((i % 3) * 0.1));
-    const l = Math.min(o, c) - atrEst * (0.25 + (((i + 1) % 3) * 0.08));
-    const v =
-      i >= count - 3
-        ? 2600 + (i - (count - 4)) * 700
-        : 900 + ((i * 173) % 450);
-
-    out.push({
-      openTime: start + i * 300_000,
-      closeTime: start + (i + 1) * 300_000 - 1,
-      o,
-      h,
-      l,
-      c,
-      v,
-    });
-    cur = c;
-  }
-  return out;
-}
-
 function fmtCompactUsdCard(amount: number | undefined): string {
   if (amount === undefined || !Number.isFinite(amount) || amount <= 0) return '—';
   if (amount >= 1_000_000_000) return `$${(amount / 1_000_000_000).toFixed(2)}B`;
   if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(2)}M`;
   if (amount >= 1_000) return `$${(amount / 1_000).toFixed(1)}K`;
   return `$${amount.toFixed(0)}`;
+}
+
+function localizeTimeframeAr(tf: string): { num: string; unit: string } {
+  const clean = tf.trim().toLowerCase();
+  if (clean === '1m') return { num: '1', unit: 'دقيقة' };
+  if (clean === '3m') return { num: '3', unit: 'دقائق' };
+  if (clean === '5m') return { num: '5', unit: 'دقائق' };
+  if (clean === '15m') return { num: '15', unit: 'دقيقة' };
+  if (clean === '30m') return { num: '30', unit: 'دقيقة' };
+  if (clean === '1h') return { num: '1', unit: 'ساعة' };
+  if (clean === '2h') return { num: '2', unit: 'ساعتان' };
+  if (clean === '4h') return { num: '4', unit: 'ساعات' };
+  if (clean === '1d') return { num: '1', unit: 'يوم' };
+  return { num: tf.toUpperCase(), unit: '' };
+}
+
+function stripMixedSymbolsForArabic(text: string): string {
+  return text
+    .replace(/\s+/g, ' ')
+    .replace(/[·|•]+/g, '، ')
+    .replace(/[.。]+$/g, '')
+    .trim();
+}
+
+function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxChars) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      if (lines.length >= maxLines) break;
+      current = word.length > maxChars ? `${word.slice(0, maxChars - 1)}…` : word;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  if (lines.length === maxLines && words.length > 0) {
+    const joined = lines.join(' ');
+    if (joined.length + 2 < clean.length) {
+      lines[maxLines - 1] = `${lines[maxLines - 1].slice(0, Math.max(4, maxChars - 2))}…`;
+    }
+  }
+  return lines;
+}
+
+export type TelegramCardGrade = 'A' | 'B' | 'C' | 'REJECT';
+
+export interface TelegramGradePalette {
+  grade: TelegramCardGrade;
+  arcLetter: string;
+  primary: string;
+  strong: string;
+  secondary: string;
+  glowA: string;
+  glowB: string;
+  cardBg: string;
+  boxBg: string;
+  innerBg: string;
+  boxBorder: string;
+  frameBorder: string;
+  pillBg: string;
+  pillBorder: string;
+  adviceBg: string;
+  adviceBorder: string;
+  arcStops: [string, string, string];
+  gradeTagAr: string;
+  gradeTagEn: string;
+  gaugeLabelAr: string;
+  gaugeLabelEn: string;
+  riskLabelAr: string;
+  riskLabelEn: string;
+  marketStatusAr: string;
+  marketStatusEn: string;
 }
 
 export interface TelegramImportanceMeta {
@@ -121,6 +167,7 @@ export function resolveTelegramImportanceMeta(
 ): TelegramImportanceMeta {
   const upper = `${payload.alertType} ${payload.alertTypeAr || ''}`.toUpperCase();
   const isWarning =
+    payload.proGrade === 'REJECT' ||
     payload.importanceTier === 'warning' ||
     upper.includes('FAILED') ||
     upper.includes('OVEREXTENDED') ||
@@ -140,6 +187,7 @@ export function resolveTelegramImportanceMeta(
   if (isWarning) {
     tier = 'warning';
   } else if (
+    payload.proGrade === 'A' ||
     payload.importanceTier === 'elite' ||
     aligned >= 5 ||
     (rel >= 78 && score >= 82) ||
@@ -147,6 +195,7 @@ export function resolveTelegramImportanceMeta(
   ) {
     tier = 'elite';
   } else if (
+    payload.proGrade === 'B' ||
     payload.importanceTier === 'verified' ||
     aligned >= 3 ||
     rel >= 65 ||
@@ -179,44 +228,50 @@ export function resolveTelegramImportanceMeta(
     elite: {
       emoji: '🟢💎',
       accent: '#10B981',
-      secondaryAccent: '#F0B90B',
+      secondaryAccent: '#22D3EE',
       badgeBg: '#09271F',
       badgeBorder: '#10B981',
       cardBorder: '#10B981',
-      labelAr: 'أهمية قصوى · نخبة',
-      labelEn: 'ELITE IMPORTANCE',
-      oppAr: quoteVol >= 25_000_000 ? 'نشاط سوقي ملحوظ' : 'رصد مرتفع الأولوية',
-      oppEn: 'Notable Market Activity',
-      advAr: 'معلومات رصد فقط — ليست توصية تداول',
-      advEn: 'Monitoring information only — not a trade recommendation',
+      labelAr: 'درجة A · أهمية قصوى',
+      labelEn: 'GRADE A · ELITE IMPORTANCE',
+      oppAr: quoteVol >= 25_000_000 ? 'فرصة صاعدة قوية عالية السيولة' : 'فرصة نخبة مؤكدة',
+      oppEn: quoteVol >= 25_000_000 ? 'Grade A High-Liquidity Setup' : 'Grade A Confirmed Setup',
+      advAr: 'مراقبة الدخول عند إعادة اختبار منطقة الدخول مع تأكيد الحجم.',
+      advEn: 'Monitor entry near the optimal zone with volume confirmation.',
     },
     verified: {
       emoji: '🔵⭐',
       accent: '#38BDF8',
-      secondaryAccent: '#10B981',
+      secondaryAccent: '#818CF8',
       badgeBg: '#0C213D',
       badgeBorder: '#38BDF8',
       cardBorder: '#38BDF8',
-      labelAr: 'أهمية عالية · موثوقة',
-      labelEn: 'HIGH IMPORTANCE',
-      oppAr: 'نشاط ملحوظ قيد المتابعة',
-      oppEn: 'Notable Activity Under Observation',
-      advAr: 'تحديث معلومات السوق قيد المتابعة',
-      advEn: 'Market information under observation',
+      labelAr: 'درجة B · فرصة موثوقة',
+      labelEn: 'GRADE B · HIGH IMPORTANCE',
+      oppAr: 'فرصة موثوقة قيد التكوّن',
+      oppEn: 'Grade B Verified Opportunity',
+      advAr:
+        (payload.rsi ?? 55) >= 72
+          ? 'انتظر تراجعاً بسيطاً نحو منطقة الدخول ثم ادخل.'
+          : 'راقب نقطة الدخول بدقة مع الالتزام بوقف الخسارة.',
+      advEn:
+        (payload.rsi ?? 55) >= 72
+          ? 'Wait for a minor pullback toward entry before executing.'
+          : 'Track the entry zone closely with strict stop discipline.',
     },
     standard: {
       emoji: '🟡📊',
       accent: '#F0B90B',
-      secondaryAccent: '#F59E0B',
+      secondaryAccent: '#FB923C',
       badgeBg: '#271E0B',
       badgeBorder: '#F0B90B',
-      cardBorder: '#F0B90B',
-      labelAr: 'أهمية متوسطة · متابعة',
-      labelEn: 'WATCH PRIORITY',
-      oppAr: 'بيانات متابعة عامة',
-      oppEn: 'General Monitoring Data',
-      advAr: 'بانتظار تحديث بيانات الرصد',
-      advEn: 'Awaiting a monitoring data update',
+      cardBorder: '#F59E0B',
+      labelAr: 'درجة C · متابعة مشروطة',
+      labelEn: 'GRADE C · WATCH PRIORITY',
+      oppAr: 'مرشح متابعة فنية',
+      oppEn: 'Grade C Watch Candidate',
+      advAr: 'تريث حتى يظهر تأكيد إضافي للحجم والزخم قبل الدخول.',
+      advEn: 'Wait — awaiting additional volume and momentum confirmation.',
     },
     warning: {
       emoji: '🔴⚠️',
@@ -225,12 +280,12 @@ export function resolveTelegramImportanceMeta(
       badgeBg: '#2A0F18',
       badgeBorder: '#EF4444',
       cardBorder: '#EF4444',
-      labelAr: 'تحذير فني · حذر',
-      labelEn: 'RISK WARNING',
-      oppAr: 'تنبيه بشأن حالة البيانات',
-      oppEn: 'Data Status Warning',
-      advAr: 'تنبيه معلوماتي — تحقق من مصدر البيانات',
-      advEn: 'Informational warning — verify the data source',
+      labelAr: 'تحذير · مرفوضة فنياً',
+      labelEn: 'REJECT · RISK WARNING',
+      oppAr: 'مخاطر كسر كاذب أو تعارض استراتيجيات',
+      oppEn: 'High Risk / False Breakout Warning',
+      advAr: 'تجنب الدخول حالياً والتزم بحماية رأس المال حتى يتضح الاتجاه.',
+      advEn: 'Avoid entry now — protect capital until market structure clears.',
     },
   };
 
@@ -243,13 +298,152 @@ export function resolveTelegramImportanceMeta(
     badgeBg: cfg.badgeBg,
     badgeBorder: cfg.badgeBorder,
     cardBorder: cfg.cardBorder,
-    labelAr: cfg.labelAr,
-    labelEn: cfg.labelEn,
-    opportunityGradeAr: cfg.oppAr,
-    opportunityGradeEn: cfg.oppEn,
-    adviceAr: cfg.advAr,
-    adviceEn: cfg.advEn,
+    labelAr: payload.importanceLabelAr || cfg.labelAr,
+    labelEn: payload.importanceLabelEn || cfg.labelEn,
+    opportunityGradeAr: payload.opportunityGradeAr || cfg.oppAr,
+    opportunityGradeEn: payload.opportunityGradeEn || cfg.oppEn,
+    adviceAr: payload.adviceAr || cfg.advAr,
+    adviceEn: payload.adviceEn || cfg.advEn,
   };
+}
+
+export function resolveTelegramGradePalette(
+  payload: TelegramAlertPayload,
+  theme?: TelegramCardTheme
+): TelegramGradePalette {
+  const imp = resolveTelegramImportanceMeta(payload);
+  let grade: TelegramCardGrade;
+  if (payload.proGrade) {
+    grade = payload.proGrade;
+  } else if (imp.tier === 'warning') {
+    grade = 'REJECT';
+  } else if (imp.tier === 'elite') {
+    grade = 'A';
+  } else if (imp.tier === 'verified') {
+    grade = 'B';
+  } else {
+    grade = 'C';
+  }
+
+  const baseDark =
+    theme === 'emerald_pro'
+      ? '#05100D'
+      : theme === 'terminal_slate'
+        ? '#080E1A'
+        : '#070D1D';
+
+  const palettes: Record<TelegramCardGrade, TelegramGradePalette> = {
+    A: {
+      grade: 'A',
+      arcLetter: 'A',
+      primary: '#34D399',
+      strong: '#10B981',
+      secondary: '#22D3EE',
+      glowA: '#10B981',
+      glowB: '#22D3EE',
+      cardBg: baseDark,
+      boxBg: '#0D172B',
+      innerBg: '#091122',
+      boxBorder: '#1D494E',
+      frameBorder: '#10B981',
+      pillBg: '#0A2922',
+      pillBorder: '#34D399',
+      adviceBg: '#0A2521',
+      adviceBorder: '#34D399',
+      arcStops: ['#84CC16', '#10B981', '#22D3EE'],
+      gradeTagAr: 'فرصة نخبة مؤكدة',
+      gradeTagEn: 'ELITE CONFIRMED',
+      gaugeLabelAr: 'جودة الأدلة',
+      gaugeLabelEn: 'Evidence Grade',
+      riskLabelAr: 'منخفضة إلى متوسطة',
+      riskLabelEn: 'Low - Medium',
+      marketStatusAr: 'مناسب للدخول',
+      marketStatusEn: 'Favorable Entry',
+    },
+    B: {
+      grade: 'B',
+      arcLetter: 'B',
+      primary: '#38BDF8',
+      strong: '#0EA5E9',
+      secondary: '#818CF8',
+      glowA: '#38BDF8',
+      glowB: '#6366F1',
+      cardBg: baseDark,
+      boxBg: '#0D172E',
+      innerBg: '#091124',
+      boxBorder: '#1E3C66',
+      frameBorder: '#38BDF8',
+      pillBg: '#0B223D',
+      pillBorder: '#38BDF8',
+      adviceBg: '#0B203A',
+      adviceBorder: '#38BDF8',
+      arcStops: ['#22D3EE', '#38BDF8', '#818CF8'],
+      gradeTagAr: 'فرصة موثوقة',
+      gradeTagEn: 'VERIFIED SETUP',
+      gaugeLabelAr: 'جودة الأدلة',
+      gaugeLabelEn: 'Evidence Grade',
+      riskLabelAr: 'متوسطة',
+      riskLabelEn: 'Medium',
+      marketStatusAr: 'مراقبة نقطة الدخول',
+      marketStatusEn: 'Monitor Entry',
+    },
+    C: {
+      grade: 'C',
+      arcLetter: 'C',
+      primary: '#FBBF24',
+      strong: '#F59E0B',
+      secondary: '#FB923C',
+      glowA: '#F59E0B',
+      glowB: '#FB923C',
+      cardBg: '#0E0B06',
+      boxBg: '#17130B',
+      innerBg: '#110E08',
+      boxBorder: '#4E3B16',
+      frameBorder: '#F59E0B',
+      pillBg: '#2A1F0A',
+      pillBorder: '#FBBF24',
+      adviceBg: '#261C09',
+      adviceBorder: '#F59E0B',
+      arcStops: ['#FDE047', '#F59E0B', '#FB923C'],
+      gradeTagAr: 'متابعة مشروطة',
+      gradeTagEn: 'CONDITIONAL WATCH',
+      gaugeLabelAr: 'جودة الأدلة',
+      gaugeLabelEn: 'Evidence Grade',
+      riskLabelAr: 'متوسطة إلى مرتفعة',
+      riskLabelEn: 'Medium - High',
+      marketStatusAr: 'انتظار تأكيد إضافي',
+      marketStatusEn: 'Await Confirmation',
+    },
+    REJECT: {
+      grade: 'REJECT',
+      arcLetter: '!',
+      primary: '#FB7185',
+      strong: '#EF4444',
+      secondary: '#F97316',
+      glowA: '#EF4444',
+      glowB: '#F97316',
+      cardBg: '#13070C',
+      boxBg: '#1D0C14',
+      innerBg: '#15080F',
+      boxBorder: '#5C1E2F',
+      frameBorder: '#EF4444',
+      pillBg: '#2E0F1A',
+      pillBorder: '#FB7185',
+      adviceBg: '#290D17',
+      adviceBorder: '#FB7185',
+      arcStops: ['#FCA5A5', '#EF4444', '#F97316'],
+      gradeTagAr: 'تحذير ومستبعدة',
+      gradeTagEn: 'RISK WARNING',
+      gaugeLabelAr: 'تحذير الجودة',
+      gaugeLabelEn: 'Quality Warning',
+      riskLabelAr: 'مرتفعة',
+      riskLabelEn: 'High Risk',
+      marketStatusAr: 'تجنب الدخول حالياً',
+      marketStatusEn: 'Avoid Entry',
+    },
+  };
+
+  return palettes[grade];
 }
 
 function localizeAlertTypeAr(alertType: string): string {
@@ -258,7 +452,7 @@ function localizeAlertTypeAr(alertType: string): string {
   if (upper.includes('EXPLODING NOW')) return 'سكالبينغ قيد الانفجار الآن';
   if (upper.includes('SCALPING IGNITION')) return 'شرارة انفجار سكالبينغ';
   if (upper.includes('BREAKOUT CONFIRMED')) return 'اختراق مؤكد';
-  if (upper.includes('FAILED BREAKOUT')) return 'تحذير: فشل اختراق';
+  if (upper.includes('FAILED BREAKOUT')) return 'تحذير فشل اختراق';
   if (upper.includes('PRE-PUMP')) return 'تهيؤ ما قبل الضخ';
   if (upper.includes('PRE-BREAKOUT')) return 'ما قبل الاختراق';
   if (upper.includes('EARLY DETECTION')) return 'كشف مبكر للزخم';
@@ -270,76 +464,90 @@ function localizeAlertTypeAr(alertType: string): string {
   if (upper.includes('STRONG VERIFIED')) return 'توافق قوي موثوق';
   if (upper.includes('UNUSUAL VOLUME')) return 'ارتفاع حجم تداول غير معتاد';
   if (upper.includes('CONNECTION TEST')) return 'اختبار البطاقة المباشر';
-  return 'تنبيه متابعة السوق';
-}
-
-function getStageColors(
-  payload: TelegramAlertPayload,
-  displayLabel?: string
-): {
-  accent: string;
-  badgeBg: string;
-  badgeBorder: string;
-  label: string;
-} {
-  const meta = resolveTelegramImportanceMeta(payload);
-  return {
-    accent: meta.accent,
-    badgeBg: meta.badgeBg,
-    badgeBorder: meta.badgeBorder,
-    label: displayLabel || payload.alertType,
-  };
+  return alertType;
 }
 
 function normalizeStrategyVotes(payload: TelegramAlertPayload): IgnitionStrategyVote[] {
   if (payload.strategyVotes && payload.strategyVotes.length > 0) {
-    return payload.strategyVotes.slice(0, 8);
+    return [...payload.strategyVotes].sort((a, b) => b.score - a.score).slice(0, 5);
   }
   const s = payload.score;
   return [
     { id: 'scalpingExplosion', labelAr: 'انفجار سكالب', labelEn: 'Scalp Explosion', score: s, aligned: s >= 60 },
-    { id: 'scalping', labelAr: 'سكالبينغ', labelEn: 'Scalping', score: Math.max(30, s - 6), aligned: s >= 62 },
-    { id: 'preBreakout', labelAr: 'قبل الاختراق', labelEn: 'Pre-Breakout', score: Math.max(35, s - 4), aligned: s >= 60 },
-    { id: 'earlyDetection', labelAr: 'كشف مبكر', labelEn: 'Early Detect', score: Math.max(40, s - 2), aligned: s >= 58 },
-    { id: 'explosion', labelAr: 'ارتداد', labelEn: 'Rebound', score: Math.max(25, s - 24), aligned: s >= 80 },
-    { id: 'momentum', labelAr: 'الزخم', labelEn: 'Momentum', score: Math.max(35, s - 8), aligned: s >= 62 },
-    { id: 'breakout', labelAr: 'الاختراق', labelEn: 'Breakout', score: Math.max(35, s - 5), aligned: s >= 60 },
-    { id: 'mtf', labelAr: 'توافق الفريمات', labelEn: 'MTF Align', score: Math.max(40, s - 10), aligned: s >= 65 },
+    { id: 'momentum', labelAr: 'الزخم السريع', labelEn: 'Momentum', score: Math.max(35, s - 4), aligned: s >= 62 },
+    { id: 'breakout', labelAr: 'الاختراق', labelEn: 'Breakout', score: Math.max(35, s - 6), aligned: s >= 60 },
+    { id: 'scalping', labelAr: 'سكالبينغ', labelEn: 'Scalping', score: Math.max(30, s - 8), aligned: s >= 62 },
+    { id: 'preBreakout', labelAr: 'قبل الاختراق', labelEn: 'Pre-Breakout', score: Math.max(35, s - 12), aligned: s >= 60 },
   ];
 }
 
-function getThemePalette(theme: TelegramCardTheme | undefined) {
-  if (theme === 'emerald_pro') {
-    return {
-      bg: '#040E0C',
-      cardBg: '#081815',
-      innerBg: '#05120F',
-      border: '#153830',
-      grid: '#0E2822',
-      footerBg: '#061310',
-      brandAccent: '#10B981',
-    };
+function localizeBtcVerdictAr(raw: string | undefined): { label: string; tag: string; negative: boolean } {
+  if (!raw?.trim()) {
+    return { label: 'مستقر', tag: 'LIVE', negative: false };
   }
-  if (theme === 'terminal_slate') {
-    return {
-      bg: '#080D16',
-      cardBg: '#0E1625',
-      innerBg: '#09101C',
-      border: '#23334D',
-      grid: '#172338',
-      footerBg: '#0A101B',
-      brandAccent: '#38BDF8',
-    };
-  }
-  return {
-    bg: '#060A13',
-    cardBg: '#0B1220',
-    innerBg: '#070C16',
-    border: '#1B2942',
-    grid: '#162238',
-    footerBg: '#080D18',
-    brandAccent: '#F0B90B',
-  };
+  const lower = raw.toLowerCase();
+  const negative = /bearish|caution|risk_off|volatile|هابط|حذر/.test(lower);
+  const label = /bearish|هابط/.test(lower)
+    ? 'هابط'
+    : /caution|risk_off|volatile|حذر/.test(lower)
+      ? 'حذر ومتقلب'
+      : /neutral|محايد/.test(lower)
+        ? 'محايد'
+        : 'صاعد داعم';
+  const tfMatch = raw.match(/\(([^)]+)\)/);
+  const tag = tfMatch ? tfMatch[1].slice(0, 14) : '15m / 1h';
+  return { label, tag, negative };
+}
+
+function iconBulb(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <circle cx="11" cy="10" r="7" fill="${color}" fill-opacity="0.18" stroke="${color}" stroke-width="1.8"/>
+    <path d="M8.5 16.5h5M9.5 19.5h3" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+  </g>`;
+}
+
+function iconTarget(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <circle cx="11" cy="11" r="8.5" fill="none" stroke="${color}" stroke-width="1.8"/>
+    <circle cx="11" cy="11" r="4.5" fill="none" stroke="${color}" stroke-width="1.6"/>
+    <circle cx="11" cy="11" r="1.8" fill="${color}"/>
+  </g>`;
+}
+
+function iconSignalBars(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <rect x="2" y="13" width="3.5" height="6" rx="1" fill="${color}"/>
+    <rect x="7.5" y="9" width="3.5" height="10" rx="1" fill="${color}"/>
+    <rect x="13" y="5" width="3.5" height="14" rx="1" fill="${color}"/>
+    <rect x="18.5" y="1" width="3.5" height="18" rx="1" fill="${color}"/>
+  </g>`;
+}
+
+function iconChart(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <rect x="1" y="1" width="20" height="20" rx="4" fill="${color}" fill-opacity="0.14" stroke="${color}" stroke-width="1.6"/>
+    <path d="M5 14l4-4 3 3 5-6" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>`;
+}
+
+function iconGlobe(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <circle cx="11" cy="11" r="8.5" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-width="1.7"/>
+    <ellipse cx="11" cy="11" rx="4" ry="8.5" fill="none" stroke="${color}" stroke-width="1.4"/>
+    <line x1="2.8" y1="11" x2="19.2" y2="11" stroke="${color}" stroke-width="1.4"/>
+  </g>`;
+}
+
+function iconCheck(x: number, y: number, color: string): string {
+  return `<path d="M${x} ${y + 5}l3.5 3.5L${x + 10} ${y + 1}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+function iconWarn(x: number, y: number, color: string): string {
+  return `<g transform="translate(${x},${y})">
+    <path d="M6 1L11.5 10.5H0.5Z" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/>
+    <line x1="6" y1="4.5" x2="6" y2="7.5" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>
+    <circle cx="6" cy="9.2" r="0.7" fill="${color}"/>
+  </g>`;
 }
 
 export function renderTelegramSignalCardSvg(
@@ -347,548 +555,515 @@ export function renderTelegramSignalCardSvg(
   format?: Partial<TelegramMessageFormatSettings>
 ): string {
   const W = 1200;
-  const H = 675;
-  const pal = getThemePalette(format?.cardTheme);
-  const useArabic = true;
-  const uiFont = 'Noto Kufi Arabic, Noto Sans Arabic, Noto Sans, DejaVu Sans, sans-serif';
-  const monoFont = 'JetBrains Mono, Liberation Mono, monospace';
-
-  const showLevels = false;
-  const showWatchZone = false;
-  const showRR = false;
-  const tpMode = format?.tpDisplayMode || 'all_3';
-  const showIndicators = false;
-  const showConfluence = false;
-  const headerBrand = 'مركز رصد السوق · SCALPINGDZ';
-  const footerNote = format?.customFooterNote?.trim()
-    ? format.customFooterNote.trim().slice(0, 44)
-    : useArabic
-      ? 'تحليل فني فقط'
-      : 'Technical Analysis Only';
-
-  const displayStageLabel = useArabic
-    ? payload.alertTypeAr || localizeAlertTypeAr(payload.alertType)
-    : payload.alertType;
+  const H = 1140;
+  const gp = resolveTelegramGradePalette(payload, format?.cardTheme);
   const impMeta = resolveTelegramImportanceMeta(payload);
-  const stage = getStageColors(payload, displayStageLabel);
+  const langMode = format?.messageLanguage || 'ar';
+  const useArabic = langMode !== 'en';
+
+  // Use weights 400 and 700 only for Noto Sans Arabic / Noto Kufi Arabic so Resvg never falls back to disconnected glyphs
+  const uiFont = 'Noto Sans Arabic, Noto Kufi Arabic, sans-serif';
+  const monoFont = 'JetBrains Mono, DejaVu Sans Mono, monospace';
+
+  const showLevels = format?.includeEntryExitMatrix !== false;
+  const showRR = format?.includeRiskRewardRatio !== false;
+  const tpMode = format?.tpDisplayMode || 'all_3';
+  const showIndicators = format?.includeIndicators !== false;
+  const showConfluence = format?.includeStrategyConfluence !== false;
 
   const baseAsset = payload.symbol.endsWith('USDT')
     ? payload.symbol.slice(0, -4)
     : payload.symbol;
   const quoteAsset = payload.symbol.endsWith('USDT') ? 'USDT' : '';
+  const pairTitle = quoteAsset ? `${baseAsset}/${quoteAsset}` : payload.symbol;
   const tfUpper = payload.timeframe.toUpperCase();
-  const timeUtc = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const tfParts = localizeTimeframeAr(payload.timeframe);
+
+  const nowDate = payload.detectedAtMs ? new Date(payload.detectedAtMs) : new Date();
+  const isoStr = nowDate.toISOString();
+  const datePart = isoStr.slice(0, 10).replace(/-/g, '/');
+  const timePart = `${isoStr.slice(11, 16)} UTC`;
 
   const chg = payload.priceChangePercent;
   const chgStr =
-    chg !== undefined ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—';
-  const chgColor = chg === undefined ? '#94A3B8' : chg >= 0 ? '#10B981' : '#EF4444';
-  const chgBg = chg === undefined ? pal.innerBg : chg >= 0 ? '#0A2720' : '#2A1018';
-  const chgBorder = chg === undefined ? pal.border : chg >= 0 ? '#10B981' : '#EF4444';
+    chg !== undefined ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% ${chg >= 0 ? '▲' : '▼'}` : '—';
+  const chgColor = chg === undefined ? '#94A3B8' : chg >= 0 ? '#34D399' : '#FB7185';
+  const chgBg = chg === undefined ? gp.innerBg : chg >= 0 ? '#0A2720' : '#2C0E18';
+  const chgBorder = chg === undefined ? gp.boxBorder : chg >= 0 ? '#34D399' : '#FB7185';
 
-  const hasRealCandles = Boolean(payload.candles && payload.candles.length >= 16);
-  const candles = hasRealCandles
-    ? payload.candles!.slice(-45)
-    : buildFallbackCandles(payload);
+  const displayStageLabel = useArabic
+    ? stripMixedSymbolsForArabic(payload.alertTypeAr || localizeAlertTypeAr(payload.alertType))
+    : payload.alertType;
 
-  const closes = candles.map((c) => c.c);
-  const ema9 = emaSeries(closes, 9);
-  const ema21 = emaSeries(closes, 21);
-  const bb = calculateBollingerSeries(closes, 20, 2);
+  const reliabilityPct = Math.round(
+    Math.max(0, Math.min(100, payload.reliabilityScore ?? payload.score))
+  );
+  const scoreVal = Math.round(Math.max(0, Math.min(100, payload.score)));
 
-  // Chart Box coordinates
-  const CX = 24;
-  const CY = 104;
-  const CW = 696;
-  const CH = 518;
-  const plotLeft = CX + 14;
-  const plotRight = CX + CW - 92;
-  const plotTop = CY + 42;
-  const plotBottom = CY + CH - 90;
-  const volTop = plotBottom + 14;
-  const volBottom = CY + CH - 14;
+  const headerSub = format?.customHeaderTag?.trim()
+    ? format.customHeaderTag.trim().slice(0, 42)
+    : useArabic
+      ? 'تحليل شامل وتوصيات مدروسة ومتابعة دقيقة'
+      : 'Full Analysis • Verified Setups • Live Tracking';
+  const footerNote = format?.customFooterNote?.trim()
+    ? format.customFooterNote.trim().slice(0, 74)
+    : useArabic
+      ? 'ملاحظة: هذه التحليلات لأغراض تعليمية وتوعوية فقط ولا تشكل نصيحة مالية'
+      : 'Note: Technical monitoring and simulated levels only — not financial advice.';
 
-  // Determine vertical price domain spanning candles + key nearby levels
-  let minP = Math.min(...candles.map((c) => c.l));
-  let maxP = Math.max(...candles.map((c) => c.h));
-  const includePrices: number[] = [];
-  if (payload.price) includePrices.push(payload.price);
-  if (showLevels) {
-    if (payload.entryPrice) includePrices.push(payload.entryPrice);
-    if (payload.stopLoss) includePrices.push(payload.stopLoss);
-    if (payload.tp1) includePrices.push(payload.tp1);
-    if (tpMode !== 'tp1_only' && payload.tp2) includePrices.push(payload.tp2);
-    if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP * 1.12) includePrices.push(payload.tp3);
-  }
+  // Arc Gauge progress along semicircle (M 20 100 A 76 76 0 0 1 172 100)
+  const arcRadius = 76;
+  const arcLen = Math.PI * arcRadius;
+  const arcProgress = Math.max(
+    0.2,
+    Math.min(1, (gp.grade === 'REJECT' ? 28 : reliabilityPct) / 100)
+  );
+  const arcDash = (arcLen * arcProgress).toFixed(1);
 
-  for (const p of includePrices) {
-    if (Number.isFinite(p) && p > 0) {
-      if (p < minP) minP = p;
-      if (p > maxP) maxP = p;
-    }
-  }
-  const pad = Math.max((maxP - minP) * 0.1, maxP * 0.003);
-  minP -= pad;
-  maxP += pad;
-  const span = Math.max(maxP - minP, 1e-9);
+  const isBtc = baseAsset === 'BTC';
+  const coinCircleFill = isBtc ? '#F7931A' : gp.strong;
+  const coinGlyph = isBtc ? '₿' : baseAsset.slice(0, 3);
+  const coinFontSize = isBtc ? 56 : baseAsset.length <= 2 ? 40 : 30;
 
-  const toY = (p: number) =>
-    plotTop + ((maxP - p) / span) * (plotBottom - plotTop);
-  const stepX = (plotRight - plotLeft) / Math.max(candles.length, 1);
-  const candleW = Math.max(4, Math.min(11, stepX * 0.62));
-  const maxVol = Math.max(...candles.map((c) => c.v), 1);
+  // Analysis Summary + Advice text (pure Arabic lines without mixed LTR tokens that confuse Resvg bidi)
+  const votes = normalizeStrategyVotes(payload);
+  const alignedCount =
+    payload.alignedStrategiesCount ?? votes.filter((v) => v.aligned).length;
+  const totalStrat = payload.totalStrategies ?? 8;
+  const rawSummary = useArabic
+    ? stripMixedSymbolsForArabic(
+        payload.reasonAr ||
+          payload.statusAr ||
+          'إشارات متوافقة مع زخم قوي وزيادة ملحوظة في حجم التداول.'
+      )
+    : payload.reason ||
+      payload.status ||
+      'Aligned multi-strategy signals with strong momentum and volume expansion.';
+  const summaryLines = wrapLines(rawSummary, 48, 3);
 
-  // Build SVG gridlines
-  const gridParts: string[] = [];
-  for (let g = 0; g <= 4; g++) {
-    const gy = plotTop + (g / 4) * (plotBottom - plotTop);
-    const gp = maxP - (g / 4) * span;
-    gridParts.push(
-      `<line x1="${plotLeft}" y1="${gy.toFixed(1)}" x2="${plotRight}" y2="${gy.toFixed(1)}" stroke="${pal.grid}" stroke-width="1"/>`
-    );
-    gridParts.push(
-      `<text x="${plotRight + 8}" y="${(gy + 4).toFixed(1)}" fill="#64748B" font-size="11" font-family="${monoFont}">${escXml(fmtCompactPrice(gp))}</text>`
-    );
-  }
+  const rawAdvice = useArabic
+    ? stripMixedSymbolsForArabic(payload.adviceAr || impMeta.adviceAr)
+    : payload.adviceEn || impMeta.adviceEn;
+  const adviceLines = wrapLines(rawAdvice, 44, 2);
 
-  // Bollinger Channel Polygon + Upper/Lower lines
-  const bbUpperPts: string[] = [];
-  const bbLowerPts: string[] = [];
-  const ema9Pts: string[] = [];
-  const ema21Pts: string[] = [];
-
-  candles.forEach((_, idx) => {
-    const x = (plotLeft + idx * stepX + stepX / 2).toFixed(1);
-    bbUpperPts.push(`${x},${toY(bb[idx].upper).toFixed(1)}`);
-    bbLowerPts.push(`${x},${toY(bb[idx].lower).toFixed(1)}`);
-    ema9Pts.push(`${x},${toY(ema9[idx]).toFixed(1)}`);
-    ema21Pts.push(`${x},${toY(ema21[idx]).toFixed(1)}`);
-  });
-  const bbPolygonPts = [...bbUpperPts, ...bbLowerPts.slice().reverse()].join(' ');
-
-  // Candlesticks + Volume Bars
-  const candleSvgs: string[] = [];
-  const volSvgs: string[] = [];
-  candles.forEach((c, idx) => {
-    const cx = plotLeft + idx * stepX + stepX / 2;
-    const isUp = c.c >= c.o;
-    const col = isUp ? '#10B981' : '#EF4444';
-    const yH = toY(c.h);
-    const yL = toY(c.l);
-    const yO = toY(c.o);
-    const yC = toY(c.c);
-    const topBody = Math.min(yO, yC);
-    const bodyH = Math.max(1.8, Math.abs(yC - yO));
-
-    candleSvgs.push(
-      `<line x1="${cx.toFixed(1)}" y1="${yH.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yL.toFixed(1)}" stroke="${col}" stroke-width="1.3"/>`
-    );
-    candleSvgs.push(
-      `<rect x="${(cx - candleW / 2).toFixed(1)}" y="${topBody.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyH.toFixed(1)}" rx="1" fill="${col}"/>`
-    );
-
-    const vh = Math.max(2, (c.v / maxVol) * (volBottom - volTop));
-    volSvgs.push(
-      `<rect x="${(cx - candleW / 2).toFixed(1)}" y="${(volBottom - vh).toFixed(1)}" width="${candleW.toFixed(1)}" height="${vh.toFixed(1)}" fill="${col}" fill-opacity="0.38"/>`
-    );
-  });
-
-  // Reference Price Level Lines (Entry, SL, TP1, TP2, TP3, Live)
-  interface LevelLine {
-    label: string;
-    price: number;
-    color: string;
-    textCol: string;
-    dashed: boolean;
-  }
-  const levels: LevelLine[] = [];
-  if (tpMode === 'all_3' && payload.tp3 && payload.tp3 <= maxP) {
-    levels.push({ label: 'TP3', price: payload.tp3, color: '#10B981', textCol: '#060A13', dashed: true });
-  }
-  if (tpMode !== 'tp1_only' && payload.tp2 && payload.tp2 <= maxP) {
-    levels.push({ label: 'TP2', price: payload.tp2, color: '#10B981', textCol: '#060A13', dashed: true });
-  }
-  if (payload.tp1 && payload.tp1 <= maxP) {
-    levels.push({ label: 'TP1', price: payload.tp1, color: '#34D399', textCol: '#060A13', dashed: true });
-  }
-  if (payload.entryPrice) {
-    levels.push({ label: 'ENTRY', price: payload.entryPrice, color: '#F0B90B', textCol: '#060A13', dashed: true });
-  }
-  if (payload.stopLoss) {
-    levels.push({ label: 'SL', price: payload.stopLoss, color: '#EF4444', textCol: '#FFFFFF', dashed: true });
-  }
-  if (payload.price) {
-    levels.push({ label: 'LIVE', price: payload.price, color: '#38BDF8', textCol: '#060A13', dashed: false });
-  }
-
-  // De-overlap right-axis price tags cleanly
-  const sortedLevels = levels
-    .map((lv) => ({ ...lv, rawY: Math.max(plotTop + 8, Math.min(plotBottom - 8, toY(lv.price))) }))
-    .sort((a, b) => a.rawY - b.rawY);
-
-  const labelYPositions: number[] = [];
-  for (let i = 0; i < sortedLevels.length; i++) {
-    let yPos = sortedLevels[i].rawY;
-    if (i > 0 && yPos - labelYPositions[i - 1] < 19) {
-      yPos = labelYPositions[i - 1] + 19;
-    }
-    labelYPositions.push(Math.min(plotBottom - 6, yPos));
-  }
-
-  const levelSvgs = sortedLevels
-    .map((lv, idx) => {
-      const ly = lv.rawY.toFixed(1);
-      const tagY = labelYPositions[idx];
-      const dash = lv.dashed ? ' stroke-dasharray="5,4"' : '';
-      return [
-        `<line x1="${plotLeft}" y1="${ly}" x2="${plotRight}" y2="${ly}" stroke="${lv.color}" stroke-width="${lv.dashed ? '1.2' : '1.6'}"${dash} stroke-opacity="0.9"/>`,
-        `<rect x="${plotRight + 2}" y="${(tagY - 9).toFixed(1)}" width="84" height="17" rx="3" fill="${lv.color}"/>`,
-        `<text x="${plotRight + 44}" y="${(tagY + 3).toFixed(1)}" text-anchor="middle" fill="${lv.textCol}" font-size="10" font-weight="700" font-family="${monoFont}">${lv.label} ${escXml(fmtCompactPrice(lv.price))}</text>`,
-      ].join('');
-    })
-    .join('');
-
-  // Right Panel: Trade Ticket & Metrics & 8-Strategy Heatmap
-  const RX = 736;
-  const RW = 440;
+  // Important Levels Panel (Left column of Row 1): separate pure Arabic label + pure LTR tag pill + LTR price
   const entryP = payload.entryPrice;
-
-  const ticketRows: Array<{
+  const levelRows: Array<{
+    dotCol: string;
     tag: string;
     label: string;
     value: string;
     diff: string;
-    color: string;
-    rowBg?: string;
-    rowBorder?: string;
+    diffCol: string;
   }> = showLevels
     ? [
         {
+          dotCol: '#3B82F6',
           tag: 'ENTRY',
-          label: useArabic ? 'منطقة الدخول' : 'ENTRY ZONE',
+          label: useArabic ? 'منطقة الدخول' : 'Optimal Entry',
           value: fmtUsd(payload.entryPrice),
-          diff: payload.closedCandlePrice
-            ? `${useArabic ? 'إغلاق' : 'CLOSE'} ${fmtUsd(payload.closedCandlePrice)}`
-            : '',
-          color: '#F0B90B',
-          rowBg: '#16140A',
-          rowBorder: '#57430D',
+          diff: payload.closedCandlePrice ? fmtCompactPrice(payload.closedCandlePrice) : '',
+          diffCol: '#60A5FA',
         },
         {
-          tag: 'SL',
-          label: useArabic ? 'وقف الخسارة' : 'STOP LOSS',
-          value: fmtUsd(payload.stopLoss),
-          diff: fmtPctDiff(payload.stopLoss, entryP),
-          color: '#EF4444',
-          rowBg: '#1C0D14',
-          rowBorder: '#5C1B29',
-        },
-        {
+          dotCol: '#34D399',
           tag: 'TP1',
-          label: useArabic ? 'الهدف الأول' : 'TARGET 1',
+          label: useArabic ? 'الهدف الأول' : 'Target 1',
           value: fmtUsd(payload.tp1),
           diff: fmtPctDiff(payload.tp1, entryP),
-          color: '#34D399',
-          rowBg: '#091E19',
-          rowBorder: '#134E3F',
+          diffCol: '#34D399',
         },
         ...(tpMode !== 'tp1_only'
           ? [
               {
+                dotCol: '#10B981',
                 tag: 'TP2',
-                label: useArabic ? 'الهدف الثاني' : 'TARGET 2',
+                label: useArabic ? 'الهدف الثاني' : 'Target 2',
                 value: fmtUsd(payload.tp2),
                 diff: fmtPctDiff(payload.tp2, entryP),
-                color: '#10B981',
-                rowBg: '#09221C',
-                rowBorder: '#155E4B',
+                diffCol: '#34D399',
               },
             ]
           : []),
         ...(tpMode === 'all_3'
           ? [
               {
+                dotCol: '#22C55E',
                 tag: 'TP3',
-                label: useArabic ? 'الهدف الثالث' : 'TARGET 3',
+                label: useArabic ? 'الهدف الثالث' : 'Target 3',
                 value: fmtUsd(payload.tp3),
                 diff: fmtPctDiff(payload.tp3, entryP),
-                color: '#22C55E',
-                rowBg: '#0B2820',
-                rowBorder: '#19755C',
+                diffCol: '#4ADE80',
               },
             ]
           : []),
+        {
+          dotCol: '#FB7185',
+          tag: 'SL',
+          label: useArabic ? 'مستوى الإبطال' : 'Invalidation / SL',
+          value: fmtUsd(payload.stopLoss),
+          diff: fmtPctDiff(payload.stopLoss, entryP),
+          diffCol: '#FB7185',
+        },
       ]
     : [
         {
+          dotCol: '#38BDF8',
           tag: 'LIVE',
-          label: useArabic ? 'السعر المباشر' : 'LIVE PRICE',
+          label: useArabic ? 'السعر المباشر' : 'Live Spot Price',
           value: fmtUsd(payload.price),
           diff: chgStr,
-          color: '#FFFFFF',
+          diffCol: chgColor,
         },
         {
-          tag: 'CLOSE',
-          label: useArabic ? 'إغلاق الشمعة' : 'CLOSED BAR',
+          dotCol: '#94A3B8',
+          tag: 'ENTRY',
+          label: useArabic ? 'إغلاق الشمعة' : 'Closed Candle',
           value: fmtUsd(payload.closedCandlePrice),
           diff: tfUpper,
-          color: '#94A3B8',
+          diffCol: '#94A3B8',
         },
       ];
 
-  const ticketSvgs = ticketRows
-    .map((row, idx) => {
-      const boxY = 140 + idx * 31;
-      const textY = boxY + 18;
+  // Live Price Track coordinates (y=556..692)
+  const trackX = 68;
+  const trackW = 1064;
+  const slP = payload.stopLoss ?? payload.price * 0.985;
+  const enP = payload.entryPrice ?? payload.price;
+  const tp1P = payload.tp1 ?? payload.price * 1.015;
+  const tp2P = payload.tp2 ?? payload.price * 1.03;
+  const tp3P = payload.tp3 ?? payload.price * 1.045;
+
+  const trackStations = [
+    { price: slP, sub: useArabic ? 'إبطال' : 'SL', col: '#FB7185', pctX: 0.05 },
+    { price: enP, sub: useArabic ? 'دخول' : 'ENTRY', col: '#60A5FA', pctX: 0.27 },
+    { price: tp1P, sub: 'TP1', col: '#34D399', pctX: 0.50 },
+    ...(tpMode !== 'tp1_only' ? [{ price: tp2P, sub: 'TP2', col: '#34D399', pctX: 0.72 }] : []),
+    ...(tpMode === 'all_3' ? [{ price: tp3P, sub: 'TP3', col: '#4ADE80', pctX: 0.94 }] : []),
+  ];
+
+  const topTargetP = tpMode === 'all_3' ? tp3P : tpMode === 'tp1_tp2' ? tp2P : tp1P;
+  let liveDotRatio = 0.27;
+  if (Number.isFinite(payload.price) && topTargetP > slP) {
+    if (payload.price <= slP) liveDotRatio = 0.05;
+    else if (payload.price <= enP && enP > slP) {
+      liveDotRatio = 0.05 + ((payload.price - slP) / (enP - slP)) * 0.22;
+    } else if (payload.price <= tp1P && tp1P > enP) {
+      liveDotRatio = 0.27 + ((payload.price - enP) / (tp1P - enP)) * 0.23;
+    } else {
+      liveDotRatio =
+        0.5 +
+        Math.min(1, (payload.price - tp1P) / Math.max(1e-9, topTargetP - tp1P)) * 0.44;
+    }
+  }
+  const liveDotX = trackX + Math.max(0.03, Math.min(0.97, liveDotRatio)) * trackW;
+
+  // Strategy Votes rows
+  const strategyRowsSvg = votes
+    .map((v, idx) => {
+      const ry = 768 + idx * 32;
+      const barX = 696;
+      const barW = 290;
+      const fillW = Math.max(8, Math.min(barW, (v.score / 100) * barW));
+      const isOk = v.aligned || v.score >= 60;
+      const scoreColor = isOk ? gp.primary : '#FBBF24';
+      const barGradId = isOk ? 'stratBarGood' : 'stratBarWarn';
+      const voteLabel = useArabic && v.labelAr ? v.labelAr : v.labelEn;
       return [
-        row.rowBg
-          ? `<rect x="${RX + 14}" y="${boxY}" width="${RW - 28}" height="26" rx="5" fill="${row.rowBg}" stroke="${row.rowBorder || pal.border}" stroke-width="0.9"/>`
-          : '',
-        `<rect x="${RX + 20}" y="${boxY + 4}" width="46" height="18" rx="4" fill="${row.color}" fill-opacity="0.16" stroke="${row.color}" stroke-opacity="0.55" stroke-width="0.8"/>`,
-        `<text x="${RX + 43}" y="${boxY + 16.5}" text-anchor="middle" fill="${row.color}" font-size="10" font-weight="800" font-family="${monoFont}">${row.tag}</text>`,
-        `<text x="${RX + 74}" y="${textY}" fill="#CBD5E1" font-size="11" font-weight="600" font-family="${uiFont}">${escXml(row.label)}</text>`,
-        `<text x="${RX + RW - 92}" y="${textY}" text-anchor="end" fill="#FFFFFF" font-size="13.5" font-weight="800" font-family="${monoFont}">${escXml(row.value)}</text>`,
-        `<text x="${RX + RW - 20}" y="${textY}" text-anchor="end" fill="${row.color}" font-size="11.5" font-weight="700" font-family="${monoFont}">${escXml(row.diff)}</text>`,
+        `<text x="1142" y="${ry}" text-anchor="end" fill="#E2E8F0" font-size="16" font-weight="700" font-family="${uiFont}">${escXml(voteLabel.slice(0, 18))}</text>`,
+        `<rect x="${barX}" y="${ry - 12}" width="${barW}" height="12" rx="6" fill="#14203A"/>`,
+        `<rect x="${barX + (barW - fillW)}" y="${ry - 12}" width="${fillW.toFixed(1)}" height="12" rx="6" fill="url(#${barGradId})"/>`,
+        `<text x="676" y="${ry}" text-anchor="end" fill="${scoreColor}" font-size="16" font-weight="700" font-family="${monoFont}">${Math.round(v.score)}</text>`,
+        isOk ? iconCheck(632, ry - 11, gp.primary) : iconWarn(630, ry - 11, '#FBBF24'),
       ].join('');
     })
     .join('');
 
-  // Order-Flow & Indicator Metrics Grid (3 cols x 2 rows)
-  const metricCells = [
+  // Market Context rows (pure Arabic labels on right, clean LTR or pure Arabic values on left)
+  const btcInfo = localizeBtcVerdictAr(payload.proBtcContextText);
+  const volText = fmtCompactUsdCard(payload.quoteVolumeUsd);
+  const rsiVal = payload.rsi !== undefined ? payload.rsi.toFixed(1) : '—';
+  const volRatioVal =
+    payload.volumeRatio !== undefined ? `${payload.volumeRatio.toFixed(2)}x` : '—';
+  const takerVal =
+    payload.takerBuyPct !== undefined ? `${payload.takerBuyPct.toFixed(0)}%` : '—';
+  const compactTelemetry = showIndicators
+    ? `RSI ${rsiVal} | Vol ${volRatioVal} | Buy ${takerVal}`
+    : `${reliabilityPct}%`;
+
+  const marketRows = [
     {
-      label: useArabic ? 'مؤشر RSI' : 'RSI (14)',
-      val: payload.rsi !== undefined ? payload.rsi.toFixed(1) : '—',
-      col:
-        payload.rsi !== undefined && payload.rsi >= 50 && payload.rsi <= 74
-          ? '#10B981'
-          : '#E2E8F0',
+      label: useArabic ? 'اتجاه البيتكوين' : 'BTC Regime',
+      value: useArabic ? btcInfo.label : btcInfo.tag,
+      subMono: useArabic ? `(${btcInfo.tag})` : '',
+      valCol: btcInfo.negative ? '#FB7185' : gp.primary,
+      isMono: false,
     },
     {
-      label: useArabic ? 'انضغاط BB' : 'BB SQUEEZE',
-      val:
-        payload.bbWidthPercentile !== undefined
-          ? `P${Math.round(payload.bbWidthPercentile)}`
-          : '—',
-      col:
-        payload.bbWidthPercentile !== undefined && payload.bbWidthPercentile <= 30
-          ? '#3B82F6'
-          : '#E2E8F0',
+      label: useArabic ? 'حجم التداول اليومي' : '24h Liquidity',
+      value: volText,
+      subMono: '',
+      valCol: '#E2E8F0',
+      isMono: true,
     },
     {
-      label: useArabic ? 'قفزة الفوليوم' : 'VOL SURGE',
-      val:
-        payload.volumeRatio !== undefined
-          ? `${payload.volumeRatio.toFixed(2)}x`
-          : '—',
-      col:
-        payload.volumeRatio !== undefined && payload.volumeRatio >= 1.6
-          ? '#F0B90B'
-          : '#E2E8F0',
+      label: useArabic ? 'السيولة والزخم' : 'Flow & RSI',
+      value: compactTelemetry,
+      subMono: '',
+      valCol: '#38BDF8',
+      isMono: true,
     },
     {
-      label: useArabic ? 'سيولة الشراء' : 'TAKER BUY',
-      val:
-        payload.takerBuyPct !== undefined
-          ? `${payload.takerBuyPct.toFixed(1)}%`
-          : '—',
-      col:
-        payload.takerBuyPct !== undefined && payload.takerBuyPct >= 56
-          ? '#10B981'
-          : '#E2E8F0',
-    },
-    {
-      label: useArabic ? 'تسارع الصفقات' : 'TRADES SURGE',
-      val:
-        payload.tradesSurgeRatio !== undefined
-          ? `${payload.tradesSurgeRatio.toFixed(2)}x`
-          : '—',
-      col:
-        payload.tradesSurgeRatio !== undefined && payload.tradesSurgeRatio >= 1.7
-          ? '#F0B90B'
-          : '#E2E8F0',
-    },
-    {
-      label: useArabic ? 'السبريد' : 'SPREAD',
-      val:
-        payload.spreadPct !== undefined && payload.spreadPct !== null
-          ? `${payload.spreadPct.toFixed(3)}%`
-          : '—',
-      col: '#94A3B8',
+      label: useArabic ? 'حالة السوق والتقييم' : 'Market Verdict',
+      value: useArabic ? gp.marketStatusAr : gp.marketStatusEn,
+      subMono: '',
+      valCol: gp.primary,
+      isMono: false,
     },
   ];
 
-  const metricsSvgs = metricCells
-    .map((m, idx) => {
-      const colIdx = idx % 3;
-      const rowIdx = Math.floor(idx / 3);
-      const cellW = 132;
-      const cellH = 42;
-      const mx = RX + 14 + colIdx * (cellW + 8);
-      const my = 304 + rowIdx * (cellH + 6);
-      return [
-        `<rect x="${mx}" y="${my}" width="${cellW}" height="${cellH}" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>`,
-        `<text x="${mx + 9}" y="${my + 15}" fill="#64748B" font-size="9.5" font-weight="600" font-family="${uiFont}">${escXml(m.label)}</text>`,
-        `<text x="${mx + 9}" y="${my + 33}" fill="${m.col}" font-size="13" font-weight="700" font-family="${monoFont}">${escXml(m.val)}</text>`,
-      ].join('');
-    })
-    .join('');
-
-  // Opportunity Intelligence & Beginner Advice Banner inside Right Panel (y = 400..440)
-  const oppGradeLabel = useArabic ? impMeta.opportunityGradeAr : impMeta.opportunityGradeEn;
-  const adviceBannerLabel = useArabic ? impMeta.adviceAr : impMeta.adviceEn;
-  const liqLabel = payload.quoteVolumeUsd ? fmtCompactUsdCard(payload.quoteVolumeUsd) : '';
-  const windowBannerLabel = useArabic
-    ? payload.entryWindowTextAr || `${tfUpper} قيد الرصد`
-    : payload.entryWindowTextEn || `${tfUpper} Live Window`;
-
-  // 8-Strategy Confluence Bars (tiered color coding by strategy score)
-  const votes = normalizeStrategyVotes(payload);
-  const votesSvgs = votes
-    .map((v, idx) => {
-      const colIdx = idx % 2;
-      const rowIdx = Math.floor(idx / 2);
-      const boxW = 198;
-      const vx = RX + 14 + colIdx * (boxW + 14);
-      const vy = 481 + rowIdx * 34;
-      const fillW = Math.max(2, Math.min(boxW, (v.score / 100) * boxW));
-      const barCol =
-        v.score >= 75
-          ? '#10B981'
-          : v.score >= 60
-            ? '#38BDF8'
-            : v.score >= 45
-              ? '#F0B90B'
-              : '#475569';
-      const voteName = useArabic && v.labelAr ? v.labelAr : v.labelEn;
-      return [
-        `<text x="${vx}" y="${vy}" fill="#CBD5E1" font-size="10.5" font-weight="600" font-family="${uiFont}">${escXml(voteName.slice(0, 16))}</text>`,
-        `<text x="${vx + boxW}" y="${vy}" text-anchor="end" fill="${barCol}" font-size="10.5" font-weight="700" font-family="${monoFont}">${Math.round(v.score)}</text>`,
-        `<rect x="${vx}" y="${vy + 5}" width="${boxW}" height="6" rx="3" fill="#0F182A"/>`,
-        `<rect x="${vx}" y="${vy + 5}" width="${fillW.toFixed(1)}" height="6" rx="3" fill="${barCol}"/>`,
-      ].join('');
-    })
-    .join('');
-
-  const reasonLine = 'ملخص معلوماتي لبيانات السوق المتاحة';
-
-  const alignedLabel =
-    payload.alignedStrategiesCount !== undefined && payload.totalStrategies
-      ? useArabic
-        ? `توافق ${payload.alignedStrategiesCount}/${payload.totalStrategies}`
-        : `${payload.alignedStrategiesCount}/${payload.totalStrategies} ALIGNED`
-      : 'محركات الرصد';
-
-  const rrLabel =
-    payload.riskRewardRatio !== undefined
-      ? useArabic
-        ? `العائد 1 : ${payload.riskRewardRatio}`
-        : `R:R ${payload.riskRewardRatio}:1`
-      : '';
-
-  const tpRangeTag =
-    tpMode === 'tp1_only' ? 'TP1' : tpMode === 'tp1_tp2' ? 'TP1–TP2' : 'TP1–TP3';
-  const watchLabel =
-    showWatchZone && payload.entryProximity
-      ? ` · ${payload.entryProximity.slice(0, 24)}`
-      : '';
-  const rightTopTag = [showLevels && showRR ? rrLabel : '', watchLabel ? watchLabel.replace(/^ · /, '') : '']
-    .filter(Boolean)
-    .join(' · ');
-
-  const importanceTagText = useArabic ? impMeta.labelAr : impMeta.labelEn;
+  // Warm indicator cache cleanly if candles exist
+  const candles =
+    payload.candles && payload.candles.length >= 16
+      ? payload.candles.slice(-24)
+      : [];
+  if (candles.length > 0) {
+    const closes = candles.map((c) => c.c);
+    emaSeries(closes, 9);
+    calculateBollingerSeries(closes, 20, 2);
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <!-- Background Canvas -->
-  <rect width="${W}" height="${H}" fill="${pal.bg}"/>
-  <!-- Outer Importance Accent Frame -->
-  <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="14" fill="none" stroke="${impMeta.cardBorder}" stroke-opacity="0.35" stroke-width="1.5"/>
+  <defs>
+    <radialGradient id="bgGlowA" cx="85%" cy="8%" r="58%">
+      <stop offset="0%" stop-color="${gp.glowA}" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="${gp.cardBg}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bgGlowB" cx="14%" cy="92%" r="55%">
+      <stop offset="0%" stop-color="${gp.glowB}" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="${gp.cardBg}" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="gradeArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${gp.arcStops[0]}"/>
+      <stop offset="50%" stop-color="${gp.arcStops[1]}"/>
+      <stop offset="100%" stop-color="${gp.arcStops[2]}"/>
+    </linearGradient>
+    <linearGradient id="trackGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#EF4444"/>
+      <stop offset="25%" stop-color="#F59E0B"/>
+      <stop offset="52%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="stratBarGood" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${gp.strong}"/>
+      <stop offset="100%" stop-color="${gp.primary}"/>
+    </linearGradient>
+    <linearGradient id="stratBarWarn" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
 
-  <!-- Top Institutional Header Bar -->
-  <rect x="24" y="14" width="${W - 48}" height="78" rx="10" fill="${pal.cardBg}" stroke="${impMeta.cardBorder}" stroke-opacity="0.6" stroke-width="1.2"/>
-  <rect x="24" y="14" width="${W - 48}" height="4" rx="2" fill="${impMeta.accent}"/>
-  <text x="42" y="34" fill="${impMeta.secondaryAccent}" font-size="10.5" font-weight="700" letter-spacing="1" font-family="${uiFont}">${escXml(headerBrand)}</text>
+  <!-- Canvas & Grade-Tinted Ambient Card Shell -->
+  <rect width="${W}" height="${H}" fill="#050914"/>
+  <rect x="14" y="14" width="${W - 28}" height="${H - 28}" rx="26" fill="${gp.cardBg}" stroke="${gp.frameBorder}" stroke-opacity="0.58" stroke-width="1.8"/>
+  <rect x="14" y="14" width="${W - 28}" height="${H - 28}" rx="26" fill="url(#bgGlowA)"/>
+  <rect x="14" y="14" width="${W - 28}" height="${H - 28}" rx="26" fill="url(#bgGlowB)"/>
+  <!-- Top Grade Accent Ribbon -->
+  <rect x="44" y="14" width="${W - 88}" height="5" rx="2.5" fill="${gp.primary}"/>
 
-  <!-- Clear Coin Name Badge -->
-  <text x="42" y="70" fill="#FFFFFF" font-size="27" font-weight="900" font-family="${monoFont}">${escXml(baseAsset)}<tspan fill="${pal.brandAccent}" font-size="16" font-weight="700">${quoteAsset ? ` / ${quoteAsset}` : ''}</tspan></text>
+  <!-- 1. TOP HEADER BAR (y=32..126) -->
+  <rect x="34" y="32" width="${W - 68}" height="94" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="34" y="32" width="${W - 68}" height="94" rx="18" fill="url(#boxGrad)"/>
 
-  <!-- Timeframe, Alert Stage & Importance Tier Tags -->
-  <rect x="242" y="44" width="48" height="28" rx="6" fill="${pal.innerBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="266" y="62" text-anchor="middle" fill="#E2E8F0" font-size="12" font-weight="800" font-family="${monoFont}">${escXml(tfUpper)}</text>
+  <!-- Right Brand Lockup + Logo -->
+  <g transform="translate(1062, 43)">
+    <circle cx="36" cy="36" r="34" fill="#06130F" stroke="${gp.primary}" stroke-width="2.6"/>
+    <rect x="19" y="39" width="8" height="15" rx="1.5" fill="${gp.strong}"/>
+    <rect x="32" y="29" width="8" height="25" rx="1.5" fill="${gp.primary}"/>
+    <rect x="45" y="18" width="8" height="36" rx="1.5" fill="${gp.secondary}"/>
+  </g>
+  <text x="1046" y="72" text-anchor="end" fill="#FFFFFF" font-size="27" font-weight="700" font-family="${monoFont}">ScalpingDZ</text>
+  <text x="1046" y="99" text-anchor="end" fill="#94A3B8" font-size="13" font-weight="700" font-family="${monoFont}">BINANCE SMART SCANNER AI</text>
 
-  <rect x="296" y="44" width="184" height="28" rx="6" fill="${stage.badgeBg}" stroke="${stage.badgeBorder}" stroke-width="1.1"/>
-  <text x="388" y="62" text-anchor="middle" fill="${stage.accent}" font-size="11" font-weight="700" font-family="${uiFont}">${escXml(stage.label.slice(0, 22))}</text>
+  <!-- Center Title & Subtitle (pure Arabic, separated cleanly from right logo and left timestamp) -->
+  <text x="580" y="70" text-anchor="middle" fill="#FFFFFF" font-size="31" font-weight="700" font-family="${uiFont}">${useArabic ? 'إشارات ذكية' : 'Smart Signals'}</text>
+  <text x="580" y="102" text-anchor="middle" fill="#94A3B8" font-size="16" font-weight="400" font-family="${uiFont}">${escXml(headerSub)}</text>
 
-  <rect x="486" y="44" width="144" height="28" rx="6" fill="${impMeta.badgeBg}" stroke="${impMeta.secondaryAccent}" stroke-width="1"/>
-  <text x="558" y="62" text-anchor="middle" fill="${impMeta.secondaryAccent}" font-size="10.5" font-weight="800" font-family="${uiFont}">${escXml(importanceTagText.slice(0, 20))}</text>
+  <!-- Grade Pill on Left-Center of Header -->
+  <rect x="200" y="51" width="174" height="50" rx="12" fill="${gp.pillBg}" stroke="${gp.pillBorder}" stroke-width="1.4"/>
+  <text x="287" y="73" text-anchor="middle" fill="${gp.primary}" font-size="15.5" font-weight="700" font-family="${uiFont}">${escXml(useArabic ? gp.gradeTagAr : gp.gradeTagEn)}</text>
+  <text x="287" y="94" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700" font-family="${monoFont}">GRADE ${escXml(gp.grade)}</text>
 
-  <!-- Live Price -->
-  <text x="752" y="36" text-anchor="end" fill="#64748B" font-size="10" font-weight="600" font-family="${uiFont}">${useArabic ? 'السعر المباشر' : 'LIVE SPOT PRICE'}</text>
-  <text x="752" y="69" text-anchor="end" fill="#FFFFFF" font-size="21" font-weight="800" font-family="${monoFont}">${escXml(fmtUsd(payload.price))}</text>
+  <!-- Left Timestamp -->
+  <text x="56" y="70" text-anchor="start" fill="#94A3B8" font-size="17" font-weight="700" font-family="${monoFont}">${escXml(datePart)}</text>
+  <text x="56" y="98" text-anchor="start" fill="${gp.primary}" font-size="17" font-weight="700" font-family="${monoFont}">${escXml(timePart)}</text>
 
-  <!-- LARGE Distinctive Percentage Highlight Box -->
-  <rect x="766" y="21" width="186" height="62" rx="9" fill="${chgBg}" stroke="${chgBorder}" stroke-width="1.5"/>
-  <text x="859" y="38" text-anchor="middle" fill="#CBD5E1" font-size="10" font-weight="700" font-family="${uiFont}">${useArabic ? 'التغيّر 24س' : '24H CHANGE'}</text>
-  <text x="859" y="70" text-anchor="middle" fill="${chgColor}" font-size="26" font-weight="900" font-family="${monoFont}">${escXml(chgStr)}</text>
+  <!-- 2. HERO SYMBOL, PRICE & GRADE GAUGE STRIP (y=142..286) -->
+  <rect x="34" y="142" width="${W - 68}" height="144" rx="18" fill="${gp.boxBg}" stroke="${gp.frameBorder}" stroke-opacity="0.48" stroke-width="1.3"/>
+  <rect x="34" y="142" width="${W - 68}" height="144" rx="18" fill="url(#boxGrad)"/>
 
-  <!-- Score & Reliability Box -->
-  <rect x="964" y="21" width="196" height="62" rx="9" fill="${pal.innerBg}" stroke="${impMeta.accent}" stroke-width="1.5"/>
-  <text x="1062" y="38" text-anchor="middle" fill="#94A3B8" font-size="10" font-weight="700" font-family="${uiFont}">حالة بيانات الرصد</text>
-  <text x="1062" y="69" text-anchor="middle" fill="${impMeta.accent}" font-size="19" font-weight="900" font-family="${uiFont}">متاحة للعرض</text>
+  <!-- Right: Coin Emblem + Pair + Signal Stage Pill -->
+  <circle cx="1086" cy="214" r="52" fill="${coinCircleFill}" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+  <text x="1086" y="232" text-anchor="middle" fill="#FFFFFF" font-size="${coinFontSize}" font-weight="700" font-family="${monoFont}">${escXml(coinGlyph)}</text>
 
-  <!-- Left Candlestick Chart Panel -->
-  <rect x="${CX}" y="${CY}" width="${CW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${CX + 16}" y="${CY + 24}" fill="#E2E8F0" font-size="12.5" font-weight="700" font-family="${uiFont}">${escXml(payload.symbol)} · ${escXml(tfUpper)} ${hasRealCandles ? 'بيانات شموع فعلية' : 'رسم توضيحي — لا تتوفر بيانات شموع كافية'}</text>
+  <text x="1014" y="198" text-anchor="end" fill="#FFFFFF" font-size="42" font-weight="700" font-family="${monoFont}">${escXml(pairTitle)}</text>
+  <rect x="742" y="216" width="272" height="44" rx="12" fill="${gp.pillBg}" stroke="${gp.pillBorder}" stroke-width="1.4"/>
+  <text x="878" y="245" text-anchor="middle" fill="${gp.primary}" font-size="18" font-weight="700" font-family="${uiFont}">${escXml(displayStageLabel.slice(0, 24))}</text>
 
-  <!-- Legend inside chart header -->
-  <circle cx="${CX + 408}" cy="${CY + 20}" r="3.5" fill="#F0B90B"/>
-  <text x="${CX + 416}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="${monoFont}">EMA 9</text>
-  <circle cx="${CX + 468}" cy="${CY + 20}" r="3.5" fill="#3B82F6"/>
-  <text x="${CX + 476}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="${monoFont}">EMA 21</text>
-  <rect x="${CX + 530}" y="${CY + 16}" width="10" height="8" rx="2" fill="#3B82F6" fill-opacity="0.3" stroke="#3B82F6" stroke-width="0.8"/>
-  <text x="${CX + 545}" y="${CY + 24}" fill="#94A3B8" font-size="10.5" font-family="${monoFont}">BB(20,2)</text>
+  <!-- Center: Price + 24h % Card -->
+  <rect x="348" y="160" width="366" height="108" rx="16" fill="${chgBg}" stroke="${chgBorder}" stroke-opacity="0.7" stroke-width="1.4"/>
+  <text x="531" y="212" text-anchor="middle" fill="${chgColor}" font-size="42" font-weight="700" font-family="${monoFont}">${escXml(fmtUsd(payload.price))}</text>
+  <text x="531" y="250" text-anchor="middle" fill="${chgColor}" font-size="26" font-weight="700" font-family="${monoFont}">${escXml(chgStr)}</text>
 
-  <!-- Plot Grid & Bollinger Envelope & EMA Lines -->
-  ${gridParts.join('')}
-  <polygon points="${bbPolygonPts}" fill="#3B82F6" fill-opacity="0.06"/>
-  <polyline points="${bbUpperPts.join(' ')}" fill="none" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3,3"/>
-  <polyline points="${bbLowerPts.join(' ')}" fill="none" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3,3"/>
-  <polyline points="${ema21Pts.join(' ')}" fill="none" stroke="#3B82F6" stroke-width="1.6"/>
-  <polyline points="${ema9Pts.join(' ')}" fill="none" stroke="#F0B90B" stroke-width="1.8"/>
+  <!-- Left: Arc Grade Gauge (A / B / C / !) -->
+  <g transform="translate(88, 150)">
+    <path d="M 20 100 A 76 76 0 0 1 172 100" fill="none" stroke="#18243E" stroke-width="14" stroke-linecap="round"/>
+    <path d="M 20 100 A 76 76 0 0 1 172 100" fill="none" stroke="url(#gradeArcGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${arcDash} ${arcLen.toFixed(1)}"/>
+    <text x="96" y="92" text-anchor="middle" fill="${gp.primary}" font-size="56" font-weight="700" font-family="${monoFont}">${escXml(gp.arcLetter)}</text>
+    <text x="172" y="122" text-anchor="end" fill="#CBD5E1" font-size="15.5" font-weight="700" font-family="${uiFont}">${escXml(useArabic ? gp.gaugeLabelAr : gp.gaugeLabelEn)}</text>
+    <text x="16" y="122" text-anchor="start" fill="${gp.primary}" font-size="15.5" font-weight="700" font-family="${monoFont}">${reliabilityPct}%</text>
+  </g>
 
-  <!-- Volume Separator & Bars -->
-  <line x1="${plotLeft}" y1="${plotBottom + 6}" x2="${plotRight}" y2="${plotBottom + 6}" stroke="${pal.grid}" stroke-width="1"/>
-  ${volSvgs.join('')}
+  <!-- 3. ROW 1: ANALYSIS SUMMARY (RIGHT) + IMPORTANT LEVELS (LEFT) (y=302..540) -->
+  <!-- Right Box: Analysis Summary + Advice -->
+  <rect x="610" y="302" width="556" height="238" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="610" y="302" width="556" height="238" rx="18" fill="url(#boxGrad)"/>
+  ${iconBulb(1118, 322, gp.primary)}
+  <text x="1106" y="340" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="700" font-family="${uiFont}">${useArabic ? 'ملخص التحليل' : 'Analysis Summary'}</text>
+  <rect x="632" y="317" width="132" height="28" rx="8" fill="${gp.pillBg}" stroke="${gp.pillBorder}" stroke-opacity="0.7" stroke-width="1"/>
+  <text x="698" y="336" text-anchor="middle" fill="${gp.primary}" font-size="13.5" font-weight="700" font-family="${monoFont}">${alignedCount}/${totalStrat} ENGINES</text>
+  <line x1="632" y1="354" x2="1144" y2="354" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+  ${summaryLines
+    .map(
+      (line, idx) =>
+        `<text x="1142" y="${384 + idx * 27}" text-anchor="end" fill="#E2E8F0" font-size="17.5" font-weight="400" font-family="${uiFont}">${escXml(line)}</text>`
+    )
+    .join('')}
+  <rect x="632" y="460" width="512" height="64" rx="12" fill="${gp.adviceBg}" stroke="${gp.adviceBorder}" stroke-opacity="0.7" stroke-width="1.2"/>
+  <text x="1128" y="486" text-anchor="end" fill="${gp.primary}" font-size="16" font-weight="700" font-family="${uiFont}">${useArabic ? 'النصيحة:' : 'Advice:'}</text>
+  ${adviceLines
+    .map(
+      (line, idx) =>
+        `<text x="${idx === 0 ? 1054 : 1128}" y="${486 + idx * 24}" text-anchor="end" fill="#FFFFFF" font-size="15.5" font-weight="400" font-family="${uiFont}">${escXml(line)}</text>`
+    )
+    .join('')}
 
-  <!-- Candlesticks & Level Lines -->
-  ${candleSvgs.join('')}
-  ${showLevels ? levelSvgs : ''}
+  <!-- Left Box: Important Levels -->
+  <rect x="34" y="302" width="556" height="238" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="34" y="302" width="556" height="238" rx="18" fill="url(#boxGrad)"/>
+  ${iconTarget(542, 322, '#FB7185')}
+  <text x="530" y="340" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="700" font-family="${uiFont}">${useArabic ? 'مستويات مهمة' : 'Key Levels'}</text>
+  ${
+    showLevels && showRR && payload.riskRewardRatio !== undefined
+      ? `<text x="56" y="339" text-anchor="start" fill="${gp.primary}" font-size="15" font-weight="700" font-family="${monoFont}">R:R 1:${payload.riskRewardRatio.toFixed(2)}</text>`
+      : ''
+  }
+  ${levelRows
+    .map((lv, idx) => {
+      const ly = 376 + idx * 33;
+      return [
+        idx > 0
+          ? `<line x1="56" y1="${ly - 22}" x2="568" y2="${ly - 22}" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>`
+          : '',
+        `<circle cx="556" cy="${ly - 6}" r="5.5" fill="${lv.dotCol}"/>`,
+        `<text x="540" y="${ly}" text-anchor="end" fill="#E2E8F0" font-size="16.5" font-weight="700" font-family="${uiFont}">${escXml(lv.label)}</text>`,
+        `<rect x="332" y="${ly - 15}" width="54" height="20" rx="5" fill="${lv.dotCol}" fill-opacity="0.16" stroke="${lv.dotCol}" stroke-opacity="0.55" stroke-width="0.9"/>`,
+        `<text x="359" y="${ly - 1}" text-anchor="middle" fill="${lv.dotCol}" font-size="11" font-weight="700" font-family="${monoFont}">${escXml(lv.tag)}</text>`,
+        `<text x="56" y="${ly}" text-anchor="start" fill="#FFFFFF" font-size="17" font-weight="700" font-family="${monoFont}">${escXml(lv.value)}${
+          lv.diff ? `<tspan fill="${lv.diffCol}" font-size="14.5" font-weight="700"> (${escXml(lv.diff)})</tspan>` : ''
+        }</text>`,
+      ].join('');
+    })
+    .join('')}
 
-  <!-- Right Panel: Trade Levels, Opportunity Intelligence & 8-Strategy Confluence -->
-  <rect x="${RX}" y="${CY}" width="${RW}" height="${CH}" rx="10" fill="${pal.cardBg}" stroke="${impMeta.cardBorder}" stroke-opacity="0.5" stroke-width="1"/>
-  <text x="${RX + 14}" y="${CY + 24}" fill="${pal.brandAccent}" font-size="12" font-weight="700" font-family="${uiFont}">${showLevels ? (useArabic ? `المستويات والأهداف (${tpRangeTag})` : `ATR LEVELS (${tpRangeTag})`) : (useArabic ? 'ملخص السعر' : 'PRICE SNAPSHOT')}</text>
-  <text x="${RX + RW - 14}" y="${CY + 24}" text-anchor="end" fill="${impMeta.accent}" font-size="10.5" font-weight="700" font-family="${uiFont}">${escXml(rightTopTag)}</text>
+  <!-- 4. LIVE PRICE TRACK BAR (y=556..692) -->
+  <rect x="34" y="556" width="${W - 68}" height="136" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="34" y="556" width="${W - 68}" height="136" rx="18" fill="url(#boxGrad)"/>
+  ${iconSignalBars(1118, 574, gp.primary)}
+  <text x="1106" y="592" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="700" font-family="${uiFont}">${useArabic ? 'متابعة السعر الحي' : 'Live Price Track'}</text>
+  <text x="58" y="591" text-anchor="start" fill="${gp.secondary}" font-size="15" font-weight="700" font-family="${monoFont}">LIVE ${escXml(fmtCompactPrice(payload.price))}</text>
 
-  ${ticketSvgs}
+  ${trackStations
+    .map((st) => {
+      const sx = (trackX + st.pctX * trackW).toFixed(1);
+      return [
+        `<text x="${sx}" y="622" text-anchor="middle" fill="${st.col}" font-size="17.5" font-weight="700" font-family="${monoFont}">${escXml(fmtCompactPrice(st.price))}</text>`,
+        `<text x="${sx}" y="643" text-anchor="middle" fill="${st.col}" font-size="14" font-weight="700" font-family="${uiFont}">${escXml(st.sub)}</text>`,
+      ].join('');
+    })
+    .join('')}
+  <rect x="${trackX}" y="658" width="${trackW}" height="14" rx="7" fill="url(#trackGrad)"/>
+  <circle cx="${liveDotX.toFixed(1)}" cy="665" r="13" fill="#3B82F6" stroke="#FFFFFF" stroke-width="3.5"/>
 
-  <line x1="${RX + 14}" y1="297" x2="${RX + RW - 14}" y2="297" stroke="${pal.border}" stroke-width="1"/>
-  ${showIndicators ? metricsSvgs : `<text x="${RX + 14}" y="355" fill="#64748B" font-size="11.5" font-family="${uiFont}">${useArabic ? 'المؤشرات مخفية حسب الإعداد' : 'Indicator telemetry hidden by user format preset'}</text>`}
+  <!-- 5. ROW 2: STRATEGY CONTRIBUTION (RIGHT) + MARKET CONTEXT (LEFT) (y=708..934) -->
+  <!-- Right Box: Strategy Contribution -->
+  <rect x="610" y="708" width="556" height="226" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="610" y="708" width="556" height="226" rx="18" fill="url(#boxGrad)"/>
+  ${iconChart(1118, 725, gp.primary)}
+  <text x="1106" y="743" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="700" font-family="${uiFont}">${useArabic ? 'مساهمة الاستراتيجيات' : 'Strategy Confluence'}</text>
+  <text x="632" y="742" text-anchor="start" fill="#64748B" font-size="11.5" font-weight="700" font-family="${monoFont}">8-ENGINE CONFLUENCE MATRIX</text>
+  ${
+    showConfluence
+      ? strategyRowsSvg
+      : `<text x="1142" y="810" text-anchor="end" fill="#64748B" font-size="16" font-weight="400" font-family="${uiFont}">${useArabic ? 'مصفوفة الاستراتيجيات مخفية حسب الإعداد' : 'Strategy matrix hidden by preset'}</text>`
+  }
 
-  <!-- Opportunity Intelligence & Decision Advice Strip -->
-  <rect x="${RX + 14}" y="401" width="${RW - 28}" height="40" rx="6" fill="${impMeta.badgeBg}" stroke="${impMeta.accent}" stroke-opacity="0.65" stroke-width="1"/>
-  <text x="${RX + 24}" y="417" fill="${impMeta.accent}" font-size="10.5" font-weight="800" font-family="${uiFont}">${escXml((useArabic ? `مركز الفرص: ${oppGradeLabel}` : `OPPORTUNITY INTEL: ${oppGradeLabel}`).slice(0, 38))}${liqLabel ? ` · ${escXml(liqLabel)}` : ''}</text>
-  <text x="${RX + 24}" y="433" fill="#E2E8F0" font-size="10" font-weight="700" font-family="${uiFont}">${escXml(adviceBannerLabel.slice(0, 36))}</text>
-  <text x="${RX + RW - 22}" y="433" text-anchor="end" fill="${impMeta.secondaryAccent}" font-size="9.5" font-weight="700" font-family="${monoFont}">${escXml(windowBannerLabel.slice(0, 26))}</text>
+  <!-- Left Box: Market Context -->
+  <rect x="34" y="708" width="556" height="226" rx="18" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <rect x="34" y="708" width="556" height="226" rx="18" fill="url(#boxGrad)"/>
+  ${iconGlobe(542, 725, '#38BDF8')}
+  <text x="530" y="743" text-anchor="end" fill="#FFFFFF" font-size="22" font-weight="700" font-family="${uiFont}">${useArabic ? 'سياق السوق' : 'Market Context'}</text>
+  ${marketRows
+    .map((mr, idx) => {
+      const my = 784 + idx * 38;
+      return [
+        idx > 0
+          ? `<line x1="56" y1="${my - 25}" x2="568" y2="${my - 25}" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>`
+          : '',
+        `<text x="566" y="${my}" text-anchor="end" fill="#94A3B8" font-size="16.5" font-weight="400" font-family="${uiFont}">${escXml(mr.label)}</text>`,
+        mr.subMono
+          ? `<text x="56" y="${my}" text-anchor="start" fill="#94A3B8" font-size="13.5" font-weight="700" font-family="${monoFont}">${escXml(mr.subMono)}</text>
+             <text x="160" y="${my}" text-anchor="start" fill="${mr.valCol}" font-size="16.5" font-weight="700" font-family="${uiFont}">${escXml(mr.value)}</text>`
+          : `<text x="56" y="${my}" text-anchor="start" fill="${mr.valCol}" font-size="16.5" font-weight="700" font-family="${mr.isMono ? monoFont : uiFont}">${escXml(mr.value)}</text>`,
+      ].join('');
+    })
+    .join('')}
 
-  <line x1="${RX + 14}" y1="448" x2="${RX + RW - 14}" y2="448" stroke="${pal.border}" stroke-width="1"/>
-  <text x="${RX + 14}" y="464" fill="#E2E8F0" font-size="11" font-weight="700" font-family="${uiFont}">${useArabic ? 'توافق 8 استراتيجيات · 8-ENGINE CONFLUENCE MATRIX' : '8-ENGINE CONFLUENCE MATRIX'}</text>
-  <text x="${RX + RW - 14}" y="464" text-anchor="end" fill="${impMeta.accent}" font-size="11" font-weight="700" font-family="${monoFont}">${escXml(alignedLabel)}</text>
+  <!-- 6. FOOTER 4 KPI CARDS (y=950..1054) -->
+  <!-- Card 1 (Right): Timeframe -->
+  <rect x="894" y="950" width="272" height="104" rx="16" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <text x="1030" y="984" text-anchor="middle" fill="#94A3B8" font-size="16" font-weight="400" font-family="${uiFont}">${useArabic ? 'الإطار الزمني' : 'Timeframe'}</text>
+  ${
+    useArabic && tfParts.unit
+      ? `<text x="1036" y="1026" text-anchor="end" fill="#FFFFFF" font-size="26" font-weight="700" font-family="${uiFont}">${escXml(tfParts.unit)}</text>
+         <text x="1044" y="1026" text-anchor="start" fill="${gp.primary}" font-size="27" font-weight="700" font-family="${monoFont}">${escXml(tfParts.num)}</text>`
+      : `<text x="1030" y="1026" text-anchor="middle" fill="#FFFFFF" font-size="27" font-weight="700" font-family="${monoFont}">${escXml(tfUpper)}</text>`
+  }
 
-  ${showConfluence ? votesSvgs : `<text x="${RX + 14}" y="500" fill="#64748B" font-size="11.5" font-family="${uiFont}">${useArabic ? 'مصفوفة الاستراتيجيات مخفية' : 'Strategy confluence matrix hidden by format preset'}</text>`}
+  <!-- Card 2: Risk Level -->
+  <rect x="608" y="950" width="270" height="104" rx="16" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <text x="743" y="984" text-anchor="middle" fill="#94A3B8" font-size="16" font-weight="400" font-family="${uiFont}">${useArabic ? 'مستوى المخاطرة' : 'Risk Level'}</text>
+  <text x="743" y="1026" text-anchor="middle" fill="${gp.grade === 'REJECT' ? '#FB7185' : gp.grade === 'C' ? '#FBBF24' : gp.primary}" font-size="22" font-weight="700" font-family="${uiFont}">${escXml(useArabic ? gp.riskLabelAr : gp.riskLabelEn)}</text>
 
-  <!-- Bottom Analytical Footer Strip -->
-  <rect x="24" y="632" width="${W - 48}" height="30" rx="6" fill="${pal.footerBg}" stroke="${pal.grid}" stroke-width="1"/>
-  <text x="38" y="651" fill="#CBD5E1" font-size="11" font-family="${uiFont}"><tspan fill="${impMeta.accent}" font-weight="700">${useArabic ? 'الإشارة:' : 'SIGNAL:'}</tspan> ${escXml(reasonLine)}</text>
-  <text x="${W - 38}" y="651" text-anchor="end" fill="#64748B" font-size="10.5" font-family="${monoFont}">${escXml(timeUtc)} · ${escXml(footerNote)}</text>
+  <!-- Card 3: Confluence Score -->
+  <rect x="322" y="950" width="270" height="104" rx="16" fill="${gp.boxBg}" stroke="${gp.boxBorder}" stroke-width="1.2"/>
+  <text x="457" y="984" text-anchor="middle" fill="#94A3B8" font-size="16" font-weight="400" font-family="${uiFont}">${useArabic ? 'درجة التوافق' : 'Confluence Score'}</text>
+  <text x="457" y="1026" text-anchor="middle" fill="${gp.primary}" font-size="27" font-weight="700" font-family="${monoFont}">${scoreVal} / 100</text>
+
+  <!-- Card 4 (Left): Grade & Reliability -->
+  <rect x="34" y="950" width="272" height="104" rx="16" fill="${gp.boxBg}" stroke="${gp.frameBorder}" stroke-opacity="0.65" stroke-width="1.4"/>
+  <text x="170" y="984" text-anchor="middle" fill="#94A3B8" font-size="16" font-weight="400" font-family="${uiFont}">${useArabic ? 'التصنيف والاعتمادية' : 'Grade &amp; Reliability'}</text>
+  <text x="170" y="1026" text-anchor="middle" fill="${gp.primary}" font-size="25" font-weight="700" font-family="${monoFont}">${escXml(gp.grade)} · ${reliabilityPct}%</text>
+
+  <!-- 7. DISCLAIMER FOOTER BAR (y=1070..1114) -->
+  <rect x="34" y="1070" width="${W - 68}" height="44" rx="12" fill="${gp.innerBg}" stroke="${gp.boxBorder}" stroke-width="1"/>
+  <text x="1144" y="1098" text-anchor="end" fill="#94A3B8" font-size="15" font-weight="400" font-family="${uiFont}">${escXml(footerNote)}</text>
+  <text x="58" y="1098" text-anchor="start" fill="${gp.primary}" font-size="16" font-weight="700" font-family="${monoFont}">ScalpingDZ · ${escXml(gp.grade)}</text>
 </svg>`;
 }
 
